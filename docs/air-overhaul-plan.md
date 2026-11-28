@@ -535,3 +535,148 @@ Three hits (sent in 46, 47 and 65 s). What was found and changed:
   already arrived (84 groups in 75 s) and it stood still meanwhile.
   Fixed: men within 16 minimap pixels of Serbia have arrived, and once
   a body is there the passes stop.
+
+## Trial 45 (build 6f6648c, 15.5 min): the air, the tax, and the replays again
+
+The owner: the air control needs significant improvement. Brown should
+commit its Scouts at times (red's Battlecruisers over the battle with
+no marines under them and no Scouts to protect them); the bot has no
+sense of what the enemy has where it brings its Scouts, and seems set
+on bringing them to one place. Look at the two strong Russia players'
+air control. And work on the tax.
+
+### What the game showed
+
+- Three hits (110 s, 334 s, 718 s), all at Berlin, all dead at Warsaw.
+  The fleet was parked for 12.9 of 15.5 minutes; its three fights cost
+  it more than half its Scouts each time (? to 8, 7 to 3, 16 to 6) and
+  it never shot at a Battlecruiser. Red Battlecruisers were on its
+  screen in all three: 20, 19 and 29 of the pictures of those fights
+  show them with at most three men near.
+- Why it did not go: Battlecruisers were known only from the model's
+  look every six seconds (fight 1: one named, "beyond our army's front",
+  left alone; fight 3: three SCVs named instead); "enemy near" counted
+  blood as men ("16 enemy near to 3 Scouts": the fleet keeps back);
+  every hop was held within six tiles of a point over our own army; and
+  the fleet went home whenever our ground under it was thin.
+- When it came: the fleet set off when the last box of a hit had been
+  sent. Hit 3: boxes from 673 to 715 s; the supply fell from 179 to 64
+  while they were being sent and stood at 1 when the fleet arrived at
+  735 s. The first pass (most of the hit) was out by 699 s.
+- "One place": in fight 3 the fleet was ordered to the same point of
+  the minimap five times in 13 s while it flew there.
+- One picture in ten of the recording is black (one in fifty in
+  trials 43 and 44; the capture code did not change in between). Since
+  build a45677e the two capturing threads share a lock and a black
+  look at the buttons is taken again.
+
+### The replays, read with unit numbers (replay_tools/units.py)
+
+A replay's commands name units by number only. The numbers of the units
+placed on the map can be worked out (the game numbers them from the top
+of its list down, in the map file's order; a tank or Goliath takes
+two; checked on 61 buildings players lifted): so the starting Scouts,
+and what they are clicked onto, are known. For the strongest Russia in
+the replays (four games of 10 to 36 minutes; `replay_tools/scoutkey.py`):
+
+- The Scouts are on one key with one sieged Heavy Artillery, as the
+  owner has it. The key gets 23 to 40 orders a minute all game: 88
+  sorties in 36 minutes, one every 25 s.
+- A sortie is where the ground is being ordered at that moment: its
+  middle lies 1 to 6 tiles from the ground's own targets, on whichever
+  front the army is (Konigsberg, Warsaw, Romania, Serbia, Cologne).
+- 8 to 15% of the orders are clicks on units. A third of those are on
+  his own units, Battlecruisers and men (a right-click on one's own
+  unit: the Scouts follow it, and so stay over the army by themselves).
+  Of the enemy's, SCVs are clicked most (3, 8, 6 and 8 in the four
+  games), then Battlecruisers (0, 5, 2, 0), bunkers and turrets, late
+  in the game buildings. This is the owner's order of targets.
+- After a sortie the fleet goes back a short way; to the massing place
+  only now and then. It is never left parked for minutes.
+- The first sortie is at 1:00, with the first wave, at Konigsberg.
+
+### Built
+
+- `eyes/foes.py`: what the enemy has on the screen, read off one
+  picture in 70 ms: Battlecruisers (solid blocks of the owner's paint,
+  three pods in a row) and men (bright patches that are not blood).
+  Checked on every third picture of trials 43 to 45: Battlecruisers
+  read in 3, 0 and 23 pictures, all rightly; a pack of enemy fighters
+  and a striped turret, which carry as much paint, are not read as
+  ships. Enemy fighters are not read here (the model's look still names
+  them): told from Russia's own gold Scouts by their paint, ours over
+  blood were taken for theirs.
+- The dogfight reads every picture with it. Battlecruisers in view are
+  attacked (A and a click on them, again every 1.5 s) when there are
+  Scouts enough (4, and 1.5 to a ship), at most one enemy man to a
+  Scout within five tiles of the ships, and, if the model has counted
+  them in the last 12 s, at most one enemy fighter to two Scouts (all
+  data: `STRIKE_*`). While it strikes, the fleet is not called home for
+  want of ground under it, nor because the ships are not read at one
+  look; with half the Scouts lost it goes home as before. The log says
+  what was seen and why it went or held off. Trial 45's own pictures,
+  put through this: "goes for them" from 128 s, 351 s and 731 s.
+- Men near the fleet are counted without the blood.
+- The fleet waits short of the front from the start of a hit: one
+  order, round the massing place (not over the men being boxed), to a
+  point 20 tiles ahead of it, short of the nearest enemy on the way.
+  It is not steered while the boxes go. Once the first pass is out
+  (most of the hit), the air has its turn; the men the first pass left
+  go after it.
+- The waiting spot is not ordered again within six seconds.
+
+### The tax
+
+- 3,150 minerals came in at all four taxes: Russia's own thirteen
+  cities and nothing else. The minerals stood at 0 from 446 s on.
+- The Factory stood at the chosen spot by Krakow, tiles (134, 94), from
+  395 s to the end, with no enemy building left in either city, and
+  neither Warsaw nor Krakow paid at the two taxes after it. Its middle,
+  (136, 95.5), lies on the seam of the two cities' areas (Warsaw: tiles
+  125 to 135 by 87 to 96; Krakow: 131 to 141 by 96 to 104), inside
+  neither. In one replay the strongest Russia lands at (134, 93) and a
+  second later at (133, 94), which puts the middle on Warsaw's edge,
+  and builds a depot at (134, 95) for Krakow.
+- The Starport sent to Warsaw at 144 s, as the first hit died there,
+  was not seen again.
+- The plan's turn south (3:30) never came: the general said Warsaw at
+  every look and its word went before the plan. So Romania (300) and
+  Belgrade's factory were never tried.
+- What the strongest Russia does (`replay_tools/lifts.py`): a building
+  landed between Warsaw and Krakow a little before each tax and lifted
+  again after it; a Starport from Sevastopol in over Romania before
+  each tax and out again; depots by SCV at both; later Konigsberg and
+  Berlin.
+
+Built: a landing spot for each city with the building's middle inside
+its area (Krakow (135, 96), Warsaw (131, 92)), and the spots tried when
+one is taken keep it inside; Warsaw's building lands, and waits while
+the enemy holds the city (it goes from the tax rounds once it is
+clear); the log says what each tax brought in and whether more than
+Russia's own cities paid; the plan's turn south stands against the
+general's east (the general may still send a hit south).
+
+### Open: what air control like the strongest player's still needs
+
+1. Air turns between the ground's boxes. He gives the Scouts an order
+   every two or three seconds all game, while the ground keeps moving;
+   the bot works the air in one block after a hit and parks it. The
+   owner's rule is no air steering while a hit is sent and no ground
+   orders while the air fights. Without a change here the air is at
+   best present for one minute in five.
+2. A faster look. Each look at the fleet costs 1.5 to 2.6 s (key, a
+   click on a Scout's picture, Ctrl+C, a picture); he orders every 0.2
+   to 0.4 s in a burst. The selected Scouts' life bars can be found on
+   the screen as Norway's Dropships are, and the view re-centred only
+   when they leave it.
+3. Reading every enemy that shoots up: fighters, Goliaths, turrets and
+   bunkers that still stand, in each Axis colour. Now: Battlecruisers
+   and "men" (anything small and bright). Needs pictures; a short
+   recording with each on screen.
+4. Following the army instead of a point: a right-click on one of our
+   own units makes the Scouts follow it; the fleet then needs no
+   steering to stay over the hit.
+5. The ground arriving together. The hit goes box by box for 45 s and
+   dies as it arrives; the air cannot save a hit that is already dead.
+6. Scouts lost from the keys (hit 2 flew with 7 of 15), and the fleet's
+   first sortie with the first wave.

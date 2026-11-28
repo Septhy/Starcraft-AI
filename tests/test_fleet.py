@@ -149,7 +149,7 @@ def test_a_building_that_does_not_lift_is_not_sent_and_is_tried_again(monkeypatc
     io.clicks.clear()
     io.card = lambda: lifted if (*trial.LIFT_BUTTON, "left") in io.clicks \
         else grounded
-    assert trial.fly_building(io, m, st, "Factory", (165, 49), "Warsaw 200")
+    assert trial.fly_building(io, m, st, "Factory", (165, 49), "Konigsberg 200")
     assert sum(1 for c in io.clicks if c[2] == "right") == 2
 
 
@@ -453,11 +453,14 @@ def test_the_fleet_is_not_ordered_again_while_the_army_stands_still(monkeypatch)
 
 
 def test_the_fleet_goes_once_most_of_the_hit_is_sent(monkeypatch):
+    """With the waiting place off (as before trial 45): the fleet is sent
+    when the boxes have gone, and is not steered meanwhile."""
     m = trial.load_map()
     st, io = trial.State(), StubIO()
     st.air_keys = ["9"]
     io.shot = lambda label, keep=True: None
     calls = []
+    monkeypatch.setattr(trial, "AIR_STAGED", False)
     monkeypatch.setattr(trial, "sweep_mass",
                         lambda *a, **k: calls.append(("sweep", k.get("steer"))) or (0, 0))
     monkeypatch.setattr(trial, "send_fleet_with_hit",
@@ -466,6 +469,43 @@ def test_the_fleet_goes_once_most_of_the_hit_is_sent(monkeypatch):
     trial.hit(io, None, m, st, "Berlin 1000", use_keys=False)
     assert calls[-1] == ("fleet",)                   # after the boxes
     assert all(c[1] is False for c in calls if c[0] == "sweep")   # no steering
+
+
+def test_the_fleet_waits_short_of_the_front_and_fights_after_the_first_pass(monkeypatch):
+    """The owner, after trial 45: the air was not there during the battle
+    (it set off when the last box had gone and arrived with the supply at
+    1). Now one order at the start of a hit sends it round the massing
+    place to wait short of the front; it is not steered while the boxes
+    go; once most of the hit is out (the first pass) the air has its
+    turn; the men the first pass left go after it."""
+    m = trial.load_map()
+    st, io = trial.State(), StubIO()
+    st.air_keys = ["9"]
+    io.shot = lambda label, keep=True: None
+    calls = []
+    passes = iter([(40, 300), (5, 60), (0, 0)])
+    monkeypatch.setattr(trial, "sweep_mass",
+                        lambda *a, **k: calls.append(("sweep", k.get("steer"))) or next(passes))
+    monkeypatch.setattr(trial, "send_fleet_with_hit",
+                        lambda *a, **k: calls.append(("old way",)) or 1)
+    monkeypatch.setattr(trial, "dogfight",
+                        lambda *a, **k: calls.append(("air", len(io.clicks))) or 0)
+    monkeypatch.setattr(trial, "push_front", lambda *a, **k: 1 / 0)
+    trial.hit(io, None, m, st, "Berlin 1000", use_keys=False)
+    assert [c[0] for c in calls] == ["sweep", "air", "sweep"]
+    assert all(c[1] is False for c in calls if c[0] == "sweep")   # no steering
+    # the one order: a move beside the massing place, then on, queued, to a
+    # point between the mass and the target; both given before any box
+    moves = [c for c in io.clicks[:2]]
+    assert moves[0][2] == "right" and moves[1][2] == "shift" and "m" in io.keys
+    (bx, by), (sx, sy) = moves[0][:2], moves[1][:2]
+    mx, my = live.minimap_point(*trial.MASS)
+    w = trial.place(m, "Berlin 1000")
+    tx, ty = live.minimap_point(w["x"], w["y"])
+    assert abs(sx - mx) > 15 and (sx - mx) * (tx - mx) > 0     # ahead, toward Berlin
+    assert abs(by - my) >= 10                                # round, not over, the mass
+    assert st.air.state == "with the hit"
+    assert any("round the massing place" in line for line in io.lines)
 
 
 def test_back_first_version_sends_seven_groups_from_the_back_before_the_keys(monkeypatch):
@@ -1429,3 +1469,71 @@ def test_the_fleet_flies_off_troops_about_to_be_boxed():
     st.air_home = True
     trial.air_stats(io, st).seen = ((152 * 32, 140 * 32), io.now())
     assert trial.fleet_aside(io, m, st, troops) == 0 and not io.keys   # parked
+
+
+class ScreenPic:
+    """A stand-in for a whole screen: the dogfight reads the enemy off it."""
+    size = tuple(trial.live.SCREEN)
+
+
+def strike_setup(monkeypatch, readings, counts=None):
+    fleet = trial.live.CENTRE
+    st, io = fight_setup(monkeypatch, [(fleet, [])] * 400, counts)
+    io.shot = lambda label, keep=True: ScreenPic()
+    seq = iter(readings)
+    monkeypatch.setattr(trial.foes, "read",
+                        lambda pic, skip=(): next(seq, trial.foes.Reading()))
+    return st, io
+
+
+def test_the_fleet_goes_for_battlecruisers_that_nothing_covers(monkeypatch):
+    """The owner, after trial 45: red's Battlecruisers hung over the
+    battle with no marines under them and no fighters beside them, and
+    brown's Scouts kept back or went home. Now they are attacked: an
+    attack order on the ships, again every second or two; the fleet is
+    not called home for want of ground under it meanwhile, nor because
+    the ships are not read at every look."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 420, fleet[1] - 60, 4)
+    looks = [Reading([ship], []), Reading(), Reading([ship], [])] * 60 + [Reading()] * 300
+    st, io = strike_setup(monkeypatch, looks)
+    monkeypatch.setattr(trial, "ground_cover", lambda w, pic, xy: (0, 60))
+    watch = CoverWatch(set(), set())
+    trial.dogfight(io, watch, m, st, "Warsaw 200")
+    assert any("4 Battlecruisers seen, 0 men round them, 20 Scouts of ours: "
+               "nothing covers them, the fleet goes for them" in l for l in io.lines)
+    attacks = [c for c in io.clicks if c[2] == "left"
+               and abs(c[0] - ship[0]) < 3 and abs(c[1] - ship[1]) < 3]
+    assert len(attacks) >= 6 and io.keys.count("a") >= 6        # on both keys, again and again
+    first = io.clicks.index(attacks[0])
+    assert not any(c[2] == "right" for c in io.clicks[first:first + 12])   # no hops in between
+    assert st.air.strikes >= 3
+    assert not any("too little of our ground army" in l for l in io.lines[:3])
+
+
+def test_the_fleet_holds_off_battlecruisers_with_men_under_them(monkeypatch):
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 420, fleet[1] - 60, 2)
+    men = [(ship[0] + 12 * i - 150, ship[1] + 90, 1) for i in range(30)]
+    st, io = strike_setup(monkeypatch, [Reading([ship], men)] * 30 + [Reading()] * 300)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert any("too many men under them, the fleet holds off" in l for l in io.lines)
+    assert not any(c[2] == "left" and abs(c[0] - ship[0]) < 3 for c in io.clicks)
+    assert st.air.strikes == 0
+
+
+def test_a_strike_ends_when_half_the_scouts_are_lost(monkeypatch):
+    """The owner's rule stands while striking: with half the Scouts dead
+    they go home."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 420, fleet[1] - 60, 3)
+    st, io = strike_setup(monkeypatch, [Reading([ship], [])] * 400, counts=[20, 18, 9])
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert any("half the Scouts lost" in l for l in io.lines)
+    assert st.air.state == "parked"

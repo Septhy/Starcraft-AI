@@ -453,10 +453,32 @@ def test_krakow_s_factory_lands_at_its_spot_by_the_city(monkeypatch):
     monkeypatch.setattr(trial, "pick_building", lambda io_, b: True)
     monkeypatch.setattr(trial.live, "building_selected", lambda card: True)
     assert trial.fly_building(io, m, st, "Factory", (165, 49), "Krakow 200")
-    # Land, then a click on the ground at (134, 94): no right-click away
+    # Land, then a click on the ground at its spot: no right-click away
     assert sum(1 for c in io.clicks if c[:2] == trial.LIFT_BUTTON) >= 2
     assert not any(c[2] == "right" for c in io.clicks)
-    assert trial.tax_spot(m, "Krakow 200") == (134 * 32 + 64, 94 * 32 + 48)
+    assert trial.tax_spot(m, "Krakow 200") == (135 * 32 + 64, 96 * 32 + 48)
+
+
+def test_a_tax_building_s_middle_lies_inside_its_city_s_area():
+    """Trial 45: the Factory stood at the spot taken from a replay,
+    tiles (134, 94), from 6:35 to the end of the game, and neither
+    Warsaw nor Krakow paid: its middle (136, 95.5) is on the seam of
+    the two areas, inside neither. Every landing spot, and every spot
+    tried when the first is taken, now keeps the middle inside the
+    city's own area on the map, with half a tile to spare."""
+    m = trial.load_map()
+    for name, (tx, ty) in trial.TAX_LAND.items():
+        c = trial.place(m, name)
+        for ox, oy in trial.LAND_SPOTS[name]:
+            x, y = (tx + ox) * 32 + 64, (ty + oy) * 32 + 48
+            assert abs(x - c["x"]) <= c["w"] / 2 - 16, (name, ox, oy)
+            assert abs(y - c["y"]) <= c["h"] / 2 - 16, (name, ox, oy)
+    assert trial.tax_spot(m, "Warsaw 200") == (131 * 32 + 64, 92 * 32 + 48)
+    # the old spot, for the record: inside neither
+    x, y = 134 * 32 + 64, 94 * 32 + 48
+    for name in ("Warsaw 200", "Krakow 200"):
+        c = trial.place(m, name)
+        assert abs(x - c["x"]) > c["w"] / 2 or abs(y - c["y"]) > c["h"] / 2
 
 
 def test_with_no_factory_near_krakow_an_scv_builds_a_depot_there(monkeypatch):
@@ -595,3 +617,93 @@ def test_an_scv_is_checked_to_have_started(monkeypatch):
     io = StubIO()
     monkeypatch.setattr(trial, "read_money", lambda io_: None)   # cannot tell
     assert trial.start_scv(io) and not io.clicks
+
+
+def test_warsaw_s_building_waits_until_the_city_is_clear(monkeypatch):
+    """Trial 45: a Starport was sent to Warsaw at 2:24, as the first hit
+    died there, and was never seen again. Now a building for a city the
+    enemy holds waits, and goes from the tax rounds once it is clear; it
+    is then landed where its middle is inside Warsaw's area."""
+    m, st, io, watch, flown, guards = setup(monkeypatch, countdown_at(150))
+    w = trial.place(m, "Warsaw 200")
+    watch = StubWatch((), blob((w["x"], w["y"]), 5))     # Axis at Warsaw
+    io.shot = lambda label, keep=True: "pic"
+    trial.flights_after(io, m, st, 1, watch)
+    assert "Warsaw 200" not in [c for _, _, c in flown]
+    assert "Warsaw 200" in st.flights_waiting
+    assert sum("Warsaw 200 is not clear yet" in l for l in io.lines) == 1
+    trial.flights_after(io, m, st, 1, watch)             # said once
+    assert sum("Warsaw 200 is not clear yet" in l for l in io.lines) == 1
+    # still held: it keeps waiting through the tax rounds
+    trial.tax_rounds(io, watch, m, st, "pic")
+    assert "Warsaw 200" not in [c for _, _, c in flown]
+    # the hit has cleared it: now it goes, once
+    clear = StubWatch(blob((w["x"], w["y"]), 5), ())
+    trial.tax_rounds(io, clear, m, st, "pic")
+    assert [c for _, _, c in flown].count("Warsaw 200") == 1
+    assert not st.flights_waiting and "Warsaw 200" in st.flights_cities
+    assert "Warsaw 200" in st.tax_sent and st.landed["Warsaw 200"] is False
+    io.t += trial.TAX_EVERY
+    trial.tax_rounds(io, clear, m, st, "pic")
+    assert [c for _, _, c in flown].count("Warsaw 200") == 1
+    # with no watch (as before): sent at once
+    m2, st2, io2, _, flown2, _ = setup(monkeypatch, countdown_at(150))
+    trial.flights_after(io2, m2, st2, 1)
+    assert "Warsaw 200" in [c for _, _, c in flown2]
+
+
+class Money:
+    """A whole screen whose minerals read as a given number."""
+    size = tuple(live.SCREEN)
+
+    def __init__(self, minerals):
+        self.minerals = minerals
+
+
+def test_the_log_says_what_each_tax_brought_in(monkeypatch):
+    """Trial 45: 3,150 minerals came in at all four taxes, Russia's own
+    cities and no other, with a Factory standing by Krakow for two of
+    them. Nothing in the log said so."""
+    monkeypatch.setattr(trial.numbers, "read_minerals", lambda pic: pic.minerals)
+    st, io = trial.State(), StubIO()
+    for t, m in ((0, 40), (2, 40), (4, 1200), (5, 2800), (6, 3190), (7, 3190)):
+        io.t = t
+        trial.tax_ledger(io, st, Money(m))
+    assert [l for l in io.lines if l.startswith("tax:")] == [
+        "tax: 3150 minerals came in at the tax, what Russia's own cities "
+        "pay: no taken city paid"]
+    assert st.tax_income == [(7, 3150)]
+    # the next round, with Warsaw and Krakow paying
+    for t, m in ((200, 0), (203, 0), (205, 3550), (206, 3550), (208, 3400)):
+        io.t = t
+        trial.tax_ledger(io, st, Money(m))
+    assert io.lines[-1] == ("tax: 3550 minerals came in at the tax, 400 more "
+                            "than Russia's own cities pay")
+    # marines bought do not read as a tax; nor does a picture that is not one
+    st2, io2 = trial.State(), StubIO()
+    for t, m in ((0, 3000), (2, 2500), (4, 2000), (6, 2600)):
+        io2.t = t
+        trial.tax_ledger(io2, st2, Money(m))
+    trial.tax_ledger(io2, st2, None)
+    trial.tax_ledger(io2, st2, "pic")
+    assert not io2.lines
+
+
+def test_the_plan_s_turn_south_stands_against_the_general_s_east():
+    """Trial 45: the general said Warsaw at every look, so the turn south
+    that both strong players make after the first tax never came: three
+    hits died at Warsaw, and Romania and Belgrade's factory were never
+    tried. The general may still send a hit south when the plan says
+    north."""
+    st, io = trial.State(), StubIO()
+    st.t0 = 0.0
+    io.t = 260.0                                    # 4:20: the plan says south
+    assert trial.planned_front(260) == "south"
+    st.advised = ("Warsaw", 250.0)
+    assert trial.choose_target(io, None, st) == "Romania 300"
+    assert any("the general said Warsaw" in l for l in io.lines)
+    io.t, st.advised = 500.0, ("Warsaw", 490.0)     # 8:20: north, and so it is
+    assert trial.planned_front(500) == "north"
+    assert trial.choose_target(io, None, st) == "Berlin 1000"
+    st.advised = ("Romania 300", 495.0)             # the general may go south
+    assert trial.choose_target(io, None, st) == "Romania 300"

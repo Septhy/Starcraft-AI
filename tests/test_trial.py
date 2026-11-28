@@ -120,7 +120,14 @@ class FakeGame:
             self.yamato = False
             return
         if (x, y) == trial.LIFT_BUTTON and self.selected == "starport":
+            if self.lifted:
+                self.landing = True             # in the air the button is Land
             self.lifted = True                  # Lift Off clicked
+            return
+        if getattr(self, "landing", False) and self.selected == "starport":
+            self.landing = False                # the ground it is to land on
+            self.flights.append((self.selected,
+                                 *trial.screen_to_map(x, y, self.camera)))
             return
         if getattr(self, "messaging", False):     # the Messaging window
             if (x, y) == trial.ACCEPT_BUTTON:
@@ -431,9 +438,9 @@ def test_opening_masses_fast_and_hits_berlin(monkeypatch):
                     for xy in went[id(u)]}) >= 4                   # a wall
         # a spare building (never a barracks) was flown to Warsaw after
         # the first hit
-        warsaw = trial.place(m, "Warsaw 200")
-        assert any(near((x, y), (warsaw["x"], warsaw["y"]), 3)
-                   for k, x, y in g.flights), error
+        # (to land where its middle is inside Warsaw's area: trial 45)
+        assert any(near((x, y), trial.tax_spot(m, "Warsaw 200"), 2)
+                   for k, x, y in g.flights), (error, g.flights)
         assert all(k != "barracks" for k, x, y in g.flights)
         # the first hits go north; from about 3:30 the plan turns south
         assert result["targets"][0] == "Berlin 1000"
