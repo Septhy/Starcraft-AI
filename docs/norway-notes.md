@@ -1050,3 +1050,30 @@ each selected alone): Heavy Tank (General, 450 HP: the Siege Tank),
 Elite Soldier (Lieutenant, 100 HP, with energy: the Kerrigan), Rifle
 Soldier (Specialist, 50 HP, with energy: a Ghost). Their small pictures
 in a group selection are still wanted, to tell them apart there.
+
+## Trial 66 (build 7d99e7c, 6 min 13 s)
+
+Finland clear at 65 s; twelve depots; seven Dropships, none cancelled.
+
+- **Nobody boarded a Dropship.** The click meant for the Dropship went
+  40 pixels above its body (966, 400; the body was at 971, 440), seven
+  times. The men walked to that spot and stood under it. Now the
+  Dropship is selected alone, centred, and found by its green selection
+  ring; the click goes on the ring's top, where the body is drawn, and
+  on another point of it each time nobody got in. A Dropship is loaded
+  where it is; only with no men near does it fly to the field. Full
+  ones wait apart from those with room. Every minute each is looked at
+  again. The repair click uses the same ring.
+- **Our own Factory shot on Shetland.** At the second attack the turret
+  and depot were down and our Factory had landed where the island's
+  soldiers had stood. Now only what still shows in the island owner's
+  colour on the minimap is attacked.
+- **Mines: every click refused** ("Must target passable terrain"). The
+  beacon stood 70 pixels west of where the map has it, so the ring fell
+  on the rocks. Now the beacon is found on the screen by its lights and
+  the ring is put round it; a click that draws the error line is tried
+  again further out. The rounds are 24 s and 8 s apart, so a new order
+  does not replace one not yet carried out.
+- The owner's general point: aim at what is seen, not at remembered
+  places. Helpers for this are in eyes/live.py (`selected_ring`,
+  `beacon_seen`, `error_line`, `slot_at`).

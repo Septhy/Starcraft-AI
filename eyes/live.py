@@ -537,3 +537,89 @@ def selected_count(screen):
             if (top > 120).mean() > 0.7 and (left > 120).mean() > 0.7:
                 count += 1
     return max(count, 1)
+
+
+# ------------------------------------------------------------ seen, not assumed
+# (The owner, after trial 66: the bot should aim at what it sees on the
+# screen, as a player does, not at where a thing ought to be.)
+RING_LEAST = 120               # green pixels: a selection ring is there
+RING_REACH = (260, 200)        # screen pixels round the guess it is looked for in
+
+
+def selected_ring(screen, near, reach=RING_REACH):
+    """The green ring the game draws round the one selected unit, looked
+    for round a screen point: (middle x, y of its top, width), or None. Measured
+    in trial 66 on a Dropship centred with Ctrl+C: ring 916 to 1027 across
+    with its top at 439, the unit's body right at that top; the bot had
+    clicked 40 pixels higher and missed it every time."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return None
+    a = np.asarray(screen.convert("RGB")).astype(int)
+    l, t, r, b = GAME_AREA
+    x0, x1 = max(l, int(near[0] - reach[0])), min(r, int(near[0] + reach[0]))
+    y0, y1 = max(t, int(near[1] - reach[1])), min(b, int(near[1] + reach[1]))
+    g = a[y0:y1, x0:x1]
+    m = (g[..., 1] > 120) & (g[..., 0] < 80) & (g[..., 2] < 100) & \
+        (g[..., 1] - g[..., 0] > 50)
+    if int(m.sum()) < RING_LEAST:
+        return None
+    ys, xs = np.nonzero(m)
+    w = int(xs.max() - xs.min())
+    # the ring's two ends lie at its middle height; its top (where the
+    # body of what flies is drawn) a quarter of its width above that
+    ends = (xs <= xs.min() + 6) | (xs >= xs.max() - 6)
+    e = ys[ends]
+    mid = float(e[e <= e.min() + 24].mean())    # (not its life bar, below)
+    return (int((xs.min() + xs.max()) / 2) + x0, int(mid - w / 4) + y0, w)
+
+
+ERROR_BOX = (760, 660, 1160, 695)   # where the game writes "Must target
+                                    # passable terrain." and the like
+ERROR_LIT = 300
+
+
+def error_line(screen):
+    """True when the game shows an error line over the panel (trial 66:
+    every mine click drew "Must target passable terrain.")."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return False
+    l, t, r, b = ERROR_BOX
+    g = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    m = (g.min(axis=2) > 150) & (g.max(axis=2) - g.min(axis=2) < 40)
+    return int(m.sum()) >= ERROR_LIT
+
+
+BEACON_LEAST = 30              # cyan pixels: a beacon is in view (it pulses:
+                               # 39 to 1,849 measured)
+BEACON_WIDTH = (110, 210)      # screen pixels across (measured: 159)
+
+
+def beacon_seen(screen):
+    """The middle of a Protoss beacon on the game screen, by its cyan
+    lights, or None (trial 66: Oslo's stood 70 pixels from where the map
+    put it, and every mine was aimed at the rocks beside it)."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return None
+    l, t, r, b = GAME_AREA
+    g = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    m = (g[..., 2] > 170) & (g[..., 1] > 150) & (g[..., 0] < 140) & \
+        (g[..., 2] - g[..., 0] > 70)
+    if int(m.sum()) < BEACON_LEAST:
+        return None
+    ys, xs = np.nonzero(m)
+    w = int(xs.max() - xs.min())
+    if not BEACON_WIDTH[0] <= w <= BEACON_WIDTH[1]:
+        return None
+    return (int((xs.min() + xs.max()) / 2) + l, int((ys.min() + ys.max()) / 2) + t)
+
+
+def slot_at(screen, tx, ty, slot, reach=2):
+    """Minimap pixels in a slot's colour round a tile: is anything of that
+    player still there? None when the picture is no game screen."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return None
+    from eyes.minimap import SLOT_COLOURS
+    mm = _drawn(screen)
+    c, r = to_drawn(tx * 32, ty * 32)
+    sub = mm[max(0, r - reach):r + reach + 1, max(0, c - reach):c + reach + 1]
+    return int((np.abs(sub - np.array(SLOT_COLOURS[int(slot)][1])).max(axis=2) < 45).sum())

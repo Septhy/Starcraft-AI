@@ -1929,18 +1929,100 @@ def test_the_shetland_dropship_waits_until_it_is_full(monkeypatch):
     assert any("unload 8 men" in l for l in w.lines)
 
 
-def test_the_mines_go_on_oslo_s_beacon():
-    """The owner: close round the beacon (trial 64: a ring two to three
-    tiles out was too wide; trial 65: on the beacon itself nothing is
-    planted)."""
-    bx, by = norway.OSLO_BEACON
-    assert len(set(norway.OSLO_MINES)) == 15
-    for x, y in norway.OSLO_MINES:
-        d = ((x - bx) ** 2 + (y - by) ** 2) ** 0.5
-        assert 1.3 <= d <= 2.0                          # round it, not on it
-    # taken spread round it, not one side first
-    first = norway.OSLO_MINES[:3]
-    assert max(p[0] for p in first) - min(p[0] for p in first) > 2
+def test_the_mines_go_round_the_beacon_as_it_is_seen():
+    """The owner: close round the beacon, not on it (trial 65). Trial 66:
+    the beacon stood 70 pixels from where the map has it and every click
+    fell on the rocks beside it; the ring is put round the beacon as it
+    is seen on the screen, and a refused click is tried further out."""
+    mid = (888, 419)
+    pts = [norway.mine_point(mid, n) for n in range(15)]
+    assert len(set(pts)) == 15
+    for x, y in pts:
+        assert abs(x - mid[0]) > 80 or abs(y - mid[1]) > 58     # not on it
+        assert abs(x - mid[0]) <= 131 and abs(y - mid[1]) <= 101
+    assert max(p[0] for p in pts[:3]) - min(p[0] for p in pts[:3]) > 150
+    out = norway.mine_point(mid, 0, 2)
+    assert out[0] - mid[0] > pts[0][0] - mid[0] + 60            # further out
+
+
+def on_screen(name, at):
+    import os
+    img = Image.new("RGB", tuple(live.SCREEN))
+    img.paste(Image.open(os.path.join(os.path.dirname(__file__), "data", name)), at)
+    return img
+
+
+def test_things_are_found_on_the_screen_by_how_they_look():
+    """The owner, after trial 66: aim at what is seen. A selected
+    Dropship by its green ring (the bot had clicked 40 pixels above it and
+    nobody ever boarded), Oslo's beacon by its lights, and the game's
+    error line."""
+    pic = on_screen("ring_dropship.jpg", (700, 250))
+    x, top, w = live.selected_ring(pic, (966, 424))
+    assert abs(x - 971) <= 3 and abs(top - 439) <= 6 and 100 <= w <= 120
+    assert live.selected_ring(Image.new("RGB", tuple(live.SCREEN)), (966, 424)) is None
+    assert not live.error_line(pic) and live.beacon_seen(pic) is None
+    pic = on_screen("oslo_beacon_error.jpg", (700, 300))
+    bx, by = live.beacon_seen(pic)
+    assert abs(bx - 888) <= 16 and abs(by - 417) <= 12
+    assert live.error_line(pic)
+    assert not live.error_line(on_screen("oslo_beacon.jpg", (700, 300)))
+
+
+def test_a_refused_mine_is_tried_further_out(monkeypatch):
+    eyes_on(monkeypatch)
+    w, st = air_world([("vulture", 88.0, 50.0)])
+    w.groups["6"] = [0]
+    st.vulture_key, st.vulture_count = "6", 1
+    seen = iter([False, True])              # before: no error; after the click: one
+    monkeypatch.setattr(live, "error_line", lambda s: next(seen, False))
+    assert norway.lay_mines(w, st, 0) == 1 and st.mine_refused == 1
+    mines = [o for o in w.orders if o[0] == "mine"]
+    bx = norway.OSLO_BEACON[0]
+    assert len(mines) == 2 and mines[1][2][0] - bx > mines[0][2][0] - bx + 0.3
+
+
+def test_shetland_s_second_attack_spares_our_own_factory(monkeypatch):
+    """Trial 66: the turret and depot were down, our Factory had landed
+    where the island's soldiers had stood, and the second attack's click
+    fell on it: our men shot their own Factory. Only what still shows in
+    the island owner's colour is attacked."""
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    tx, ty = norway.SHETLAND[0] / 32, norway.SHETLAND[1] / 32
+    w = World([("marine", tx, ty), ("marine", tx + 0.7, ty + 0.4)])
+    monkeypatch.setattr(live, "slot_at", lambda pic, x, y, slot: 0)
+    assert not norway.attack_on_shetland(w, m)
+    assert not [o for o in w.orders if o[0] == "attack"]
+    assert any("nothing of the island's owner is left" in l for l in w.lines)
+    turret = [t for t in norway.shetland_buildings(m) if t[0] == "Missile Turret"][0]
+    monkeypatch.setattr(live, "slot_at", lambda pic, x, y, slot:
+                        12 if (x, y) == turret[1:] else 0)
+    assert norway.attack_on_shetland(w, m)
+    assert len([o for o in w.orders if o[0] == "attack"]) == 1
+
+
+def test_a_dropship_is_loaded_where_it_is_and_the_click_moves_when_nobody_boards(monkeypatch):
+    """Trial 66: the click meant for the Dropship fell 40 pixels above it
+    seven times running. Now it is aimed at the ring that is seen, and
+    when nobody got in, at another point of it the next time."""
+    eyes_on(monkeypatch)
+    w, st = air_world([("dropship", 120.3, 40.2)] +
+                      [("marine", 117.0 + 0.5 * i, 41.0) for i in range(8)])
+    w.groups["5"] = [0]
+    st.drop_key, st.drop_count = "5", 1
+    # the ring is seen two tiles off the true place at first (a miss)
+    rings = iter([(966 + 150, 424, 110)])
+    monkeypatch.setattr(live, "selected_ring",
+                        lambda pic, near: next(rings, (966, 424, 110)))
+    for _ in range(40):
+        norway.load_step(w, st)
+        w.sleep(1)
+    assert w.units[0]["cargo"] == 8 and 0 in st.drop_full
+    rights = [c for c in w.clicks if c[2] == "right" and c[1] < 700]
+    assert len({c[:2] for c in rights}) >= 2                # aimed anew
+    assert not any(o[0] == "move" and o[2][0] > 150 for o in w.orders
+                   if 0 in o[1] and w.units[0]["cargo"] < 8)   # loaded where it was
 
 
 # ----------------------------------------------------- the massing cycle

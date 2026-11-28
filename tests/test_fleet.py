@@ -1381,3 +1381,44 @@ def test_enemy_fighters_are_attacked_only_when_it_pays(monkeypatch):
     from bot import team
     assert "fighter" in team.TARGET_SCHEMA["properties"]["targets"]["items"][
         "properties"]["kind"]["enum"]
+
+
+def test_the_fleet_flies_off_troops_about_to_be_boxed():
+    """The owner, trial 43: over the army in Serbia the Scouts went into
+    every box and were taken out one by one. Before the troops forward
+    are boxed the fleet moves off them, toward home; not when it is
+    parked, and not when it is somewhere else."""
+    from bot import trial
+    from eyes import live
+
+    class IO:
+        def __init__(self):
+            self.keys, self.clicks, self.lines, self.t = [], [], [], 100.0
+        def key(self, k): self.keys.append(k)
+        def click(self, x, y, button="left"): self.clicks.append((x, y, button))
+        def sleep(self, s): self.t += s
+        def now(self): return self.t
+        def log(self, text, quiet=False): self.lines.append(text)
+    m = trial.load_map()
+    st = trial.State()
+    st.air_keys = ["9"]
+    st.air_home = False
+    troops = (150 * 32, 144 * 32)
+    io = IO()
+    trial.air_stats(io, st).seen = ((152 * 32, 140 * 32), io.now())
+    assert trial.fleet_aside(io, m, st, troops) == 1
+    assert io.keys == ["9"] and io.clicks[0][2] == "right"
+    assert any("moved off the troops" in l for l in io.lines)
+    # toward home from the troops, not toward the enemy
+    hx, hy = st.fleet_spot
+    d0 = (troops[0] - trial.MASS[0]) ** 2 + (troops[1] - trial.MASS[1]) ** 2
+    assert (hx - trial.MASS[0]) ** 2 + (hy - trial.MASS[1]) ** 2 < d0
+    assert trial.fleet_aside(io, m, st, troops) == 0        # not again at once
+    io = IO()
+    st.aside_at = -1e9
+    trial.air_stats(io, st).seen = ((60 * 32, 60 * 32), io.now())
+    st.fleet_spot = None
+    assert trial.fleet_aside(io, m, st, troops) == 0 and not io.keys   # elsewhere
+    st.air_home = True
+    trial.air_stats(io, st).seen = ((152 * 32, 140 * 32), io.now())
+    assert trial.fleet_aside(io, m, st, troops) == 0 and not io.keys   # parked

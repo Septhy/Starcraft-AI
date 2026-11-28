@@ -502,3 +502,26 @@ weapons and armor are started by the bot itself in the game's first
 seconds, the second level when the first is done (about 118 s), as in
 every replay of the best players (0:01 to 0:06, then 1:37 to 2:18); a
 third level only on "@R upgrade".
+
+## Trial 43 (build 7d99e7c, 18.8 min)
+
+Three hits (sent in 46, 47 and 65 s). What was found and changed:
+
+- Armor never started: the bay that holds armor has its only button in
+  the second place, the bot took it for not selected and clicked it
+  seven times at every look, all game. A landed building is now also
+  told by its Lift Off button; the upgrade button is clicked if the key
+  did nothing; after three failures the bay is left alone.
+- The fleet went after the first pass of a hit and flew over the men
+  still being boxed. It now goes when the ground has been sent.
+- Into Serbia: thirty groups were sent, the air was worked for a minute,
+  and only then the men left behind. Now up to three more looks send on
+  everyone still standing (and the choke) before the air.
+- Air control over Serbia with nothing to shoot: the dogfight now ends
+  after 12 s over the army with no enemy near.
+- Serbia to Amsterdam: Scouts were in every box. The fleet now flies off
+  the troops (toward home) before four or more groups forward are boxed.
+- Hit 2: the air keys held only the gun (the three Scouts left from the
+  first fight were not on them), logged as "out of sight". Open.
+- The tax at Serbia (Factory 7): "supply is full", then "no room for a
+  depot by the beacon". Open.

@@ -211,6 +211,7 @@ class State:
         self.upgrade_wanted = set()  # "@R upgrade": the upgrades still to start
         self.upgrade_level = {"weapons": 0, "armor": 0}
         self.upgrade_next = {}     # upgrade -> when its next level may start
+        self.upgrade_fails = {}    # upgrade -> tries that did not start
         self.upgrades_done = False # 3/3 both: the bays are left alone
         self.upgrade_asked = False # an ally asked ("@R upgrade": up to 3/3)
         self.last_upgrade_look = -1e9
@@ -2294,16 +2295,10 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
         if first_n is None:
             first_n = n
         elif n < TAIL_SHARE * first_n:
-            if not fleet_sent and n:
-                orders += send_fleet_with_hit(io, mapdata, st, target)
-                fleet_sent = True
             break                       # the tail: enough
-        if not fleet_sent and n:
-            # the first pass has sent most of the mass: the fleet goes
-            # now, not after the tail (trial 35: 38 s later), as one
-            # stack over the army's back (the repository owner)
-            orders += send_fleet_with_hit(io, mapdata, st, target)
-            fleet_sent = True
+        # (the owner, trial 43: sent after the first pass, the Scouts flew
+        # over the men still being boxed and went into the boxes; they go
+        # when the ground has been sent. The later passes are short now.)
         if n == 0 or found < 0.1 * start:
             break
         io.sleep(0.4)
@@ -2412,7 +2407,13 @@ def pick_building(io, b):
             continue
         io.click(x, y)
         io.sleep(0.12)
+        # (a check of its own needs the whole screen, not the first button)
         if live.building_selected(io.card()):
+            return True
+        # (a building whose first button is empty, as the Engineering Bay
+        # that holds only armor: told by its Lift Off button)
+        whole = io.shot("building", keep=False)
+        if whole is not None and bay_selected(whole):
             return True
     return False
 
@@ -3611,6 +3612,9 @@ def balkan_units(st, mapdata, pixels, now=None):
     return out - guarding(st, mapdata, out, now)
 
 
+SERBIA_PASSES = 3              # looks for men left behind before the air is worked
+
+
 def into_serbia(io, watch, mapdata, st, picture):
     """The repository owner (trial 38): once Romania has no enemy left
     and our troops have got past it (BALKS_POINT), with Serbia not yet
@@ -3644,6 +3648,29 @@ def into_serbia(io, watch, mapdata, st, picture):
             send_at(io, mapdata, st, SERBIA)
             orders += 1
     io.log(f"  {orders} groups sent on into Serbia")
+    # (the owner, trial 43: many were left behind round 154, 142 and at
+    # Romania while the air was worked for a minute: every one of them is
+    # sent on first. Those still standing after a second have no order.)
+    for again in range(SERBIA_PASSES):
+        a = watch.units(io.shot("watch", keep=False))
+        io.sleep(1.0)
+        pic2 = io.shot("watch", keep=False)
+        still = a & watch.units(pic2)
+        left = balkan_units(st, mapdata, still, io.now()) \
+            - near(still, (s["x"], s["y"]), 6)
+        more = 0
+        for group in front_to_back(live.clusters(left, 4, 4), (s["x"], s["y"]),
+                                   lambda g: live.from_drawn(*g[0]))[:40]:
+            if len(group) >= BALKS_LEAST and \
+                    select_group(io, group, st, watch, margin=45):
+                send_at(io, mapdata, st, SERBIA)
+                more += 1
+        more += clear_choke(io, watch, mapdata, st, still, pic2, force=True)
+        if more:
+            io.log(f"  {more} more groups left behind sent on into Serbia")
+        orders += more
+        if more < 2:
+            break
     if getattr(st, "air_waits_serbia", False):
         st.air_waits_serbia = False
         if DOGFIGHT and own_fleet_keys(st) and not st.air_home:
@@ -3808,6 +3835,9 @@ def advance_front(io, watch, mapdata, st, still, picture):
     groups = order(live.clusters(idle, 4, 4), (o["x"], o["y"]),
                    lambda g: live.from_drawn(*g[0]))
     least = BALKS_LEAST if team_rules.front_of(objective) == "balks" else 4
+    todo = [g for g in groups[:24] if len(g) >= least and not fighting(g)]
+    if len(todo) >= ASIDE_GROUPS:
+        fleet_aside(io, mapdata, st, live.from_drawn(*todo[0][0]))
     for group in groups[:24]:
         if len(group) < least or fighting(group):
             continue
@@ -4124,6 +4154,45 @@ def fleet_tick(io, watch, mapdata, st):
     if battle.front:
         st.air_moved = io.now()
         steer_fleet(io, watch, mapdata, st, picture)
+
+
+ASIDE_GROUPS = 4               # groups to be boxed forward: the fleet moves away first
+ASIDE_BACK = 12                # tiles toward home from those troops it goes
+ASIDE_WAIT = 1.5               # seconds it is given to fly off
+ASIDE_NEAR = 16                # tiles from those troops: the fleet is in the way
+ASIDE_FRESH = 180              # seconds a sighting of the fleet counts
+ASIDE_EVERY = 20               # seconds before it is moved away again
+
+
+def fleet_aside(io, mapdata, st, troops_xy):
+    """The fleet flies off the troops that are about to be boxed (the
+    owner, trial 43: over the army in Serbia, the Scouts went into every
+    box and were taken out of each one by one, which cost more than the
+    boxes): a plain move toward home, clear of the turrets, and a moment
+    for it to get away. Not when it is parked at home."""
+    if not own_fleet_keys(st) or st.air_home or \
+            io.now() - getattr(st, "aside_at", -1e9) < ASIDE_EVERY:
+        return 0
+    a = air_stats(io, st)
+    where = a.seen[0] if a.seen and io.now() - a.seen[1] < ASIDE_FRESH \
+        else st.fleet_spot
+    if where is None or (where[0] - troops_xy[0]) ** 2 + \
+            (where[1] - troops_xy[1]) ** 2 > (ASIDE_NEAR * 32) ** 2:
+        return 0                        # it is not over them
+    st.aside_at = io.now()
+    spot = off_turrets(toward(troops_xy, MASS, ASIDE_BACK), mapdata)
+    point = live.minimap_point(*spot)
+    for key in own_fleet_keys(st):
+        io.key(key)
+        io.sleep(0.05)
+        io.click(*point, button="right")
+        io.sleep(0.04)
+    st.fleet_spot = spot
+    st.air_selected = False
+    io.sleep(ASIDE_WAIT)
+    io.log(f"air: the fleet moved off the troops before they are boxed "
+           f"(to {int(spot[0] // 32)}, {int(spot[1] // 32)})")
+    return len(own_fleet_keys(st))
 
 
 def park_fleet(io, st, why):
@@ -5839,6 +5908,8 @@ TARGET_EVERY = 9               # every ninth order, a click on the enemy
 COUNT_EVERY = 4                # seconds between counts of the Scouts
 LOSING_FAST = 3                # Scouts lost between counts: step back
 LOSING_HALF = 0.5              # share of the Scouts left: the fight is lost
+IDLE_END = 12                  # seconds over the army with nothing near: the air is left
+IDLE_ARRIVED = 4               # seconds of looking once it has got to the army
 QUIET_END = 6                  # looks with no enemy, once it has fought: done
 LOST_SIGHT = 15                # seconds without seeing the fleet: done
 SCOUT_SPEED = 3.5              # tiles a real second a Scout flies (a guess)
@@ -6181,6 +6252,7 @@ def dogfight(io, watch, mapdata, st, target):
     gone = 0                              # counts in a row with the hit gone
     kept_back = False                     # said once in the log
     why = "time is up"
+    busy_at = io.now()                    # when an enemy was last near
     while io.now() - start < DOGFIGHT_TIME:
         # Every look asks the game where the fleet is (phase 2; trial 40:
         # looked for by its gold colour, it was "seen" where it was not,
@@ -6271,10 +6343,23 @@ def dogfight(io, watch, mapdata, st, target):
                      if (screen_to_map(e[0], e[1], cam)[0] - anchor[0]) ** 2
                      + (screen_to_map(e[0], e[1], cam)[1] - anchor[1]) ** 2
                      <= reach]
+        if close:
+            busy_at = io.now()
         if not close:
             quiet += 1
             if fought and quiet >= QUIET_END:
                 why = "no enemy left near the fleet"
+                break
+            # with the army and nothing to shoot: the air is left where it
+            # is and the time goes to the ground (the owner, trial 43: a
+            # minute of air control over Serbia with no enemy round it)
+            at_army = anchor == fleet_xy or \
+                (fleet_xy[0] - anchor[0]) ** 2 + (fleet_xy[1] - anchor[1]) ** 2 \
+                <= ((ANCHOR_REACH + LOITER_BACK) * 32) ** 2
+            if not at_army:
+                busy_at = max(busy_at, io.now() - IDLE_END + IDLE_ARRIVED)
+            elif io.now() - busy_at >= IDLE_END:
+                why = f"nothing to shoot near the fleet for {IDLE_END} s"
                 break
             # nothing near: the fleet waits slightly behind our army's
             # front (the owner), by a plain move, clear of the turrets
@@ -6524,6 +6609,28 @@ def upgrade_order(io, mapdata, st):
             force=True)
 
 
+UPGRADE_BUTTONS = [(1659, 845), (1763, 845)]   # weapons: the first command
+                               # button; armor: the second (trial 43's picture)
+UPGRADE_RETRY = 60             # seconds before an upgrade that did not start
+                               # is tried again
+UPGRADE_FAILS = 3              # tries before it is given up
+LIFT_CELL = (1835, 985, 1900, 1050)   # inside the bottom-right command button
+
+
+def bay_selected(picture):
+    """A building on the ground is selected: its bottom-right button
+    shows Lift Off (or Cancel while it works), whatever its other buttons
+    are. For the Engineering Bay that holds only armor, whose first
+    button is empty."""
+    full = getattr(picture, "size", None)
+    if full is None or tuple(full) != tuple(live.SCREEN):
+        return False
+    import numpy as np
+    a = np.asarray(picture.convert("RGB").crop(LIFT_CELL)).astype(int)
+    lit = (a[..., 0] > 180) & (a[..., 1] > 160) & (a[..., 2] < 110)
+    return int(lit.sum()) >= 150 and not live.move_shown(picture)
+
+
 def upgrade_step(io, mapdata, st):
     """Start what upgrades the money allows; True if any was started.
     The Engineering Bays are left alone once both are at 3."""
@@ -6560,11 +6667,19 @@ def upgrade_step(io, mapdata, st):
         # it (trial 30: armor at the second bay never started)
         for bay in ([bays[k]] if k < len(bays) else []) + \
                 [b for j, b in enumerate(bays) if j != k]:
+            # (trial 43: the bay that holds armor has its only button in
+            # the second place; with the first place empty the bot took it
+            # for not selected, clicked it seven times at every look and
+            # never pressed the key: armor never started all game)
             if not select_building(io, bay):
                 continue
             io.key(key)                 # weapons (W) or armor (A)
             io.sleep(0.4)
             after = numbers.read_minerals(io.shot("money", keep=False))
+            if after is not None and after > money - cost // 2:
+                io.click(*UPGRADE_BUTTONS[k])   # the button itself
+                io.sleep(0.4)
+                after = numbers.read_minerals(io.shot("money", keep=False))
             if after is not None and after > money - cost // 2:
                 continue                # not taken here
             money = after if after is not None else money - cost
@@ -6578,7 +6693,16 @@ def upgrade_step(io, mapdata, st):
             started.append(f"{name} {st.upgrade_level[name]}")
             break
         else:
+            st.upgrade_fails[name] = st.upgrade_fails.get(name, 0) + 1
             io.log(f"upgrade: infantry {name} did not start")
+            st.upgrade_next[name] = io.now() + UPGRADE_RETRY
+            if st.upgrade_fails[name] >= UPGRADE_FAILS:
+                # (the owner, trial 43: the bot kept going back to look at
+                # the Engineering Bay though nothing was upgrading)
+                st.upgrade_wanted.discard(name)
+                io.log(f"upgrade: infantry {name} given up after "
+                       f"{UPGRADE_FAILS} tries; the Engineering Bay is "
+                       f"left alone until an ally asks")
     if started:
         if st.upgrade_asked:            # (said only when an ally asked)
             say(io, st, "upgrading infantry " + " and ".join(started),

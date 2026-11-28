@@ -255,6 +255,9 @@ class State:
         self.drop_quiet = 0
         self.drop_said = False
         self.drop_full = set()          # Dropships (their place on the key) full
+        self.mine_refused = 0
+        self.drop_skip = set()          # those nobody got into: left till the next muster
+        self.field_flown = 0
         self.field_ship, self.field_ready = None, -1e9
         self.field_tries = self.field_aboard = 0
         self.field_sent, self.field_nogain, self.field_empty = False, 0, 0
@@ -825,6 +828,23 @@ def attack_on_shetland(io, mapdata):
                "'shetland-nobody')")
         return False
     first = True
+    pic = io.shot("shetland", keep=False)
+    left = []
+    for kind, tx, ty in targets:
+        # only what still shows in the island owner's colour on the minimap
+        # (trial 66: at the second attack the turret and depot were down
+        # and our own Factory had landed there; the attack click fell on
+        # it and our men shot it)
+        still = live.slot_at(pic, tx, ty, SHETLAND_OWNER)
+        if still is not None and not still:
+            continue
+        left.append((kind, tx, ty))
+    if not left:
+        clear_modes(io)
+        io.log("norway: nothing of the island's owner is left on Shetland: "
+               "no attack")
+        return False
+    targets = left
     for kind, tx, ty in targets:
         x, y = on_view(tx, ty, view)
         if not in_free_area(x, y, 5):
@@ -1608,17 +1628,27 @@ OSLO_BEACON = (88.5, 51.9)     # tile point of Oslo's beacon (trial 63, off the
                                # screen)
 import math as _math
 
-OSLO_MINES = [(round(OSLO_BEACON[0] + 1.9 * _math.cos(2 * _math.pi * k / 15), 2),
-               round(OSLO_BEACON[1] + 1.4 * _math.sin(2 * _math.pi * k / 15), 2))
-              for k in (0, 5, 10, 3, 8, 13, 1, 6, 11, 4, 9, 14, 2, 7, 12)]
-                               # close round the beacon, not on it (the owner,
-                               # trial 65: a click on the beacon itself plants
-                               # nothing): fifteen spots on a ring about two
-                               # tiles across, taken spread round it
-MINE_SPOT_TRIES = 3            # spots tried for one mine when the game refuses
+MINE_RING = (130, 100)         # screen pixels from the beacon's middle to the
+                               # ring of mines (the beacon is 160 across and 116
+                               # high: the ring runs some 45 pixels outside it)
+MINE_ORDER = (0, 5, 10, 3, 8, 13, 1, 6, 11, 4, 9, 14, 2, 7, 12)
+MINE_OUT = 0.3                 # of the ring further out after each refusal (the
+                               # owner, trial 66)
+
+
+def mine_point(mid, n, out=0):
+    """Screen point of mine n of fifteen on the ring round a beacon seen
+    at `mid`, `out` steps further out."""
+    k = MINE_ORDER[n % len(MINE_ORDER)]
+    f = 1 + MINE_OUT * out
+    return (int(mid[0] + MINE_RING[0] * f * _math.cos(2 * _math.pi * k / 15)),
+            int(mid[1] + MINE_RING[1] * f * _math.sin(2 * _math.pi * k / 15)))
+
+
+MINE_SPOT_TRIES = 4            # spots tried for one mine when the game refuses
 MINE_ROUNDS = 3                # a Vulture carries three mines
-MINE_TRAVEL = 18               # seconds from the camp to Oslo
-MINE_EVERY = 5                 # seconds between a Vulture's mines once there
+MINE_TRAVEL = 24               # seconds from the camp to Oslo
+MINE_EVERY = 8                 # seconds between a Vulture's mines once there
 
 
 def game_seconds(io, st, t0):
@@ -1804,33 +1834,51 @@ def men_into(io, key, ship):
     return True
 
 
+AIMS = [(0, 4), (0, 18), (-20, 10), (20, 10)]   # screen pixels from the top
+                               # of a Dropship's ring: where it is clicked,
+                               # another point each time nobody got in
+FULL_SPOT = (DROP_RALLY[0] + 7.0, DROP_RALLY[1])   # where the full ones wait,
+                               # apart from those with room (the owner, trial 66)
+NEAR_SHIP = (12.0, 4.5)        # tiles round a Dropship looked at for men
+
+
+def ship_seen(io):
+    """The selected Dropship brought to the middle of the view (Ctrl+C)
+    and found there by its selection ring: the screen point of its body
+    and whether it was seen (the owner, trial 66: aim at what is seen,
+    not at where it should be; the bot had clicked 40 pixels above it)."""
+    at = centre_on_selected(io)
+    ring = live.selected_ring(io.shot("ship-seen", keep=False), at)
+    if ring:
+        return (ring[0], ring[1]), True
+    return (at[0], at[1] + 12), False
+
+
 def load_step(io, st):
-    """One step of loading the Dropships (the owner, trial 65: when not
-    dropping, Norway must always try to have every Dropship full). One
-    Dropship at a time comes to the loading spot beside the field where
-    the men gather; it is centred (Ctrl+C), the men at the field boxed
-    (Dropships and SCVs taken out of the box) and sent into it by a click
-    on its body. Its card says how many are aboard: at eight, or when
-    two boardings in a row brought nobody more in (tanks take more than
-    one seat), it flies back to wait and the next one comes. True if
-    something was done; False when every Dropship is full or no men are
-    at the field just now."""
+    """One step of loading the Dropships (the owner, trials 65 and 66: when
+    not dropping, every Dropship is kept full, and a Dropship is loaded
+    wherever it is, by seeing it). One Dropship with room at a time: it
+    is selected alone, its card read for how many are aboard, brought to
+    the middle of the view and found by its ring; the men round it are
+    boxed (Dropships and SCVs taken out) and sent into it by a click on
+    its body. If no men stand near, it flies once to the field where the
+    new men gather. A click that brought nobody in is aimed at another
+    point of it next time. Full, it flies to the full ones' place.
+    True if something was done; False when every Dropship is full or no
+    men are to be had just now."""
     now = io.now()
     waiting = [i for i in range(st.drop_count)
-               if i not in st.drop_full and i != st.repair_ship]
+               if i not in st.drop_full and i not in st.drop_skip
+               and i != st.repair_ship]
     if not waiting:
         return False
     i = st.field_ship if st.field_ship in waiting else waiting[0]
     clear_modes(io)
     if st.field_ship != i:
-        if not one_dropship(io, st, i):
-            return False
-        io.click(*live.mm_point(*LOAD_SPOT), button="right")
-        io.sleep(0.05)
         st.field_ship, st.field_aboard, st.field_sent = i, -1, False
         st.field_nogain = st.field_empty = 0
-        st.field_ready = now + FIELD_FLIGHT
-        return True
+        st.field_flown = 0
+        st.field_ready = now
     if now < st.field_ready:
         return True                     # flying in, or its men walking in
     if not one_dropship(io, st, i):
@@ -1839,24 +1887,28 @@ def load_step(io, st):
     aboard = live.cargo_count(io.shot("ship", keep=False))
     if st.field_sent:
         st.field_nogain = 0 if aboard > st.field_aboard else st.field_nogain + 1
-    if aboard >= DROP_SEATS or st.field_nogain >= 2:
+    if aboard >= DROP_SEATS:
         st.drop_full.add(i)
-        io.click(*live.mm_point(*DROP_RALLY), button="right")
+        io.click(*live.mm_point(*FULL_SPOT), button="right")
         io.sleep(0.05)
+        io.log(f"norway: Dropship {i + 1} of {st.drop_count} is full "
+               f"({aboard} aboard): to the full ones' place")
+        st.field_ship = None
+        return True
+    if st.field_nogain >= FIELD_TRIES:
+        st.drop_skip.add(i)
+        io.shot("nobody-boards")
         io.log(f"norway: Dropship {i + 1} of {st.drop_count} has {aboard} "
-               f"aboard" + ("" if aboard >= DROP_SEATS else " and takes no "
-                            "more") + ": back to wait")
+               f"aboard and nobody more got in in {FIELD_TRIES} tries "
+               f"(picture 'nobody-boards'): the next one's turn")
         st.field_ship = None
         return True
     st.field_aboard = aboard
-    at = centre_on_selected(io)
-    # the men stand at the field, west of the Dropship: boxed there
-    off = (LOAD_SPOT[0] - HOME_FIELD[0]) * live.TILE_PX
-    cx = at[0] - off
-    w, h = FIELD_BOX[0] * live.TILE_PX, FIELD_BOX[1] * live.TILE_PX
+    at, seen = ship_seen(io)
+    w, h = NEAR_SHIP[0] * live.TILE_PX, NEAR_SHIP[1] * live.TILE_PX
     l, t, r, b = live.GAME_AREA
-    io.drag(int(max(l + 4, cx - w)), int(max(t + 4, at[1] - h)),
-            int(min(SHIP_CLICK[0] - 90, cx + w)), int(min(b - 4, at[1] + h)))
+    io.drag(int(max(l + 4, at[0] - w)), int(max(t + 4, at[1] - h)),
+            int(min(r - 4, at[0] + w)), int(min(b - 4, at[1] + h)))
     io.sleep(0.15)
     pic = io.shot("field", keep=False)
     n = live.frames_shown(pic)
@@ -1866,14 +1918,27 @@ def load_step(io, st):
         men = 1 if live.move_shown(io.card()) and live.attack_shown(pic) else 0
     if not men:
         st.field_sent = False
-        st.field_empty += 1
-        st.field_ready = io.now() + 3
-        if st.field_empty >= 2:
-            st.field_empty = 0
-            return False                # nobody at the field just now
-        return True
-    io.click(SHIP_CLICK[0], SHIP_CLICK[1], button="right")
+        if st.field_flown < 2:
+            # nobody near it: it flies to the field where the men gather,
+            # first beside it, then right over it
+            spot = LOAD_SPOT if not st.field_flown else HOME_FIELD
+            st.field_flown += 1
+            clear_modes(io)
+            if one_dropship(io, st, i):
+                io.click(*live.mm_point(*spot), button="right")
+                io.sleep(0.05)
+            st.field_ready = io.now() + FIELD_FLIGHT
+            return True
+        st.field_ship = None
+        return False                    # nobody at the field just now
+    dx, dy = AIMS[st.field_nogain % len(AIMS)]
+    io.click(int(at[0] + dx), int(at[1] + dy), button="right")
     io.sleep(0.05)
+    if st.field_nogain or not seen:
+        io.log(f"norway: Dropship {i + 1}: {men} men sent in by a click at "
+               f"{int(at[0] + dx)}, {int(at[1] + dy)} ("
+               + ("its ring seen" if seen else "its ring not seen")
+               + f"; try {st.field_nogain + 1})")
     st.field_sent, st.field_empty = True, 0
     st.field_ready = io.now() + LOAD_STEP
     st.drop_boardings += 1
@@ -1897,9 +1962,9 @@ def muster(io, st):
             full += 1
         else:
             room += 1
-            if i in st.drop_full and aboard == 0:
-                st.drop_full.discard(i)     # (emptied since: to be loaded)
+            st.drop_full.discard(i)         # (to be loaded)
     clear_modes(io)
+    st.drop_skip = set()                # (tried again from here)
     io.log(f"norway: Dropships: {full} full, {room} with room"
            f" ({len(st.drop_full)} not loaded further)")
     return full, room
@@ -1963,6 +2028,14 @@ def dropships_step(io, mapdata, st, t0):
         st.drop_next = io.now() + DROP_EVERY
         st.drop_board_at = io.now() + 1
         return
+    if st.drop_count and st.field_ship is None and \
+            now - st.muster_at >= MUSTER_EVERY and now >= st.drop_board_at:
+        # every minute each Dropship is looked at for room (the owner)
+        st.muster_at = now
+        muster(io, st)
+        st.drop_boardable = True
+        st.drop_board_at = io.now() + 1
+        return
     if st.drop_count and now >= st.drop_board_at and st.drop_boardable:
         st.drop_board_at = now + 1.5
         if not load_step(io, st):
@@ -1978,9 +2051,6 @@ def dropships_step(io, mapdata, st, t0):
             st.drop_boardable, st.drop_quiet = True, 0
             return
         st.drop_quiet += 1
-        if io.now() - st.muster_at >= MUSTER_EVERY:
-            st.muster_at = io.now()
-            muster(io, st)
         if n < DROP_ENOUGH - 1:
             st.drop_stage = "making"    # some were lost: more are ordered
             st.drop_full = set()        # (their places on the key moved)
@@ -2092,8 +2162,13 @@ def one_vulture(io, st, i):
 
 
 def lay_mines(io, st, round_no):
-    """Each Vulture lays one mine at a spot of its own by Oslo (I, then a
-    click: it drives there and lays it). How many orders were taken."""
+    """Each Vulture lays one mine at a spot of its own round Oslo's beacon
+    (I, then a click: it drives there and lays it). The beacon is found
+    on the screen by its lights and the ring of mines put round where it
+    is seen (trial 66: it stood 70 pixels from where the map has it, and
+    every click fell on the rocks: "Must target passable terrain"). A
+    click the game refuses is tried again further out (the owner). How
+    many orders were taken."""
     clear_modes(io)
     given = 0
     for i in range(st.vulture_count):
@@ -2102,20 +2177,30 @@ def lay_mines(io, st, round_no):
         # (the view after the key, and before I: a click on the minimap
         # with a mine on the cursor would lay it there)
         view = look(io, *OSLO_VIEW, wait=0.12)
-        io.key("i")
-        io.sleep(0.12)
-        if not live.placing_shown(io.card()):
-            clear_modes(io)             # no mine left, or not a Vulture
-            continue
+        before = io.shot("oslo", keep=False)
+        mid = live.beacon_seen(before) or on_view(*OSLO_BEACON, view)
+        erred = live.error_line(before)
         for k in range(MINE_SPOT_TRIES):
-            # (a spot the game refuses leaves the mine on the cursor: the
-            # next spot is tried)
-            spot = OSLO_MINES[(round_no * VULTURES + i + 5 * k) % len(OSLO_MINES)]
-            io.click(*on_view(*spot, view))
-            io.sleep(0.1)
+            io.key("i")
+            io.sleep(0.12)
             if not live.placing_shown(io.card()):
-                given += 1
+                clear_modes(io)         # no mine left, or not a Vulture
                 break
+            x, y = mine_point(mid, round_no * VULTURES + i, k)
+            if not in_free_area(x, y, 5):
+                clear_modes(io)
+                break
+            io.click(x, y)
+            io.sleep(0.15)
+            if live.placing_shown(io.card()):
+                clear_modes(io)
+                continue                # refused: the mine is still on the cursor
+            if not erred and live.error_line(io.shot("mine", keep=False)):
+                erred = True            # refused with an error line: further out
+                st.mine_refused += 1
+                continue
+            given += 1
+            break
     clear_modes(io)
     return given
 
@@ -2167,7 +2252,8 @@ def vultures_step(io, mapdata, st, t0):
         if st.mine_round >= MINE_ROUNDS or not given:
             st.mine_stage = "done"
             io.log(f"norway: the mines at Oslo are ordered "
-                   f"({st.mine_round} rounds)")
+                   f"({st.mine_round} rounds; {st.mine_refused} clicks "
+                   f"refused and tried further out)")
 
 
 # ------------------------------------------------------- the massing cycle
@@ -2377,6 +2463,7 @@ def cycle_step(io, watch, mapdata, st, picture):
         # home: counted again (some may be lost), repaired, loaded again
         st.cycle = "home"
         st.drop_full, st.field_ship = set(), None
+        st.drop_skip = set()
         st.drop_boardable, st.drop_stage = True, "making"
         st.drop_next = now
         st.repair_i = 0
@@ -2491,13 +2578,13 @@ def repair_dropships(io, st):
         st.repair_ship, st.repair_stage = None, None
         return
     frame_click(io, i, n)
-    at = centre_on_selected(io)
+    at, _ = ship_seen(io)               # (where it is seen, not assumed)
     io.key(SCV_KEY)
     io.sleep(0.12)
     if live.move_shown(io.card()):
         io.key("r")
         io.sleep(0.1)
-        io.click(SHIP_CLICK[0], SHIP_CLICK[1])
+        io.click(int(at[0]), int(at[1]) + AIMS[st.repair_tries % len(AIMS)][1])
         io.sleep(0.1)
         clear_modes(io)
         if st.repair_stage != "repairing":
