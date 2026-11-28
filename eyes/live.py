@@ -623,3 +623,58 @@ def slot_at(screen, tx, ty, slot, reach=2):
     c, r = to_drawn(tx * 32, ty * 32)
     sub = mm[max(0, r - reach):r + reach + 1, max(0, c - reach):c + reach + 1]
     return int((np.abs(sub - np.array(SLOT_COLOURS[int(slot)][1])).max(axis=2) < 45).sum())
+
+
+BAR_SHIP = (90, 135)           # screen pixels across: a Dropship's life bar
+                               # (measured 104 to 115; a marine's is about 40)
+BAR_TALL = 12                  # at most this tall
+BAR_BELOW = 68                 # the bar hangs this far under its body
+
+
+def selected_rings(screen, wide=BAR_SHIP):
+    """Every large selected unit on the game screen, by the green life
+    bar drawn under it: (x, y) of its body for each, left to right. With
+    the Dropships' key pressed these are the Dropships in view, seen in
+    one look and without picking any of them (the owner, trial 67: they
+    load by eye). The ring itself is half hidden by the body; the bar
+    never is. A marine's bar is a third as wide and is left out."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return []
+    from collections import deque
+    l, t, r, b = GAME_AREA
+    g = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    m = (g[..., 1] > 120) & (g[..., 0] < 80) & (g[..., 2] < 100) & \
+        (g[..., 1] - g[..., 0] > 50)
+    k = 3
+    h, w = m.shape
+    cells = m[:h - h % k, :w - w % k].reshape(h // k, k, w // k, k).any(axis=(1, 3))
+    # (the bar is drawn in short pieces with dark between: joined)
+    cells[:, 1:] |= cells[:, :-1].copy()
+    cells[:, :-1] |= cells[:, 1:].copy()
+    seen = np.zeros_like(cells)
+    out = []
+    for j0, i0 in zip(*np.nonzero(cells)):
+        if seen[j0, i0]:
+            continue
+        seen[j0, i0] = True
+        todo = deque([(j0, i0)])
+        x0 = x1 = i0
+        y0 = y1 = j0
+        while todo:
+            j, i = todo.popleft()
+            x0, x1, y0, y1 = min(x0, i), max(x1, i), min(y0, j), max(y1, j)
+            for di in (-1, 1):          # along the row only: a bar
+                x = i + di
+                if 0 <= x < cells.shape[1] and cells[j, x] and not seen[j, x]:
+                    seen[j, x] = True
+                    todo.append((j, x))
+        bw = (x1 - x0 + 1) * k
+        if wide[0] <= bw <= wide[1]:
+            out.append((x0 * k + bw // 2 + l, y0 * k + t))
+    # one bar may fill two rows of cells: those within a few pixels are one
+    bars = []
+    for x, y in sorted(out):
+        if any(abs(x - a) <= 12 and abs(y - c) <= 8 for a, c in bars):
+            continue
+        bars.append((x, y))
+    return [(int(x), int(y - BAR_BELOW)) for x, y in bars]

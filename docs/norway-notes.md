@@ -1095,3 +1095,25 @@ at the field for men while most stood elsewhere).
   Ctrl+click on a Vulture's picture in the selection.
 - **Mines before loading (the owner):** the loading waits until the
   mines are ordered (at most 100 game seconds after the new troops).
+
+## The owner's way of loading (their recording, 2:28 to 3:20) and the rewrite
+
+Read from the recorder's inputs: the Starport's rally point is put where
+the men stand (145 to 150, 20 to 25), so each new Dropship arrives among
+them; a box round the men by a Dropship, then two or three right-clicks
+on its body; about a second each; no Dropship is selected, no card read;
+between loads the camp's troops are sent to the same place.
+
+The bot now does the same:
+- Dropships rally to `DROP_RALLY`, six tiles east of the field
+  (`HOME_FIELD`) where every man is sent.
+- `load_step`: the Dropships' key is pressed and every one in view is
+  found by the life bar under it (`live.selected_rings`), none picked.
+  The men west of one are boxed (SCVs, Dropships and Vultures dropped by
+  one Ctrl+click on a man's picture) and right-clicked onto it twice.
+- What was sent where is kept in `st.load_memory` (tile, men sent,
+  when). A Dropship believed full is, 3.5 s later, clicked once; if its
+  card shows eight it flies to `FULL_SPOT`, so those left at the field
+  have room. A full check of every Dropship runs every 90 s only.
+- `call_men`: every 12 s the largest body of men elsewhere in the north
+  (minimap) is boxed and sent to the field.

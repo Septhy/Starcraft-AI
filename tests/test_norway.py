@@ -1222,6 +1222,11 @@ def eyes_on(monkeypatch):
                         lambda s: s.world.units[s.world.sel[0]].get("cargo", 0)
                         if len(s.world.sel) == 1 and
                         s.world.units[s.world.sel[0]]["kind"] == "dropship" else 0)
+    monkeypatch.setattr(live, "selected_rings", lambda s: sorted(
+        (int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72) - 4)
+        for i in s.world.sel for u in [s.world.units[i]]
+        if u["kind"] == "dropship" and 0 <= u["x"] - s.view[0] <= 26.6
+        and 0 <= u["y"] - s.view[1] <= 10))
     monkeypatch.setattr(live, "frames_hurt",
                         lambda s, n: [i for i in range(len(s.world.sel))
                                       if s.world.units[s.world.sel[i]].get("hurt")])
@@ -2006,27 +2011,34 @@ def test_shetland_s_second_attack_spares_our_own_factory(monkeypatch):
     assert len([o for o in w.orders if o[0] == "attack"]) == 1
 
 
-def test_a_dropship_is_loaded_where_it_is_and_the_click_moves_when_nobody_boards(monkeypatch):
-    """Trial 66: the click meant for the Dropship fell 40 pixels above it
-    seven times running. Now it is aimed at the ring that is seen, and
-    when nobody got in, at another point of it the next time."""
+def test_men_are_boxed_and_sent_into_a_dropship_seen_on_the_screen(monkeypatch):
+    """The owner's way (their recording; trial 67): no Dropship is picked
+    and no card read before loading. The Dropships in view are seen in
+    one look, the men by one are boxed and right-clicked onto it, and the
+    bot remembers which it has loaded: the next men go to the next one.
+    One believed full is then looked at once and flies off."""
     eyes_on(monkeypatch)
-    w, st = air_world([("dropship", 120.3, 40.2)] +
-                      [("marine", 117.0 + 0.5 * i, 41.0) for i in range(8)])
-    w.groups["5"] = [0]
-    st.drop_key, st.drop_count = "5", 1
-    # the ring is seen two tiles off the true place at first (a miss)
-    rings = iter([(966 + 150, 424, 110)] * 2)       # (two looks: is it still?)
-    monkeypatch.setattr(live, "selected_ring",
-                        lambda pic, near: next(rings, (966, 424, 110)))
-    for _ in range(40):
+    fx, fy = norway.HOME_FIELD
+    rx, ry = norway.DROP_RALLY
+    w, st = air_world([("dropship", rx, ry), ("dropship", rx + 1.2, ry + 1.0)] +
+                      [("marine", fx - 2 + 0.5 * (i % 6), fy - 1 + 0.5 * (i // 6))
+                       for i in range(16)] + [("scv", fx, fy + 1.5)])
+    w.groups["5"] = [0, 1]
+    st.drop_key, st.drop_count = "5", 2
+    assert norway.load_step(w, st)
+    assert w.units[0]["cargo"] + (w.units[1].get("cargo") or 0) == 8
+    assert not any(c[2] == "left" and c[1] > 880 and c[0] > 600 for c in w.clicks)   # no picture clicked
+    first = [u.get("cargo") or 0 for u in w.units[:2]]
+    w.sleep(1)
+    assert norway.load_step(w, st)                  # the other one, at once
+    assert sorted(u.get("cargo") or 0 for u in w.units[:2]) == [8, 8]
+    assert first != [u.get("cargo") or 0 for u in w.units[:2]]
+    assert len(st.load_memory) == 2 and not w.units[18]["inside"]    # the SCV stays
+    for _ in range(6):
+        w.sleep(2)
         norway.load_step(w, st)
-        w.sleep(1)
-    assert w.units[0]["cargo"] == 8 and 0 in st.drop_full
-    rights = [c for c in w.clicks if c[2] == "right" and c[1] < 700]
-    assert len({c[:2] for c in rights}) >= 2                # aimed anew
-    assert not any(o[0] == "move" and o[2][0] > 150 for o in w.orders
-                   if 0 in o[1] and w.units[0]["cargo"] < 8)   # loaded where it was
+    assert st.sent_full == 2 and st.load_memory == []
+    assert all(abs(u["x"] - norway.FULL_SPOT[0]) < 2 for u in w.units[:2])
 
 
 class Minimap:
@@ -2039,28 +2051,21 @@ class Minimap:
                 if u["kind"] == "marine" and not u["inside"]}
 
 
-def test_the_dropships_go_to_where_the_men_are(monkeypatch):
-    """The owner, trial 67: the loading looks for Norway's units all over
-    the north (Finland, Murmansk, Kiruna, Oslo, Sweden) and loads them
-    all; the men on Shetland are left alone. Before, a Dropship only
-    took who had walked to one field, and waited minutes for them."""
+def test_men_elsewhere_in_the_north_are_called_to_the_field(monkeypatch):
+    """The owner, trial 67, and their recording: the bot looks for its
+    units all over the north and brings them to where the Dropships are;
+    the men on Shetland are left alone."""
     eyes_on(monkeypatch)
     oslo = [("marine", 96.0 + 0.5 * (i % 4), 44.0 + 0.5 * (i // 4)) for i in range(8)]
-    kiruna = [("marine", 146.0 + 0.5 * (i % 4), 22.0 + 0.5 * (i // 4)) for i in range(8)]
     shetland = [("marine", 66.0 + 0.5 * i, 34.0) for i in range(4)]
-    w, st = air_world([("dropship", 165.0, 31.0), ("dropship", 165.6, 31.0)]
-                      + oslo + kiruna + shetland)
-    w.groups["5"] = [0, 1]
-    st.drop_key, st.drop_count = "5", 2
+    field = [("marine", norway.HOME_FIELD[0] + 0.5 * i, norway.HOME_FIELD[1]) for i in range(4)]
+    w, st = air_world(oslo + shetland + field)
     places = norway.men_places(Minimap(w), "pic", st)
-    assert len(places) == 2 and all(x >= 80 for x, y, n in places)   # not Shetland
-    for _ in range(80):
-        norway.load_step(w, st, Minimap(w), "pic")
-        w.sleep(1)
-    assert [u["cargo"] for u in w.units[:2]] == [8, 8]
-    assert all(u["inside"] for u in w.units[2:18])
-    assert not any(u["inside"] for u in w.units[18:])                # Shetland's stay
-    assert sum("flies to the men" in l for l in w.lines) == 2
+    assert all(x >= 80 for x, y, n in places)                        # not Shetland
+    assert norway.call_men(w, st, Minimap(w), "pic")
+    moved = {i for o in w.orders if o[0] == "move" for i in o[1]}
+    assert moved == set(range(8))                   # Oslo's; not Shetland's, not the field's
+    assert all(abs(o[2][0] - norway.HOME_FIELD[0]) <= 2 for o in w.orders if o[0] == "move")
 
 
 def test_vultures_are_taken_by_their_pictures_though_aircraft_hover_over_them(monkeypatch):
@@ -2316,3 +2321,15 @@ def test_the_drop_zone_is_judged_by_the_owner_s_rules(monkeypatch):
     assert judged(None) == (point, "could not be counted")
     w, st = World([]), norway.State()
     assert norway.judge_drop(w, m, st, point, "Berlin 1000")[1] == "not looked at"
+
+
+def test_every_dropship_in_view_is_seen_in_one_look():
+    """Trial 67's picture with the Dropships' key pressed: five in view,
+    each found by the life bar under it, none of them picked."""
+    pic = on_screen("dropships_selected.jpg", (600, 200))
+    seen = live.selected_rings(pic)
+    assert len(seen) == 5
+    for (x, y), (ex, ey) in zip(seen, [(789, 470), (939, 398), (1326, 512),
+                                       (1402, 404), (1740, 299)]):
+        assert abs(x - ex) <= 8 and abs(y - ey) <= 10
+    assert live.selected_rings(Image.new("RGB", tuple(live.SCREEN))) == []
