@@ -564,7 +564,8 @@ air control. And work on the tax.
   while they were being sent and stood at 1 when the fleet arrived at
   735 s. The first pass (most of the hit) was out by 699 s.
 - "One place": in fight 3 the fleet was ordered to the same point of
-  the minimap five times in 13 s while it flew there.
+  the minimap four times in eight seconds while it flew there, and
+  every hop after that was held within six tiles of one point.
 - One picture in ten of the recording is black (one in fifty in
   trials 43 and 44; the capture code did not change in between). Since
   build a45677e the two capturing threads share a lock and a black
