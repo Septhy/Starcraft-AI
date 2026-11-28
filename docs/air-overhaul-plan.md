@@ -595,6 +595,15 @@ the replays (four games of 10 to 36 minutes; `replay_tools/scoutkey.py`):
   only now and then. It is never left parked for minutes.
 - The first sortie is at 1:00, with the first wave, at Konigsberg.
 
+The second strong Russia (two games, 5 and 8.5 minutes): 19 to 22
+orders a minute on the Scouts' key, and more than a quarter of them
+clicks on units. Red's Battlecruisers are what he clicks most, 9 and 10
+times, then SCVs (8), then his own Battlecruisers (to follow). So he
+does what the owner asks for: the Scouts are sent at red's
+Battlecruisers. His buildings for the tax land a row lower than the
+spot the bot used, at tiles (130 to 134, 95): the middle then lies
+half a tile inside Krakow's area.
+
 ### Built
 
 - `eyes/foes.py`: what the enemy has on the screen, read off one
