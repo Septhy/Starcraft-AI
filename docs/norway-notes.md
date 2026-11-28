@@ -1117,3 +1117,59 @@ The bot now does the same:
   have room. A full check of every Dropship runs every 90 s only.
 - `call_men`: every 12 s the largest body of men elsewhere in the north
   (minimap) is boxed and sent to the field.
+
+## Trial 68 (build fd74413, 6 min 22 s): the loading that loaded nobody
+
+The owner: the new loading took far too long, and the bot dragged boxes
+over ground with no units on it; it must look at the game screen and box
+its troops only where it sees them, and load fast.
+
+What the recording showed:
+- **Nobody was ever sent aboard.** Each box at the field was cut down by
+  a Ctrl+click on "the first picture that is not an SCV, a Dropship or a
+  Vulture". Fighters (the Standard Fighter, from Factory 4 and the camp)
+  come first in the selection panel, so the selection became three
+  fighters, eleven times. One Dropship was full after two minutes.
+- **Blind boxes.** Men elsewhere were fetched with a grid of nine boxes
+  over a whole screen, nine times in 140 s (half the bot's time), most
+  of them over empty ground: at a Missile Turret by the camp and at the
+  Heavy Industry in Sweden (both show as "units" on the minimap), and at
+  fighters and tanks standing there. The camp was cleared for the
+  Vultures the same way (eighteen boxes).
+- The loading waited for all three rounds of mines (241 s); the first
+  Dropships were out at 160 s.
+- Shetland: three men went (the key with "the most men" had three left)
+  and did not take the island.
+- Finland was clear at 72 s (countdown 3:13; the mark is 3:25).
+
+What was built (eyes/live.py, bot/norway.py):
+- `live.men_seen`: our men on the game screen, by the orange of their
+  shoulder pads (two pads close together are one man). On the recorded
+  field: 56 points for some 60 marines; none on bare ground.
+- `live.frame_kinds`: every small picture of a selection named (marine,
+  ghost = Rifle Soldier, kerrigan = Elite Soldier, tank, fighter,
+  dropship, scv, vulture), from templates voted over the recording
+  (`data/kind_*.png`); damaged (red) ones too. Unknown pictures are
+  never taken for men.
+- `live.selected_rings` now finds a Dropship by the life bar under it
+  and rejects lines and text.
+- `our_men`: what is seen, less the Dropships' own stripes, less what
+  the minimap knows as our buildings, less places found to hold no men
+  (`st.not_men`: a box that selects a building is remembered).
+- `load_step`: one look at the field (Dropships' key pressed): Dropships
+  by their bars, men by their orange; moving Dropships left alone. For
+  up to four Dropships: a click on its body picks it, its card gives
+  the count aboard; full, it flies to `FULL_SPOT` (now out of the
+  field's view); with room, `group_for` picks a compact body of men
+  whose box does not run into a box already used, `take_boarders` drops
+  whoever cannot board, and they are right-clicked onto it twice. In the
+  test world twelve Dropships and 96 men take about 30 s.
+- `call_men` and `clear_camp`: boxes only round men seen; only boarders
+  are sent; a place with nobody to send is left for 90 s.
+- The loading starts once the first mine orders are given.
+- Shetland's Dropship is boarded the same way (`board_by_sight`).
+
+Not known until played: whether a click on a Dropship's body picks it
+when men stand under it (a miss is counted and logged), and how the
+seeing does on the game's own uncompressed pictures (it was built on
+the recorder's JPEG frames).

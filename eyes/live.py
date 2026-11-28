@@ -637,20 +637,154 @@ def selected_rings(screen, wide=BAR_SHIP):
     the Dropships' key pressed these are the Dropships in view, seen in
     one look and without picking any of them (the owner, trial 67: they
     load by eye). The ring itself is half hidden by the body; the bar
-    never is. A marine's bar is a third as wide and is left out."""
+    never is. A marine's bar is a third as wide and is left out; so is
+    anything taller than a bar (a word of green chat text is as wide)."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
         return []
-    from collections import deque
     l, t, r, b = GAME_AREA
     g = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
-    m = (g[..., 1] > 120) & (g[..., 0] < 80) & (g[..., 2] < 100) & \
-        (g[..., 1] - g[..., 0] > 50)
+    # (the bar's green: bright in the game's own picture; in the
+    # recorder's compressed frames its short pieces run into the dark
+    # between them and come out as dull as 32, 72, 37)
+    m = (g[..., 1] > 60) & (g[..., 1] > g[..., 0] + 30) & \
+        (g[..., 1] > g[..., 2] + 25)
     k = 3
     h, w = m.shape
     cells = m[:h - h % k, :w - w % k].reshape(h // k, k, w // k, k).any(axis=(1, 3))
     # (the bar is drawn in short pieces with dark between: joined)
     cells[:, 1:] |= cells[:, :-1].copy()
     cells[:, :-1] |= cells[:, 1:].copy()
+    runs = []                           # (row, first cell, last cell)
+    for j in range(cells.shape[0]):
+        xs = np.nonzero(cells[j])[0]
+        if not len(xs):
+            continue
+        cut = np.nonzero(np.diff(xs) > 1)[0]
+        for a0, a1 in zip(np.r_[0, cut + 1], np.r_[cut, len(xs) - 1]):
+            if wide[0] <= (xs[a1] - xs[a0] + 1) * k <= wide[1]:
+                runs.append((j, int(xs[a0]), int(xs[a1])))
+    bars = []
+    used = set()
+    for n, (j, x0, x1) in enumerate(runs):
+        if n in used:
+            continue
+        rows = [j]
+        for o, (j2, y0, y1) in enumerate(runs):
+            if o != n and o not in used and abs(j2 - j) <= BAR_TALL // k and \
+                    abs(y0 - x0) <= 4 and abs(y1 - x1) <= 4:
+                rows.append(j2)
+                used.add(o)
+        # a bar is a few pixels tall: nothing lit just above or below it
+        top, bot = min(rows), max(rows)
+        mid = slice(x0 + 4, x1 - 3)
+        above = cells[max(0, top - 3):max(0, top - 1), mid]
+        below = cells[bot + 2:bot + 4, mid]
+        if len(rows) < 2 or (bot - top + 1) * k > BAR_TALL or \
+                (above.size and above.mean() > 0.5) or \
+                (below.size and below.mean() > 0.5):
+            continue                    # a line (a box being dragged), or text
+        x, y = (x0 + x1 + 1) * k // 2 + l, top * k + t
+        if any(abs(x - a) <= 20 and abs(y - c) <= 12 for a, c in bars):
+            continue
+        bars.append((x, y))
+    return [(int(x), int(y - BAR_BELOW)) for x, y in sorted(bars)]
+
+
+# ------------------------------------------------------------- who is selected
+# (Trial 68: the loading boxed the men and then kept "the first picture
+# that is not an SCV, a Dropship or a Vulture", which was a fighter, as
+# they come first in the panel: three fighters were sent at a Dropship
+# again and again and nobody boarded. Every picture is now named.)
+KINDS = ("marine", "ghost", "kerrigan", "tank", "fighter", "dropship", "scv",
+         "vulture")
+KIND_SURE = 0.48               # overlap with a kind's picture: it is that kind
+KIND_CLEAR = 0.1               # and this much above the next best
+_kinds = {}
+
+
+def _fat(m):
+    out = m.copy()
+    out[1:] |= m[:-1]
+    out[:-1] |= m[1:]
+    out[:, 1:] |= m[:, :-1]
+    out[:, :-1] |= m[:, 1:]
+    return out
+
+
+def _frame_shape(a, box):
+    """The lines of a small picture, whatever colour its health gives them
+    (green, yellow, red): brighter than half the picture's brightest, and
+    not the blue of its frame."""
+    x0, y0, x1, y1 = box
+    c = a[y0 + 8:y1 - 8, x0 + 8:x1 - 8]
+    warm = np.maximum(c[..., 0], c[..., 1])
+    top = np.percentile(warm, 97)
+    if top < 60:
+        return np.zeros(warm.shape, bool)
+    return (warm > max(45, 0.5 * top)) & (warm > c[..., 2] + 20)
+
+
+def frame_kinds(screen, n):
+    """What each of the n small pictures of a selection shows: "marine",
+    "ghost" (the Rifle Soldier), "kerrigan" (the Elite Soldier), "tank",
+    "fighter", "dropship", "scv" or "vulture"; None for one that is none
+    of these. The pictures were made from trial 68's recording, each by
+    the vote of up to 150 examples, and tried on trials 66 to 68: every
+    whole unit named rightly, damaged ones (thin red lines) too."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return [None] * n
+    if not _kinds:
+        for k in KINDS:
+            _kinds[k] = _fat(np.asarray(
+                Image.open(data_path(f"kind_{k}.png")).convert("L")) > 127)
+    a = np.asarray(screen.convert("RGB")).astype(int)
+    out = []
+    for i in range(n):
+        m = _frame_shape(a, frame_box(i, n))
+        if m.sum() < 60:
+            out.append(None)
+            continue
+        m = _fat(m)
+        scores = []
+        for k, t in _kinds.items():
+            best = 0.0
+            for dy in (-2, -1, 0, 1, 2):
+                for dx in (-2, -1, 0, 1, 2):
+                    r = np.roll(np.roll(t, dy, 0), dx, 1)
+                    best = max(best, (m & r).sum() / max(1, (m | r).sum()))
+            scores.append((best, k))
+        scores.sort(reverse=True)
+        out.append(scores[0][1] if scores[0][0] >= KIND_SURE and
+                   scores[0][0] - scores[1][0] >= KIND_CLEAR else None)
+    return out
+
+
+# ------------------------------------------------------ our men on the screen
+# (The owner, after trial 68: the bot must look at the game screen and
+# box its troops only where it sees them, not drag boxes over ground it
+# has not looked at.)
+PAD_LEAST = 12                 # lit pixels: a patch of our colour worth counting
+PAD_MOST = 26                  # screen pixels across or high: a shoulder pad;
+                               # more is a building's panel
+PAD_FILL = 0.3                 # of its box lit (a pad is a blob; letters are not)
+PAD_JOIN = 30                  # pads this near are one man's two shoulders
+
+
+def _orange(a):
+    """Norway's orange as it shows on its men (measured: 217, 129, 28 to
+    255, 150, 20). The Dropships' stripes are mostly duller; Russia's
+    brown (112, 48, 20) is far off."""
+    R, G, B = a[..., 0], a[..., 1], a[..., 2]
+    return (R > 180) & (G > 90) & (G < 200) & (B < 90) & (R - G > 40)
+
+
+def _patches(m, k=2):
+    """Connected patches of a mask: (lit pixels, x0, y0, x1, y1)."""
+    from collections import deque
+    h, w = m.shape
+    g = m[:h - h % k, :w - w % k].reshape(h // k, k, w // k, k)
+    cnt = g.sum(axis=(1, 3))
+    cells = cnt > 0
     seen = np.zeros_like(cells)
     out = []
     for j0, i0 in zip(*np.nonzero(cells)):
@@ -658,23 +792,55 @@ def selected_rings(screen, wide=BAR_SHIP):
             continue
         seen[j0, i0] = True
         todo = deque([(j0, i0)])
+        n = 0
         x0 = x1 = i0
         y0 = y1 = j0
         while todo:
             j, i = todo.popleft()
+            n += int(cnt[j, i])
             x0, x1, y0, y1 = min(x0, i), max(x1, i), min(y0, j), max(y1, j)
-            for di in (-1, 1):          # along the row only: a bar
-                x = i + di
-                if 0 <= x < cells.shape[1] and cells[j, x] and not seen[j, x]:
-                    seen[j, x] = True
-                    todo.append((j, x))
-        bw = (x1 - x0 + 1) * k
-        if wide[0] <= bw <= wide[1]:
-            out.append((x0 * k + bw // 2 + l, y0 * k + t))
-    # one bar may fill two rows of cells: those within a few pixels are one
-    bars = []
-    for x, y in sorted(out):
-        if any(abs(x - a) <= 12 and abs(y - c) <= 8 for a, c in bars):
+            for dj in (-1, 0, 1):
+                for di in (-1, 0, 1):
+                    y, x = j + dj, i + di
+                    if 0 <= y < cells.shape[0] and 0 <= x < cells.shape[1] \
+                            and cells[y, x] and not seen[y, x]:
+                        seen[y, x] = True
+                        todo.append((y, x))
+        out.append((n, int(x0 * k), int(y0 * k), int((x1 + 1) * k), int((y1 + 1) * k)))
+    return out
+
+
+def men_seen(screen, away=(), clear=(66, 56)):
+    """Our men on the game screen, as the bot sees them: one screen point
+    for each, from the orange of their shoulder pads (two pads close
+    together are one man). Points within `clear` of an `away` point (the
+    Dropships' bodies, whose stripes are orange too) are left out. Tried
+    on trial 68's field: 56 found of some 60 marines, 2 on the Barracks'
+    panels and 2 on white mechs with orange lamps."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return []
+    l, t, r, b = GAME_AREA
+    m = _orange(np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r])
+    m[:260, :32] = False            # the kills list's coloured squares
+    pads = []
+    for n, x0, y0, x1, y1 in _patches(m):
+        w, h = x1 - x0, y1 - y0
+        if n >= PAD_LEAST and w <= PAD_MOST and h <= PAD_MOST and \
+                n >= PAD_FILL * w * h:
+            pads.append(((x0 + x1) // 2 + l, (y0 + y1) // 2 + t))
+    men = []
+    left = sorted(pads)
+    while left:
+        p = left.pop(0)
+        grp = [p]
+        for q in left[:]:
+            if abs(q[0] - p[0]) <= PAD_JOIN and abs(q[1] - p[1]) <= PAD_JOIN:
+                grp.append(q)
+                left.remove(q)
+        x = sum(g[0] for g in grp) // len(grp)
+        y = sum(g[1] for g in grp) // len(grp)
+        if any(abs(x - ax) <= clear[0] and abs(y - ay) <= clear[1]
+               for ax, ay in away):
             continue
-        bars.append((x, y))
-    return [(int(x), int(y - BAR_BELOW)) for x, y in bars]
+        men.append((int(x), int(y)))
+    return men

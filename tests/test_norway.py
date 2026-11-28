@@ -916,6 +916,8 @@ class World:
         self.depots, self.blocked = [], set(blocked)
         self.orders = []                # (what, unit indices, tile)
         self.loaded = 0
+        self.boxes = []                 # (box dragged, how many units it took)
+        self.boardings = []             # (who was right-clicked onto a Dropship, where)
         self.refused = 0                # clicks to place a building on taken ground
         self.lines, self.keys, self.combos, self.clicks = [], [], [], []
         self.cc = None                  # the Command Center's tile, if it makes SCVs
@@ -1009,6 +1011,7 @@ class World:
         self.sel = [i for i, u in enumerate(self.units) if not u["inside"]
                     and a[0] <= u["x"] <= z[0] and a[1] <= u["y"] <= z[1]][:12]
         self.building, self.mode = None, None
+        self.boxes.append(((x0, y0, x1, y1), len(self.sel)))
         self.t += 0.1
 
     def click(self, x, y, button="left"):
@@ -1029,11 +1032,12 @@ class World:
             if i is not None and self.units[i]["kind"] == "dropship":
                 tx, ty = self.units[i]["x"], self.units[i]["y"]
                 ship = self.units[i]
+                self.boardings.append((tuple(self.sel), (tx, ty)))
                 for j in list(self.sel):    # the men beside it walk in
                     u = self.units[j]
-                    if u["kind"] == "marine" and not u["inside"] and \
+                    if u["kind"] in ("marine", "ghost", "kerrigan", "tank") and not u["inside"] and \
                             ship.get("cargo", 0) < 8 and \
-                            abs(u["x"] - tx) <= 14 and abs(u["y"] - ty) <= 14:
+                            abs(u["x"] - tx) <= 20 and abs(u["y"] - ty) <= 20:
                         u["inside"] = True
                         ship["cargo"] = ship.get("cargo", 0) + 1
                         self.loaded += 1
@@ -1227,6 +1231,18 @@ def eyes_on(monkeypatch):
         for i in s.world.sel for u in [s.world.units[i]]
         if u["kind"] == "dropship" and 0 <= u["x"] - s.view[0] <= 26.6
         and 0 <= u["y"] - s.view[1] <= 10))
+    def seen(s, away=(), clear=(66, 56)):
+        out = []
+        for u in s.world.units:
+            x, y = int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72)
+            if u["kind"] in ("marine", "ghost", "kerrigan", "tank", "fighter", "vulture") \
+                    and not u["inside"] and 0 < x < 1920 and 40 < y < 760 \
+                    and not any(abs(x - ax) <= clear[0] and abs(y - ay) <= clear[1]
+                                for ax, ay in away):
+                out.append((x, y))
+        return out
+    monkeypatch.setattr(live, "men_seen", seen)
+    monkeypatch.setattr(live, "frame_kinds", lambda s, n: list(s.kinds)[:n])
     monkeypatch.setattr(live, "frames_hurt",
                         lambda s, n: [i for i in range(len(s.world.sel))
                                       if s.world.units[s.world.sel[i]].get("hurt")])
@@ -2011,61 +2027,138 @@ def test_shetland_s_second_attack_spares_our_own_factory(monkeypatch):
     assert len([o for o in w.orders if o[0] == "attack"]) == 1
 
 
-def test_men_are_boxed_and_sent_into_a_dropship_seen_on_the_screen(monkeypatch):
-    """The owner's way (their recording; trial 67): no Dropship is picked
-    and no card read before loading. The Dropships in view are seen in
-    one look, the men by one are boxed and right-clicked onto it, and the
-    bot remembers which it has loaded: the next men go to the next one.
-    One believed full is then looked at once and flies off."""
+def field_world(ships=2, men=16, extra=()):
+    fx, fy = norway.HOME_FIELD
+    rx, ry = norway.DROP_RALLY
+    units = list(extra) + \
+        [("dropship", rx + 1.3 * (i % 3), ry + 1.2 * (i // 3)) for i in range(ships)] + \
+        [("marine", fx - 2 + 0.5 * (i % 6), fy - 1 + 0.5 * (i // 6)) for i in range(men)]
+    w, st = air_world(units)
+    w.groups["5"] = [i for i, u in enumerate(w.units) if u["kind"] == "dropship"]
+    st.drop_key, st.drop_count = "5", ships
+    return w, st
+
+
+def load_until_done(w, st, seconds=30, full=None):
+    """Loading steps as the game loop gives them, until `full` Dropships
+    have been sent off (or nothing is left to do at the field). How long
+    it took."""
+    start, idle = w.t, 0
+    while w.t - start < seconds and idle < 3 and (full is None or st.sent_full < full):
+        acted = norway.load_step(w, st)
+        idle = 0 if acted or st.load_next else idle + 1
+        wait = norway.LOAD_PAUSE if acted else norway.LOAD_IDLE
+        if not acted and st.load_next is not None:
+            wait = max(0.05, min(wait, st.load_next + 0.05 - w.t))
+        w.sleep(wait)
+    return w.t - start
+
+
+def test_men_are_boxed_where_they_are_seen_and_sent_into_a_dropship(monkeypatch):
+    """The owner's way (their recording; trials 67 and 68). One look
+    shows the Dropships at the field and the men; a Dropship is picked by
+    a click on its body and its card read; the men nearest it are boxed
+    (a box only round men seen) and right-clicked onto it. A full one
+    flies off to the full ones' place. Two Dropships in a few seconds."""
+    eyes_on(monkeypatch)
+    w, st = field_world(ships=2, men=16, extra=[("scv", norway.HOME_FIELD[0], norway.HOME_FIELD[1] + 1.5)])
+    assert norway.load_step(w, st)
+    ships = [u for u in w.units if u["kind"] == "dropship"]
+    assert max(u.get("cargo") or 0 for u in ships) == 8             # one filled at once
+    took = load_until_done(w, st, full=2)
+    assert sorted(u.get("cargo") or 0 for u in ships) == [8, 8]
+    assert st.sent_full == 2 and took < 10, took
+    assert all(abs(u["x"] - norway.FULL_SPOT[0]) < 2 for u in ships)
+    assert not w.units[0]["inside"]                                  # the SCV stays
+    # no picture of a Dropship was clicked to pick it: it is picked on the screen
+    assert not any(c[2] == "left" and c[1] > 880 and c[0] > 600 for c in w.clicks)
+    # every box held men: none was dragged over empty ground
+    assert w.boxes and all(n for box, n in w.boxes)
+    assert sum("Dropships full" in l for l in w.lines) >= 1
+
+
+def test_twelve_dropships_are_loaded_fast(monkeypatch):
+    """The owner: Orange needs to load its units really fast. Ninety-six
+    men at the field and twelve Dropships beside them: all aboard and the
+    twelve sent off in well under a minute of the bot's own time."""
     eyes_on(monkeypatch)
     fx, fy = norway.HOME_FIELD
     rx, ry = norway.DROP_RALLY
-    w, st = air_world([("dropship", rx, ry), ("dropship", rx + 1.2, ry + 1.0)] +
-                      [("marine", fx - 2 + 0.5 * (i % 6), fy - 1 + 0.5 * (i // 6))
-                       for i in range(16)] + [("scv", fx, fy + 1.5)])
-    w.groups["5"] = [0, 1]
-    st.drop_key, st.drop_count = "5", 2
-    assert norway.load_step(w, st)
-    assert w.units[0]["cargo"] + (w.units[1].get("cargo") or 0) == 8
-    assert not any(c[2] == "left" and c[1] > 880 and c[0] > 600 for c in w.clicks)   # no picture clicked
-    first = [u.get("cargo") or 0 for u in w.units[:2]]
-    w.sleep(1)
-    assert norway.load_step(w, st)                  # the other one, at once
-    assert sorted(u.get("cargo") or 0 for u in w.units[:2]) == [8, 8]
-    assert first != [u.get("cargo") or 0 for u in w.units[:2]]
-    assert len(st.load_memory) == 2 and not w.units[18]["inside"]    # the SCV stays
-    for _ in range(6):
-        w.sleep(2)
-        norway.load_step(w, st)
-    assert st.sent_full == 2 and st.load_memory == []
-    assert all(abs(u["x"] - norway.FULL_SPOT[0]) < 2 for u in w.units[:2])
+    units = [("dropship", rx + 1.3 * (i % 4), ry - 1.5 + 1.2 * (i // 4)) for i in range(12)] + \
+        [("marine", fx - 7 + 0.55 * (i % 14), fy - 2.2 + 0.6 * (i // 14)) for i in range(96)]
+    w, st = air_world(units)
+    w.groups["5"] = list(range(12))
+    st.drop_key, st.drop_count = "5", 12
+    took = load_until_done(w, st, seconds=90, full=12)
+    assert st.sent_full == 12 and took < 40, (st.sent_full, took)
+    assert all(u["inside"] for u in w.units if u["kind"] == "marine")
+    assert all(n for box, n in w.boxes)
+
+
+def test_fighters_in_the_box_are_not_what_is_sent(monkeypatch):
+    """Trial 68: fighters hover over the field and come first in the
+    panel. The box was cut down to "the first picture that is not an
+    SCV, a Dropship or a Vulture" and its kind: three fighters were sent
+    at a Dropship eleven times and nobody boarded. Now every picture is
+    named and only those who can board stay selected."""
+    eyes_on(monkeypatch)
+    fx, fy = norway.HOME_FIELD
+    w, st = field_world(ships=1, men=9, extra=[("fighter", fx - 1.5 + 0.6 * i, fy - 0.5)
+                                              for i in range(3)])
+    load_until_done(w, st)
+    ship = next(u for u in w.units if u["kind"] == "dropship")
+    assert ship["cargo"] == 8 and st.sent_full == 1
+    assert w.boardings and all(w.units[i]["kind"] == "marine"
+                               for who, where in w.boardings for i in who)
+
+
+def test_no_box_is_dragged_where_no_men_are_seen(monkeypatch):
+    """The owner, after trial 68: the bot looks at the game screen and
+    boxes its troops only where it sees them."""
+    eyes_on(monkeypatch)
+    w, st = field_world(ships=2, men=0)
+    assert not norway.load_step(w, st)
+    assert w.boxes == []
+    # far-off places too: nothing seen, no box
+    w, st = air_world([("fighter", 109.0, 40.0), ("fighter", 110.0, 40.5)])
+    assert not norway.call_men(w, st, Minimap(w, ("fighter",)), "pic")
+    assert w.boxes == [] or all(n for box, n in w.boxes)
+    assert not [o for o in w.orders if o[0] == "move"]              # fighters are left
+    assert any("none who can board" in l for l in w.lines)
+    w.sleep(5)
+    before = len(w.clicks)
+    assert not norway.call_men(w, st, Minimap(w, ("fighter",)), "pic")
+    assert len(w.clicks) == before                  # and not looked at again so soon
 
 
 class Minimap:
-    """Stands in for the minimap watcher: our men still on the ground."""
-    def __init__(self, w):
-        self.w = w
+    """Stands in for the minimap watcher: our units still on the ground."""
+    def __init__(self, w, kinds=("marine",)):
+        self.w, self.kinds = w, kinds
 
     def units(self, picture):
         return {live.to_drawn(u["x"] * 32, u["y"] * 32) for u in self.w.units
-                if u["kind"] == "marine" and not u["inside"]}
+                if u["kind"] in self.kinds and not u["inside"]}
 
 
 def test_men_elsewhere_in_the_north_are_called_to_the_field(monkeypatch):
     """The owner, trial 67, and their recording: the bot looks for its
     units all over the north and brings them to where the Dropships are;
-    the men on Shetland are left alone."""
+    the men on Shetland are left alone. Trial 68: only men it sees are
+    boxed, and only those who can board are sent."""
     eyes_on(monkeypatch)
     oslo = [("marine", 96.0 + 0.5 * (i % 4), 44.0 + 0.5 * (i // 4)) for i in range(8)]
     shetland = [("marine", 66.0 + 0.5 * i, 34.0) for i in range(4)]
     field = [("marine", norway.HOME_FIELD[0] + 0.5 * i, norway.HOME_FIELD[1]) for i in range(4)]
-    w, st = air_world(oslo + shetland + field)
+    w, st = air_world(oslo + shetland + field + [("fighter", 97.0, 45.5)])
     places = norway.men_places(Minimap(w), "pic", st)
     assert all(x >= 80 for x, y, n in places)                        # not Shetland
     assert norway.call_men(w, st, Minimap(w), "pic")
     moved = {i for o in w.orders if o[0] == "move" for i in o[1]}
-    assert moved == set(range(8))                   # Oslo's; not Shetland's, not the field's
+    assert moved == set(range(8))       # Oslo's men; not Shetland's, the field's or the fighter
     assert all(abs(o[2][0] - norway.HOME_FIELD[0]) <= 2 for o in w.orders if o[0] == "move")
+    assert all(n for box, n in w.boxes)                              # no empty box
+    assert any("men seen at" in l and "sent to the field" in l for l in w.lines)
 
 
 def test_vultures_are_taken_by_their_pictures_though_aircraft_hover_over_them(monkeypatch):
@@ -2333,3 +2426,94 @@ def test_every_dropship_in_view_is_seen_in_one_look():
                                        (1402, 404), (1740, 299)]):
         assert abs(x - ex) <= 8 and abs(y - ey) <= 10
     assert live.selected_rings(Image.new("RGB", tuple(live.SCREEN))) == []
+
+
+# ---------------------------------------------- seeing, on trial 68's pictures
+def test_our_men_are_seen_on_the_field_and_none_on_empty_ground():
+    """The owner, after trial 68: the bot looks at the game screen and
+    boxes its troops only where it sees them. The field in Finland as
+    recorded (some sixty marines in a crowd, six Dropships): the men are
+    found by their orange; an empty stretch of ground shows none."""
+    field = on_screen("field_trial68.jpg", (0, 40))
+    ships = live.selected_rings(field)
+    assert 3 <= len(ships) <= 6          # (the picture is compressed twice)
+    men = live.men_seen(field, away=ships)
+    assert 45 <= len(men) <= 70
+    crowd = [p for p in men if p[0] < 760 and 40 <= p[1] <= 620]
+    assert len(crowd) >= len(men) - 4               # where the crowd stands
+    assert not [p for p in men if 920 < p[0] < 1300 and p[1] < 240]   # bare grass
+    assert live.men_seen(on_screen("empty_ground.jpg", (0, 40))) == []
+    assert live.men_seen(Image.new("RGB", tuple(live.SCREEN))) == []
+
+
+def test_each_dropship_gets_a_box_of_its_own_round_men(monkeypatch):
+    """On the same picture: for each Dropship seen a box of its own, none
+    running into another, each round a body of men seen (not the whole
+    field, and not bare ground)."""
+    field = on_screen("field_trial68.jpg", (0, 40))
+    ships = live.selected_rings(field)
+    men = live.men_seen(field, away=ships)
+    used = []
+    for p in ships:
+        free = [q for q in men if not any(b[0] <= q[0] <= b[2] and
+                                          b[1] <= q[1] <= b[3] for b in used)]
+        body = norway.group_for(p, free, used)
+        box = norway.box_round(body)
+        assert len(body) >= 4
+        assert (box[2] - box[0]) * (box[3] - box[1]) < 420 * 320    # a body, not the field
+        assert not any(norway.overlap(box, b) for b in used)
+        used.append(box)
+    assert len(used) == len(ships) >= 3
+
+
+def test_the_camp_is_boxed_only_where_its_men_stand():
+    """Trial 68's camp, the new troops in a ring round the Vultures: the
+    boxes cover the ring and nothing else (the old way: nine boxes over
+    the whole screen, twice)."""
+    camp = on_screen("camp_trial68.jpg", (560, 100))
+    men = live.men_seen(camp)
+    assert 35 <= len(men) <= 60
+    boxes = norway.boxes_for(men)
+    assert 4 <= len(boxes) <= 9
+    for b in boxes:
+        inside = [p for p in men if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]]
+        assert inside                               # never an empty box
+        assert b[2] - b[0] <= 2 * norway.BOX_REACH + 80
+
+
+def test_every_picture_of_a_selection_is_named():
+    """Trial 68: fighters come first in the panel and were taken for men.
+    The recorded panels: twelve mixed (a fighter, marines, the Elite and
+    the Rifle Soldier), tanks with fighters, and three fighters."""
+    mixed = on_screen("panel_mixed12.jpg", (600, 880))
+    assert live.frames_shown(mixed) == 12
+    kinds = live.frame_kinds(mixed, 12)
+    assert kinds[0] == "fighter" and kinds.count("marine") == 9
+    assert kinds.count("kerrigan") == 1 and kinds.count("ghost") == 1
+    tanks = on_screen("panel_tanks.jpg", (600, 880))
+    assert live.frame_kinds(tanks, live.frames_shown(tanks)) == \
+        ["fighter", "tank", "fighter", "tank"]
+    three = on_screen("panel_fighters.jpg", (600, 880))
+    assert live.frame_kinds(three, live.frames_shown(three)) == ["fighter"] * 3
+    assert live.frame_kinds(None, 3) == [None] * 3
+
+
+def test_boarders_are_kept_and_the_rest_dropped(monkeypatch):
+    """What a box took is cut down to those who can board: one or two
+    others by Shift+click each, more by one Ctrl+click on a boarder's
+    picture; a box of fighters alone gives nobody."""
+    eyes_on(monkeypatch)
+    w, st = air_world([("fighter", 10.0, 5.0), ("marine", 10.5, 5.0), ("marine", 11.0, 5.0),
+                       ("dropship", 11.5, 5.0), ("marine", 12.0, 5.0)])
+    w.sel = [0, 1, 2, 3, 4]
+    count, held = norway.take_boarders(w)
+    assert count == 3 and [w.units[i]["kind"] for i in w.sel] == ["marine"] * 3
+    assert "1 fighter" in held and "1 dropship" in held
+    w.sel = [0, 3]
+    assert norway.take_boarders(w)[0] == 0
+    w, st = air_world([("fighter", 10.0 + 0.3 * i, 5.0) for i in range(3)] +
+                      [("marine", 12.0 + 0.3 * i, 5.0) for i in range(6)] +
+                      [("tank", 15.0, 5.0)])
+    w.sel = list(range(10))
+    count, held = norway.take_boarders(w)
+    assert count == 6 and all(w.units[i]["kind"] == "marine" for i in w.sel)
