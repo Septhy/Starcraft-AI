@@ -525,3 +525,13 @@ Three hits (sent in 46, 47 and 65 s). What was found and changed:
   first fight were not on them), logged as "out of sight". Open.
 - The tax at Serbia (Factory 7): "supply is full", then "no room for a
   depot by the beacon". Open.
+
+## Trial 44 (build 3f7f501, 9.6 min)
+
+- Armor and weapons both started at 5 s and again at 163 s.
+- First hit: the first-minute variant (20 groups sent 45 to 75 s).
+- Second hit: 120 men massed at 308 s, announced, sent 352 to 429 s.
+- Serbia: the new passes for men left behind boxed the army that had
+  already arrived (84 groups in 75 s) and it stood still meanwhile.
+  Fixed: men within 16 minimap pixels of Serbia have arrived, and once
+  a body is there the passes stop.

@@ -3612,7 +3612,8 @@ def balkan_units(st, mapdata, pixels, now=None):
     return out - guarding(st, mapdata, out, now)
 
 
-SERBIA_PASSES = 3              # looks for men left behind before the air is worked
+SERBIA_ARRIVED = 16            # minimap pixels round Serbia: men there have arrived
+SERBIA_PASSES = 2              # looks for men left behind before the air is worked
 
 
 def into_serbia(io, watch, mapdata, st, picture):
@@ -3656,8 +3657,14 @@ def into_serbia(io, watch, mapdata, st, picture):
         io.sleep(1.0)
         pic2 = io.shot("watch", keep=False)
         still = a & watch.units(pic2)
+        # (trial 44: the men who had arrived stood in a body some twenty
+        # tiles across round Serbia's beacon; only those within 12 tiles
+        # were left out, so the rest were boxed and sent "to Serbia" again
+        # and again, 84 groups in 75 s, while the army stood still)
         left = balkan_units(st, mapdata, still, io.now()) \
-            - near(still, (s["x"], s["y"]), 6)
+            - near(still, (s["x"], s["y"]), SERBIA_ARRIVED)
+        if len(near(still, (s["x"], s["y"]), SERBIA_ARRIVED)) >= IDLE_FORWARD:
+            left = set()                # the army is there: on with the road
         more = 0
         for group in front_to_back(live.clusters(left, 4, 4), (s["x"], s["y"]),
                                    lambda g: live.from_drawn(*g[0]))[:40]:

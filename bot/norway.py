@@ -257,7 +257,8 @@ class State:
         self.drop_full = set()          # Dropships (their place on the key) full
         self.mine_refused = 0
         self.drop_skip = set()          # those nobody got into: left till the next muster
-        self.field_flown = 0
+        self.field_tried, self.field_target, self.field_ahead = [], None, None
+        self.watch = self.picture = None
         self.field_ship, self.field_ready = None, -1e9
         self.field_tries = self.field_aboard = 0
         self.field_sent, self.field_nogain, self.field_empty = False, 0, 0
@@ -1601,13 +1602,15 @@ SHIP_CLICK = (966, 400)        # where a centred Dropship is clicked: its body
                                # (it is drawn a little above its place)
 REPAIR_SPOT = (164.5, 36.5)    # where a damaged Dropship is flown for repair
 SCV_WAIT = (164.5, 39.5)       # where the SCVs wait, beside that spot
+MINES_FIRST = 100              # game seconds after the new troops come that the
+                               # loading waits for the mines at most
 MUSTER_EVERY = 60              # seconds between looks at every Dropship for room
 FIELD_FLIGHT = 4               # seconds a Dropship needs from there to the field
 FIELD_BOX = (5.0, 3.5)         # tiles round the Dropship boxed for its men
 FIELD_TRIES = 4                # boardings tried for one Dropship
 DROP_BOX = 3.0                 # tiles round it boxed to take them
 DROP_SEATS = 8                 # marines a Dropship holds
-LOAD_STEP = 6                  # seconds between two boardings (the men of the
+LOAD_STEP = 4                  # seconds between two boardings (the men of the
                                # last one must be in, or they turn round)
 VULTURES = 5
 SPAWN_VIEW = (127.5, 20.0)     # tile point the new troops stand round, by the
@@ -1844,28 +1847,98 @@ NEAR_SHIP = (12.0, 4.5)        # tiles round a Dropship looked at for men
 
 def ship_seen(io):
     """The selected Dropship brought to the middle of the view (Ctrl+C)
-    and found there by its selection ring: the screen point of its body
-    and whether it was seen (the owner, trial 66: aim at what is seen,
-    not at where it should be; the bot had clicked 40 pixels above it)."""
+    and found there by its selection ring: the screen point of its body,
+    whether it was seen, and whether it is still flying (the owner,
+    trial 66: aim at what is seen, not at where it should be. Trial 67:
+    a Dropship still on its way was clicked where it had been half a
+    second before, four times running; two looks a moment apart tell)."""
     at = centre_on_selected(io)
     ring = live.selected_ring(io.shot("ship-seen", keep=False), at)
-    if ring:
-        return (ring[0], ring[1]), True
-    return (at[0], at[1] + 12), False
+    if not ring:
+        return (at[0], at[1] + 12), False, False
+    io.sleep(SHIP_STILL)
+    again = live.selected_ring(io.shot("ship-seen", keep=False), at)
+    if again and abs(again[0] - ring[0]) + abs(again[1] - ring[1]) > SHIP_MOVED:
+        return (again[0], again[1]), True, True
+    ring = again or ring
+    return (ring[0], ring[1]), True, False
 
 
-def load_step(io, st):
-    """One step of loading the Dropships (the owner, trials 65 and 66: when
-    not dropping, every Dropship is kept full, and a Dropship is loaded
-    wherever it is, by seeing it). One Dropship with room at a time: it
-    is selected alone, its card read for how many are aboard, brought to
-    the middle of the view and found by its ring; the men round it are
-    boxed (Dropships and SCVs taken out) and sent into it by a click on
-    its body. If no men stand near, it flies once to the field where the
-    new men gather. A click that brought nobody in is aimed at another
-    point of it next time. Full, it flies to the full ones' place.
-    True if something was done; False when every Dropship is full or no
-    men are to be had just now."""
+LOAD_AREA = (80, 0, 215, 78)   # tiles: Oslo, Sweden, Kiruna, Finland and
+                               # Murmansk; Shetland (west of it) is left out
+                               # (the owner, trial 67)
+MEN_PIXELS = 2                 # of our minimap pixels together: men to fetch
+MEN_BESIDE = 3.0               # tiles east of them the Dropship stops (not over
+                               # them: a click on it would fall on a man)
+MEN_TRIES = 3                  # places a Dropship is sent to for men at most
+NOT_MEN = 5                    # tiles round the Dropships' and SCVs' places and
+                               # Oslo's mines whose pixels are not men
+SHIP_STILL = 0.25              # seconds between the two looks at its ring
+SHIP_MOVED = 8                 # screen pixels between them: it is still flying
+
+
+def men_places(watch, picture, st):
+    """Where our men stand, the largest body first (tile points), read
+    off the minimap (the owner, trial 67: the bot looks for its units
+    in Finland, Murmansk, Kiruna, Oslo and Sweden and loads them all,
+    not only those who walked to one field). Shetland's men, Denmark's,
+    the Dropships' own places, the SCVs by the depots and the mines at
+    Oslo are left out. None when the minimap cannot be read."""
+    if watch is None or picture is None:
+        return None
+    x0, y0, x1, y1 = LOAD_AREA
+    away = [DROP_RALLY, FULL_SPOT, REPAIR_SPOT, SCV_WAIT, OSLO_BEACON,
+            (DEPOTS_AT[0] + 4, DEPOTS_AT[1])]
+    # our buildings that have flown and landed show as units too
+    away += [(BARRACKS_SPOT[0] / T + 2, BARRACKS_SPOT[1] / T + 1),
+             (PORT_MOUSE[0] + 2, PORT_MOUSE[1] + 1),
+             (KIRUNA_LAND[0][0] + 2, KIRUNA_LAND[0][1] + 1)]
+    px = set()
+    for c, r in watch.units(picture):
+        mx, my = live.from_drawn(c, r)
+        tx, ty = mx / T, my / T
+        if not (x0 <= tx < x1 and y0 <= ty < y1) or in_denmark(mx, my):
+            continue
+        if any(abs(tx - ax) <= (9 if k == 5 else NOT_MEN) and
+               abs(ty - ay) <= (9 if k == 5 else NOT_MEN)
+               for k, (ax, ay) in enumerate(away)):
+            continue
+        px.add((c, r))
+    out = []
+    for g in live.clusters(px, 5, 5):
+        if len(g) < MEN_PIXELS:
+            continue
+        pts = [live.from_drawn(c, r) for c, r in g]
+        out.append((sum(p[0] for p in pts) / len(pts) / T,
+                    sum(p[1] for p in pts) / len(pts) / T, len(g)))
+    return out
+
+
+def next_place(st, places):
+    """The next place a Dropship goes to for men: the largest body not
+    yet tried by it; with no minimap, beside the field and then over it."""
+    if places is None:
+        spots = [LOAD_SPOT, HOME_FIELD]
+        return spots[len(st.field_tried)] if len(st.field_tried) < 2 else None
+    for x, y, n in places:
+        if all(abs(x - a) > 4 or abs(y - b) > 4 for a, b in st.field_tried):
+            return (min(x + MEN_BESIDE, LOAD_AREA[2] - 1), y)
+    return None
+
+
+def load_step(io, st, watch=None, picture=None):
+    """One step of loading the Dropships (the owner, trials 65 to 67: when
+    not dropping every Dropship is kept full; a Dropship is loaded
+    wherever it is, by seeing it; and the bot goes to where its units
+    are, anywhere in the north, to load them all as fast as it can).
+    One Dropship with room at a time: its card read for how many are
+    aboard; found by its ring; the men round it boxed (Dropships and
+    SCVs taken out) and sent in by a click on its body. With no men near
+    it flies to the largest body of men on the minimap, and to the next
+    when that one is used up. The next Dropship is sent there ahead. A
+    click that brought nobody in is aimed at another point of it. Full,
+    it flies to the full ones' place. True if something was done; False
+    when every Dropship is full or no men are to be had just now."""
     now = io.now()
     waiting = [i for i in range(st.drop_count)
                if i not in st.drop_full and i not in st.drop_skip
@@ -1877,8 +1950,14 @@ def load_step(io, st):
     if st.field_ship != i:
         st.field_ship, st.field_aboard, st.field_sent = i, -1, False
         st.field_nogain = st.field_empty = 0
-        st.field_flown = 0
+        st.field_tried = []
+        st.field_target = None
         st.field_ready = now
+        if st.field_ahead and st.field_ahead[0] == i:
+            # (sent ahead to the men while the one before it was loaded)
+            st.field_target = st.field_ahead[1]
+            st.field_tried = [st.field_ahead[1]]
+        st.field_ahead = None
     if now < st.field_ready:
         return True                     # flying in, or its men walking in
     if not one_dropship(io, st, i):
@@ -1904,7 +1983,11 @@ def load_step(io, st):
         st.field_ship = None
         return True
     st.field_aboard = aboard
-    at, seen = ship_seen(io)
+    at, seen, moving = ship_seen(io)
+    if moving:
+        st.field_sent = False           # (not a try: it has not arrived)
+        st.field_ready = io.now() + 1.0
+        return True
     w, h = NEAR_SHIP[0] * live.TILE_PX, NEAR_SHIP[1] * live.TILE_PX
     l, t, r, b = live.GAME_AREA
     io.drag(int(max(l + 4, at[0] - w)), int(max(t + 4, at[1] - h)),
@@ -1917,20 +2000,23 @@ def load_step(io, st):
     else:                               # one unit alone
         men = 1 if live.move_shown(io.card()) and live.attack_shown(pic) else 0
     if not men:
+        # nobody near it: to the largest body of men not yet tried
         st.field_sent = False
-        if st.field_flown < 2:
-            # nobody near it: it flies to the field where the men gather,
-            # first beside it, then right over it
-            spot = LOAD_SPOT if not st.field_flown else HOME_FIELD
-            st.field_flown += 1
-            clear_modes(io)
-            if one_dropship(io, st, i):
-                io.click(*live.mm_point(*spot), button="right")
-                io.sleep(0.05)
-            st.field_ready = io.now() + FIELD_FLIGHT
-            return True
-        st.field_ship = None
-        return False                    # nobody at the field just now
+        spot = next_place(st, men_places(watch, picture, st))
+        if spot is None or len(st.field_tried) >= MEN_TRIES:
+            st.field_ship = None
+            return False                # no men to be had just now
+        st.field_tried.append(spot)
+        st.field_target = spot
+        clear_modes(io)
+        if one_dropship(io, st, i):
+            io.click(*live.mm_point(*spot), button="right")
+            io.sleep(0.05)
+        st.field_ready = io.now() + FIELD_FLIGHT
+        if watch is not None:
+            io.log(f"norway: Dropship {i + 1} flies to the men at "
+                   f"{spot[0]:.0f}, {spot[1]:.0f}")
+        return True
     dx, dy = AIMS[st.field_nogain % len(AIMS)]
     io.click(int(at[0] + dx), int(at[1] + dy), button="right")
     io.sleep(0.05)
@@ -1942,6 +2028,16 @@ def load_step(io, st):
     st.field_sent, st.field_empty = True, 0
     st.field_ready = io.now() + LOAD_STEP
     st.drop_boardings += 1
+    # the next Dropship flies here meanwhile, when more men stand here
+    # than this one can take
+    rest = [j for j in waiting if j != i]
+    if rest and men + aboard > DROP_SEATS and st.field_target and \
+            (st.field_ahead is None or st.field_ahead[0] != rest[0]):
+        clear_modes(io)
+        if one_dropship(io, st, rest[0]):
+            io.click(*live.mm_point(*st.field_target), button="right")
+            io.sleep(0.05)
+            st.field_ahead = (rest[0], st.field_target)
     return True
 
 
@@ -2036,9 +2132,13 @@ def dropships_step(io, mapdata, st, t0):
         st.drop_boardable = True
         st.drop_board_at = io.now() + 1
         return
+    if st.mine_stage != "done" and \
+            game_seconds(io, st, t0) < SPAWN_AT + MINES_FIRST:
+        return                          # (the owner, trial 67: the mines at
+                                        # Oslo are laid before the loading)
     if st.drop_count and now >= st.drop_board_at and st.drop_boardable:
         st.drop_board_at = now + 1.5
-        if not load_step(io, st):
+        if not load_step(io, st, st.watch, st.picture):
             st.drop_boardable = False       # all full, or no men left: until
         return                              # the next look
     if now >= st.drop_next and st.drop_stage == "loading":
@@ -2063,14 +2163,16 @@ def dropships_step(io, mapdata, st, t0):
 
 def take_vultures(io, st):
     """Vultures among the new troops by the camp, onto their key. Small
-    boxes over the troops until one holds a Vulture (told by its
-    picture); that one is picked alone and centred with Ctrl+C, and
-    Ctrl+click on it selects every Vulture on the screen. No more than
-    five stay on the key. How many it holds."""
+    boxes over the troops; in a box that holds a Vulture (told by its
+    picture) a Ctrl+click on that picture keeps the Vultures of the box
+    and drops everyone else, and they are added to the key. No more than
+    five stay on it. (Trial 67: the Vulture was centred and Ctrl+clicked
+    on the game screen; four aircraft hovering over the camp took the
+    click, and no Vultures were found three times.) How many it holds."""
     clear_modes(io)
     view = look(io, *SPAWN_VIEW)
     w, h = SPAWN_BOX
-    found = False
+    got = 0
     for dx, dy in SPAWN_BOXES:
         cx, cy = SPAWN_VIEW[0] + dx, SPAWN_VIEW[1] + dy
         a = on_view(cx - w / 2, cy - h / 2, view)
@@ -2082,30 +2184,34 @@ def take_vultures(io, st):
         pic = io.shot("vultures", keep=False)
         n = live.frames_shown(pic)
         idx = live.frames_like(pic, n, "vulture") if n >= 2 else []
-        if idx:
-            frame_click(io, idx[0], n)      # that Vulture alone
-            found = True
+        if not idx:
+            continue
+        if len(idx) < n:
+            frame_click(io, idx[0], n, held="ctrl")     # the Vultures of the box
+            pic = io.shot("vultures", keep=False)
+            m = live.frames_shown(pic)
+            if m >= 2 and len(live.frames_like(pic, m, "vulture")) != m:
+                continue                # (not only Vultures: left)
+        io.combo("shift" if got else "ctrl", st.vulture_key)
+        io.sleep(0.08)
+        io.key(st.vulture_key)
+        io.sleep(0.15)
+        got = max(live.frames_shown(io.shot("vultures", keep=False)), 1)
+        if got >= VULTURES:
             break
-    if not found:
+    if not got:
         return 0
-    at = centre_on_selected(io)
-    io.click_with("ctrl", at[0], at[1])     # every Vulture on the screen
+    io.key(st.vulture_key)
     io.sleep(0.15)
-    pic = io.shot("vultures", keep=False)
-    n = live.frames_shown(pic)
-    if n >= 2:
-        odd = [i for i in range(n) if i not in live.frames_like(pic, n, "vulture")]
-        if odd:
-            return 0                    # (something else was under the click)
+    n = live.frames_shown(io.shot("vultures", keep=False))
+    if n > VULTURES:
         while n > VULTURES:
             frame_click(io, n - 1, n, held="shift")
             n -= 1
-    else:
-        n = 1                           # only the one there is
-    io.combo("ctrl", st.vulture_key)
-    io.sleep(0.05)
-    st.vulture_count = n
-    return n
+        io.combo("ctrl", st.vulture_key)
+        io.sleep(0.05)
+    st.vulture_count = n if n >= 2 else 1
+    return st.vulture_count
 
 
 CAMP_HOME = HOME_FIELD         # where the camp's troops walk to: the field in
@@ -2578,7 +2684,7 @@ def repair_dropships(io, st):
         st.repair_ship, st.repair_stage = None, None
         return
     frame_click(io, i, n)
-    at, _ = ship_seen(io)               # (where it is seen, not assumed)
+    at, _, _ = ship_seen(io)            # (where it is seen, not assumed)
     io.key(SCV_KEY)
     io.sleep(0.12)
     if live.move_shown(io.card()):
@@ -3276,6 +3382,7 @@ def opening(io, watch, mapdata, st, first):
             (st.cc_lifted and "Command Center" not in st.lifted)
         if st.extras:
             hear(io, mapdata, st, picture)
+            st.watch, st.picture = watch, picture
             if st.cycle == "home":
                 dropships_step(io, mapdata, st, t0)
                 repair_dropships(io, st)

@@ -1716,7 +1716,11 @@ def test_dropships_are_made_until_there_are_enough_and_loaded_as_they_come(monke
     step(w, st, norway.dropships_step, 100)                 # before the tax: nothing
     assert "d" not in w.keys and st.drop_stage == "wait"
     w.t = norway.TAX_AT / trial.COUNTDOWN_RATE + 1
-    step(w, st, norway.dropships_step, 90)
+    # (the owner, trial 67: the mines at Oslo are laid before the loading)
+    step(w, st, norway.dropships_step, 40)
+    assert not any(u.get("cargo") for u in w.units if u["kind"] == "dropship")
+    st.mine_stage = "done"
+    step(w, st, norway.dropships_step, 50)
     ships = [u for u in w.units if u["kind"] == "dropship"]
     assert len(ships) == 2 and w.kinds(st.drop_key) == ["dropship"] * 2
     assert st.drop_key not in st.army_keys + [norway.SCV_KEY, norway.SHIP_KEY]
@@ -2012,7 +2016,7 @@ def test_a_dropship_is_loaded_where_it_is_and_the_click_moves_when_nobody_boards
     w.groups["5"] = [0]
     st.drop_key, st.drop_count = "5", 1
     # the ring is seen two tiles off the true place at first (a miss)
-    rings = iter([(966 + 150, 424, 110)])
+    rings = iter([(966 + 150, 424, 110)] * 2)       # (two looks: is it still?)
     monkeypatch.setattr(live, "selected_ring",
                         lambda pic, near: next(rings, (966, 424, 110)))
     for _ in range(40):
@@ -2023,6 +2027,56 @@ def test_a_dropship_is_loaded_where_it_is_and_the_click_moves_when_nobody_boards
     assert len({c[:2] for c in rights}) >= 2                # aimed anew
     assert not any(o[0] == "move" and o[2][0] > 150 for o in w.orders
                    if 0 in o[1] and w.units[0]["cargo"] < 8)   # loaded where it was
+
+
+class Minimap:
+    """Stands in for the minimap watcher: our men still on the ground."""
+    def __init__(self, w):
+        self.w = w
+
+    def units(self, picture):
+        return {live.to_drawn(u["x"] * 32, u["y"] * 32) for u in self.w.units
+                if u["kind"] == "marine" and not u["inside"]}
+
+
+def test_the_dropships_go_to_where_the_men_are(monkeypatch):
+    """The owner, trial 67: the loading looks for Norway's units all over
+    the north (Finland, Murmansk, Kiruna, Oslo, Sweden) and loads them
+    all; the men on Shetland are left alone. Before, a Dropship only
+    took who had walked to one field, and waited minutes for them."""
+    eyes_on(monkeypatch)
+    oslo = [("marine", 96.0 + 0.5 * (i % 4), 44.0 + 0.5 * (i // 4)) for i in range(8)]
+    kiruna = [("marine", 146.0 + 0.5 * (i % 4), 22.0 + 0.5 * (i // 4)) for i in range(8)]
+    shetland = [("marine", 66.0 + 0.5 * i, 34.0) for i in range(4)]
+    w, st = air_world([("dropship", 165.0, 31.0), ("dropship", 165.6, 31.0)]
+                      + oslo + kiruna + shetland)
+    w.groups["5"] = [0, 1]
+    st.drop_key, st.drop_count = "5", 2
+    places = norway.men_places(Minimap(w), "pic", st)
+    assert len(places) == 2 and all(x >= 80 for x, y, n in places)   # not Shetland
+    for _ in range(80):
+        norway.load_step(w, st, Minimap(w), "pic")
+        w.sleep(1)
+    assert [u["cargo"] for u in w.units[:2]] == [8, 8]
+    assert all(u["inside"] for u in w.units[2:18])
+    assert not any(u["inside"] for u in w.units[18:])                # Shetland's stay
+    assert sum("flies to the men" in l for l in w.lines) == 2
+
+
+def test_vultures_are_taken_by_their_pictures_though_aircraft_hover_over_them(monkeypatch):
+    """Trial 67: the Ctrl+click on the game screen fell on aircraft
+    hovering over the camp and no Vultures were found. Now the Vultures
+    are kept by a Ctrl+click on a Vulture's picture in the selection."""
+    eyes_on(monkeypatch)
+    cx, cy = norway.SPAWN_VIEW
+    troops = [("vulture", cx - 1.2 + 0.8 * (i % 3), cy - 0.8 + 0.8 * (i // 3))
+              for i in range(6)] + \
+        [("marine", cx - 1.0 + 0.5 * i, cy - 0.5) for i in range(6)]
+    w, st = air_world(troops)
+    st.vulture_key = "6"
+    n = norway.take_vultures(w, st)
+    assert n == 5 and w.kinds("6") == ["vulture"] * 5
+    assert not any(c[2] == "ctrl" and c[1] < 700 for c in w.clicks)     # none on the game screen
 
 
 # ----------------------------------------------------- the massing cycle

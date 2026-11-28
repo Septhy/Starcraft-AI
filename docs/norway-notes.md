@@ -1077,3 +1077,21 @@ Finland clear at 65 s; twelve depots; seven Dropships, none cancelled.
 - The owner's general point: aim at what is seen, not at remembered
   places. Helpers for this are in eyes/live.py (`selected_ring`,
   `beacon_seen`, `error_line`, `slot_at`).
+
+## Trial 67 (build 3f7f501, 8 min 50 s)
+
+Five Dropships reached eight aboard, slowly (one took 136 s: it waited
+at the field for men while most stood elsewhere).
+
+- **Loading reworked (the owner):** the bot looks on the minimap for
+  where its men stand in the north (Oslo, Sweden, Kiruna, Finland,
+  Murmansk; Shetland, Denmark, the SCVs, the mines and our landed
+  buildings left out) and flies a Dropship with room to the largest
+  body, then the next. The next Dropship is sent there ahead.
+- A Dropship still flying was clicked where it had been (four tries
+  lost): its ring is looked at twice, and a moving one is waited for.
+- **No Vultures found:** the Ctrl+click on the game screen fell on four
+  aircraft hovering over the camp. Now the Vultures are kept by a
+  Ctrl+click on a Vulture's picture in the selection.
+- **Mines before loading (the owner):** the loading waits until the
+  mines are ordered (at most 100 game seconds after the new troops).
