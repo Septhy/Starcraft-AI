@@ -183,7 +183,8 @@ def test_scouts_are_taken_out_of_a_box_before_it_is_ordered(monkeypatch):
     counts = iter([4, 2])
     io.shot = lambda label, keep=True: next(shots)
     monkeypatch.setattr(trial.live, "selected_count", lambda pic: next(counts))
-    assert trial.drop_scouts(io, st) == 2
+    # new units at a factory: the Scouts are taken out (they are keyed)
+    assert trial.drop_scouts(io, st, strict=True) == 2
     x0, y0, x1, y1 = trial._frame_box(1, 4)          # the second Scout of four
     assert io.clicks[0] == ((x0 + x1) // 2, (y0 + y1) // 2, "shift")
     # all Scouts: nothing left for the ground
@@ -191,6 +192,12 @@ def test_scouts_are_taken_out_of_a_box_before_it_is_ordered(monkeypatch):
     io2.shot = lambda label, keep=True: panel("panel_scouts3.png")
     monkeypatch.setattr(trial.live, "selected_count", lambda pic: 3)
     assert trial.drop_scouts(io2, st) == 0
+    # anywhere else they go along with the men (the owner, trials 40 and
+    # 44: 98 Shift-clicks in one game to take them out one by one)
+    io3 = StubIO()
+    io3.shot = lambda label, keep=True: panel("panel_mixed4.png")
+    monkeypatch.setattr(trial.live, "selected_count", lambda pic: 4)
+    assert trial.drop_scouts(io3, st) == 4 and not io3.clicks
 
 
 def test_the_scouts_for_the_middle_east_are_kept_in_their_box(monkeypatch):
@@ -1055,7 +1062,7 @@ def test_a_factory_s_new_tanks_are_seen_on_the_screen_and_sent(monkeypatch):
     io.drag = lambda *box: boxes.append(box)
     io.card = lambda: "card"
     monkeypatch.setattr(trial.live, "units_selected", lambda card: True)
-    monkeypatch.setattr(trial, "drop_scouts", lambda io_, st_: 4)
+    monkeypatch.setattr(trial, "drop_scouts", lambda io_, st_, **k: 4)
     sent = []
     monkeypatch.setattr(trial, "to_mass", lambda io_, mapdata, xy, st_: sent.append(xy))
     assert trial.fetch_factory_ground(io, m, st, "Factory 3") == 4

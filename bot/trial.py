@@ -1136,7 +1136,7 @@ def fetch_factory_ground(io, mapdata, st, name):
     io.sleep(0.08)
     if not live.units_selected(io.card()):
         return 0
-    n = drop_scouts(io, st)             # the Scouts are the fleet's
+    n = drop_scouts(io, st, strict=True)   # the Scouts are the fleet's
     if n == 0:
         return 0
     to_mass(io, mapdata, (f["x"], f["y"]), st)
@@ -1394,11 +1394,15 @@ def scouts_picked(io, st, n, guns=0):
     return None
 
 
-def drop_scouts(io, st, pic=None):
-    """Take any Scouts out of what a box selected (Shift + click on their
-    small pictures), so they are never sent off with the ground army
-    (trial 26: boxes at the mass took the fleet into the hits). Returns
-    how many units are left selected."""
+def drop_scouts(io, st, pic=None, strict=False):
+    """Scouts in what a box selected. A box of nothing but Scouts is not
+    a ground group: 0. Otherwise the Scouts stay in it and go along (the
+    owner, trials 40 and 44: taking them out one by one, by Shift +
+    click on their small pictures, cost more than the boxes; in trial 44
+    it was 98 clicks, four to a box in Serbia; the fleet's keys call
+    them back at its next order). Only with `strict` (new units at a
+    factory, where the new Scouts are keyed and must not walk off to the
+    mass) are they taken out. Returns how many units are left selected."""
     if pic is None:
         pic = io.shot("box-check", keep=False)
     n = live.selected_count(pic)
@@ -1419,6 +1423,8 @@ def drop_scouts(io, st, pic=None):
             break
         if len(scouts) == n:
             return 0                    # all air: nothing to send
+        if not strict:
+            return n                    # they go along
         x0, y0, x1, y1 = _frame_box(scouts[-1], n)
         io.click_with("shift", (x0 + x1) // 2, (y0 + y1) // 2)
         io.sleep(0.06)
