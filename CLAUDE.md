@@ -63,7 +63,10 @@ What these rest on, and so also belongs to every faction:
 
 - `men_seen` knows Norway's orange only, the unit pictures cover the
   eight kinds above, and the loading step is inside `bot/norway.py`.
-- Russia was built before this rule and boxes its troops at set places.
-  It is an existing faction, not a new one.
+- Russia was built before this rule and is an existing faction, not a
+  new one. Its hits already plan their boxes round men seen on the
+  screen (`own_on_screen`, `plan_screen_boxes` in `bot/trial.py`), in
+  its own code; it does not name every picture in a selection, and some
+  of its boxes at the start are drawn at set places.
 - Norway's own version had passed its tests on recordings and in
   simulation, and had not yet been played live.
