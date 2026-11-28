@@ -366,6 +366,20 @@ class Watch:
             out.update(zip(cols.tolist(), rows.tolist()))
         return out
 
+    def russia(self, screen):
+        """Minimap pixels in Russia's own brown (112, 48, 16). The colour
+        alone, taken as loosely as `others` takes it, also fits the grey-
+        brown of the land drawn on the minimap (68, 56, 40 to 88, 72, 59):
+        trial 69, 142 such pixels west of Russia, the ten nearest Berlin
+        in Denmark, and the Dropships were sent there. Russia's brown is
+        much redder than it is green; the land's is not."""
+        mm = _drawn(screen)
+        R, G, B = mm[..., 0], mm[..., 1], mm[..., 2]
+        mask = (np.abs(R - 112) < 45) & (np.abs(G - 48) < 45) & \
+            (np.abs(B - 20) < 45) & (R - G > 35)
+        rows, cols = np.nonzero(mask)
+        return set(zip(cols.tolist(), rows.tolist()))
+
     def forget(self, pixels):
         """These pixels turned out not to be units (a box there came up
         empty): a building that a unit was standing in front of at the
@@ -503,7 +517,12 @@ def frames_shown(screen):
     """How many framed pictures the bottom panel shows: 2 to 12 with
     several units selected, 0 with one unit or none. Unlike
     selected_count it does not ask for a yellow Move button, so it also
-    counts units that are on the move."""
+    counts units that are on the move. The first place is always filled
+    when several are selected; one transport alone shows its passengers'
+    pictures in the same part of the panel, and their second row stands
+    where the selection's does (trial 69: a Dropship with five or more
+    aboard read as two to four units selected, so a click that had picked
+    it counted as a miss, and no full Dropship was ever sent off)."""
     a = np.asarray(screen.convert("RGB")).astype(int)
     count = 0
     for row in range(2):
@@ -514,6 +533,8 @@ def frames_shown(screen):
             left = a[y + 8:y + SLOT_SIZE - 8, x - 1:x + 7].max(axis=2).max(axis=1)
             if (top > 120).mean() > 0.7 and (left > 120).mean() > 0.7:
                 count += 1
+            elif row == 0 and col == 0:
+                return 0                # no first picture: not several units
     return count
 
 
@@ -638,7 +659,11 @@ def selected_rings(screen, wide=BAR_SHIP):
     one look and without picking any of them (the owner, trial 67: they
     load by eye). The ring itself is half hidden by the body; the bar
     never is. A marine's bar is a third as wide and is left out; so is
-    anything taller than a bar (a word of green chat text is as wide)."""
+    anything taller than a bar (a word of green chat text is as wide).
+    Two Dropships side by side show one bar twice as long: both are
+    given; one above the other show two bars a few pixels apart: both
+    (trial 69: the Dropships stood in a clump at their rally point and
+    only two of six were found)."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
         return []
     l, t, r, b = GAME_AREA
@@ -654,40 +679,50 @@ def selected_rings(screen, wide=BAR_SHIP):
     # (the bar is drawn in short pieces with dark between: joined)
     cells[:, 1:] |= cells[:, :-1].copy()
     cells[:, :-1] |= cells[:, 1:].copy()
-    runs = []                           # (row, first cell, last cell)
+    most = 2 * wide[1] + 20             # two bars end to end
+    runs = {}                           # row -> [(first cell, last cell)]
     for j in range(cells.shape[0]):
         xs = np.nonzero(cells[j])[0]
         if not len(xs):
             continue
         cut = np.nonzero(np.diff(xs) > 1)[0]
         for a0, a1 in zip(np.r_[0, cut + 1], np.r_[cut, len(xs) - 1]):
-            if wide[0] <= (xs[a1] - xs[a0] + 1) * k <= wide[1]:
-                runs.append((j, int(xs[a0]), int(xs[a1])))
-    bars = []
-    used = set()
-    for n, (j, x0, x1) in enumerate(runs):
-        if n in used:
-            continue
-        rows = [j]
-        for o, (j2, y0, y1) in enumerate(runs):
-            if o != n and o not in used and abs(j2 - j) <= BAR_TALL // k and \
-                    abs(y0 - x0) <= 4 and abs(y1 - x1) <= 4:
-                rows.append(j2)
-                used.add(o)
-        # a bar is a few pixels tall: nothing lit just above or below it
-        top, bot = min(rows), max(rows)
-        mid = slice(x0 + 4, x1 - 3)
-        above = cells[max(0, top - 3):max(0, top - 1), mid]
-        below = cells[bot + 2:bot + 4, mid]
-        if len(rows) < 2 or (bot - top + 1) * k > BAR_TALL or \
-                (above.size and above.mean() > 0.5) or \
-                (below.size and below.mean() > 0.5):
-            continue                    # a line (a box being dragged), or text
-        x, y = (x0 + x1 + 1) * k // 2 + l, top * k + t
-        if any(abs(x - a) <= 20 and abs(y - c) <= 12 for a, c in bars):
-            continue
-        bars.append((x, y))
-    return [(int(x), int(y - BAR_BELOW)) for x, y in sorted(bars)]
+            if wide[0] <= (xs[a1] - xs[a0] + 1) * k <= most:
+                runs.setdefault(j, []).append((int(xs[a0]), int(xs[a1])))
+    bars, used = [], set()
+    for j in sorted(runs):
+        for x0, x1 in runs[j]:
+            if (j, x0, x1) in used:
+                continue
+            # the rows right under it that hold the same run, end to end:
+            # one bar (a bar is the same length in every row; letters are
+            # not, and a ring's lower edge is far shorter)
+            rows = [j]
+            jj = j + 1
+            while jj in runs:
+                same = [(y0, y1) for y0, y1 in runs[jj]
+                        if abs(y0 - x0) <= 2 and abs(y1 - x1) <= 2]
+                if not same:
+                    break
+                used.add((jj,) + same[0])
+                rows.append(jj)
+                jj += 1
+            if not 2 <= len(rows) <= 4:
+                continue                # a line (a box being dragged), or text
+            y = j * k + t
+            width = (x1 - x0 + 1) * k
+            if width <= wide[1] + 6:
+                bars.append(((x0 + x1 + 1) * k // 2 + l, y))
+            else:                       # two side by side
+                half = (wide[0] + wide[1]) // 4
+                bars.append((x0 * k + half + l, y))
+                bars.append(((x1 + 1) * k - half + l, y))
+    out = []
+    for x, y in sorted(bars):
+        if any(abs(x - a) <= 24 and abs(y - c) <= 14 for a, c in out):
+            continue                    # (the same one twice, or one right
+        out.append((x, y))              # over another: its turn comes)
+    return [(int(x), int(y - BAR_BELOW)) for x, y in out]
 
 
 # ------------------------------------------------------------- who is selected
@@ -810,6 +845,42 @@ def _patches(m, k=2):
     return out
 
 
+# The game view is not free of buttons right down to its lower edge: the
+# two buttons over the minimap (Alliances and Messaging) and the top of the
+# command card reach up into it. Trial 69: the Alliances button's yellow
+# was taken for a man, a box was dragged over it eight times, and each
+# time the Alliances window opened over the game and swallowed every click
+# that followed (the Vultures stayed shut in at the camp because of it).
+HUD_CORNERS = [(0, 700, 385, 760), (1560, 735, 1920, 760)]
+
+
+def on_hud(x, y, margin=0):
+    """True for a screen point on, or within `margin` of, the panel
+    corners that reach into the game view."""
+    return any(l - margin <= x <= r + margin and t - margin <= y <= b + margin
+               for l, t, r, b in HUD_CORNERS)
+
+
+WINDOW_PATCHES = [(640, 62), (960, 62), (1285, 62), (640, 420), (1285, 420)]
+
+
+def window_open(screen):
+    """True when one of the game's own windows lies over the game view
+    (the Alliances window, trial 69): its dark blue, even and the same at
+    five places along its edges (measured 6 to 16, 18 to 23, 42 to 56).
+    While it is open the game takes no orders; Esc closes it."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return False
+    a = np.asarray(screen.convert("RGB")).astype(int)
+    for x, y in WINDOW_PATCHES:
+        c = a[y - 6:y + 6, x - 6:x + 6].reshape(-1, 3)
+        r, g, b = c.mean(axis=0)
+        if not (r < 30 and 10 < g < 35 and 35 < b < 70 and b - r > 25
+                and c.std(axis=0).max() < 9):
+            return False
+    return True
+
+
 def men_seen(screen, away=(), clear=(66, 56)):
     """Our men on the game screen, as the bot sees them: one screen point
     for each, from the orange of their shoulder pads (two pads close
@@ -822,6 +893,8 @@ def men_seen(screen, away=(), clear=(66, 56)):
     l, t, r, b = GAME_AREA
     m = _orange(np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r])
     m[:260, :32] = False            # the kills list's coloured squares
+    for hl, ht, hr, hb in HUD_CORNERS:  # the panels' corners: not the game
+        m[max(0, ht - t - 12):hb - t, max(0, hl - l - 12):hr - l + 12] = False
     pads = []
     for n, x0, y0, x1, y1 in _patches(m):
         w, h = x1 - x0, y1 - y0

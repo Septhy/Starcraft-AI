@@ -1173,3 +1173,61 @@ Not known until played: whether a click on a Dropship's body picks it
 when men stand under it (a miss is counted and logged), and how the
 seeing does on the game's own uncompressed pictures (it was built on
 the recorder's JPEG frames).
+
+## Trial 69 (build 6f6648c, 8 min 25 s)
+
+Shetland was taken (seven men seen by the Dropship boarded it, eight
+were put down, the island was clear at 213 s). The word "gone east" was
+heard and a drop flew. The owner: loading works but must be faster; the
+bot sometimes hits the diplomacy tab; it follows none of the orders
+("@N drop <city>", "gone east", "gone balks"); the Vultures could not
+get out of the spawn. What the recording showed:
+
+- **The Alliances window.** `men_seen` took the yellow of the Alliances
+  button over the minimap for a man; a box was dragged over it eight
+  times and the Alliances window opened each time. While it is open the
+  game takes no orders: the first time was at the camp, so the ring of
+  men was never sent away and the Vultures stayed shut in until 241 s.
+  Now: the panel corners that reach into the game view
+  (`live.HUD_CORNERS`) are never seen, boxed or clicked, and a window
+  found open (`live.window_open`) is closed with Esc first.
+- **A loaded Dropship read as several units.** One transport alone shows
+  its passengers' pictures; their second row stands where a
+  selection's does, so `frames_shown` gave 2 to 4 for a Dropship with
+  five or more aboard. Every click that picked such a Dropship counted
+  as a miss ("7 Dropships seen; 7 clicks missed"); none was ever sent
+  to the full ones' place, and the steps were spent on them. Now
+  `frames_shown` gives 0 unless the first place holds a picture.
+- **Read too soon.** The panel was read 0.1 s after a click; the game
+  shows a new selection later than that. `settled` now looks again
+  until the panel has changed (0.45 s at most); `boxed` does the same
+  after a box.
+- **Black pictures.** 63 of 861 recorded pictures were black (five times
+  the share of earlier games). One black look at the command card read
+  as "the SCVs' key is empty": the last depot and the repairs were given
+  up and two minutes went on a search. `card()` is now taken again when
+  black, the SCVs' key is looked at twice, and the two capturing threads
+  share a lock (hands/grab.py).
+- **The drop went to Denmark.** "Russia's troops" were minimap pixels
+  within 45 of its brown, which the grey-brown land also is; the ten
+  nearest Berlin lay in Denmark. `Watch.russia` asks for Russia's own
+  brown (much redder than green).
+- **Orders not obeyed.** The reader gave the same ally's name as brown
+  in one line and red in the next; and a launch needed a Dropship
+  counted full, of which the bot knew none. Now a name once seen in an
+  ally's colour is that ally; an order is obeyed at once with whoever is
+  aboard; a word that cannot be acted on stands; only the loaded
+  Dropships fly (a box at the full ones' place).
+- Dropships side by side or one over another are now both found by
+  their bars (two of six were, in a clump at the rally point).
+- Rifle Soldiers were not recognised (the template came from three
+  examples): rebuilt from both recordings.
+- Finland was clear at 71 s (countdown 3:18).
+- A window that Esc does not close is tried four times and then left
+  alone for half a minute, so that a wrong reading cannot hold the bot
+  up. A Dropship seen with men aboard counts as "someone is aboard" for
+  an order.
+- In the simulation twelve Dropships and ninety-six men are aboard and
+  sent off in about 30 s of the bot's time, with the screen answering
+  0.25 s late and no click taken for a miss. On the real screen this is
+  untried.

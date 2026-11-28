@@ -881,7 +881,10 @@ def test_a_depots_footprint_is_read_on_the_owner_s_pictures():
 class Snap:
     """What the World shows at one moment (stands in for a screenshot)."""
     def __init__(self, w):
-        self.kinds = [w.units[i]["kind"] for i in w.sel]
+        # (what the panel shows: the selection as it was a moment ago if
+        # the World is set to show changes late, as the real game does)
+        self.sel = w.shown()
+        self.kinds = [w.units[i]["kind"] for i in self.sel]
         self.mode, self.mouse, self.view = w.mode, w.mouse, w.view
         self.building = w.building
         self.world = w
@@ -889,7 +892,7 @@ class Snap:
             self.card = "blank"
         elif w.mode == "menu":
             self.card = "menu"
-        elif w.sel:
+        elif self.sel:
             self.card = "move"
         elif w.building:
             self.card = "building"
@@ -906,6 +909,27 @@ class World:
     under the mouse. As in the real game: only one SCV alone gets a build
     menu, and an SCV that is building does not."""
     TILE = 72
+
+    lag = 0.0                           # seconds before the panel shows a
+                                        # new selection (the real game: about
+                                        # a tenth of a second and more)
+
+    @property
+    def sel(self):
+        return self._sel
+
+    @sel.setter
+    def sel(self, value):
+        old = getattr(self, "_sel", [])
+        if list(value) != list(old):
+            self._sel_before, self._sel_at = list(old), getattr(self, "t", 0.0)
+        self._sel = value
+
+    def shown(self):
+        """The selection as the screen shows it now."""
+        if self.lag and self.t - getattr(self, "_sel_at", -1e9) < self.lag:
+            return list(self._sel_before)
+        return list(self._sel)
 
     def __init__(self, units, blocked=()):
         self.t = 0.0
@@ -1124,7 +1148,7 @@ class World:
                                 and 0 <= u["y"] - self.view[1] <= 10.5][:12]
             return
         if held == "shift":
-            del self.sel[i]
+            self.sel = self.sel[:i] + self.sel[i + 1:]
         elif held == "ctrl":
             kind = self.units[self.sel[i]]["kind"]
             self.sel = [j for j in self.sel if self.units[j]["kind"] == kind]
@@ -1223,12 +1247,12 @@ def eyes_on(monkeypatch):
     monkeypatch.setattr(live, "attack_shown",
                         lambda s: bool(s.kinds) and "dropship" not in s.kinds)
     monkeypatch.setattr(live, "cargo_count",
-                        lambda s: s.world.units[s.world.sel[0]].get("cargo", 0)
-                        if len(s.world.sel) == 1 and
-                        s.world.units[s.world.sel[0]]["kind"] == "dropship" else 0)
+                        lambda s: s.world.units[s.sel[0]].get("cargo", 0)
+                        if len(s.sel) == 1 and
+                        s.world.units[s.sel[0]]["kind"] == "dropship" else 0)
     monkeypatch.setattr(live, "selected_rings", lambda s: sorted(
         (int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72) - 4)
-        for i in s.world.sel for u in [s.world.units[i]]
+        for i in s.sel for u in [s.world.units[i]]
         if u["kind"] == "dropship" and 0 <= u["x"] - s.view[0] <= 26.6
         and 0 <= u["y"] - s.view[1] <= 10))
     def seen(s, away=(), clear=(66, 56)):
@@ -1244,8 +1268,8 @@ def eyes_on(monkeypatch):
     monkeypatch.setattr(live, "men_seen", seen)
     monkeypatch.setattr(live, "frame_kinds", lambda s, n: list(s.kinds)[:n])
     monkeypatch.setattr(live, "frames_hurt",
-                        lambda s, n: [i for i in range(len(s.world.sel))
-                                      if s.world.units[s.world.sel[i]].get("hurt")])
+                        lambda s, n: [i for i in range(len(s.sel))
+                                      if s.world.units[s.sel[i]].get("hurt")])
     monkeypatch.setattr(norway, "footprint_at",
                         lambda s, sx, sy, size: s.world.footprint(size))
     monkeypatch.setattr(trial, "pick_building", lambda io, b: False)
@@ -2077,6 +2101,24 @@ def test_men_are_boxed_where_they_are_seen_and_sent_into_a_dropship(monkeypatch)
     assert sum("Dropships full" in l for l in w.lines) >= 1
 
 
+def test_the_panel_is_read_only_once_it_shows_the_new_selection(monkeypatch):
+    """Trial 69: the panel was read a tenth of a second after each click,
+    when it still showed the old selection. Dropships that had been
+    picked, and were full, counted as misses ("7 Dropships seen; 7 clicks
+    missed", step after step), and none was ever sent off. With the
+    screen showing each new selection a fifth of a second late, as the
+    game may, every Dropship is still read rightly, filled and sent off."""
+    eyes_on(monkeypatch)
+    w, st = field_world(ships=3, men=30)
+    w.lag = 0.2
+    took = load_until_done(w, st, seconds=60, full=3)
+    ships = [u for u in w.units if u["kind"] == "dropship"]
+    assert st.sent_full == 3 and [u["cargo"] for u in ships] == [8, 8, 8], took
+    assert st.load_misses == 0
+    assert not any("missed" in l for l in w.lines)
+    assert all(n for box, n in w.boxes)
+
+
 def test_twelve_dropships_are_loaded_fast(monkeypatch):
     """The owner: Orange needs to load its units really fast. Ninety-six
     men at the field and twelve Dropships beside them: all aboard and the
@@ -2230,6 +2272,30 @@ def test_the_word_to_go_is_an_order_or_russia_s_gone_east(monkeypatch):
     assert st.go[0] == "Berlin 1000" and st.go[2] == "gone east"
 
 
+def test_an_ally_is_known_by_name_once_seen_in_an_ally_s_colour():
+    """Trial 69: the reader gave the same ally's name as brown in one line
+    and red in the next, and the orders read as red were not obeyed. The
+    name is surer than its colour."""
+    m = trial.load_map()
+    w, st = World([]), norway.State()
+    st.ears = Ears()
+    st.ears.queue = [("red", "Stranger: @N drop Berlin")]
+    norway.hear(w, m, st, "pic")
+    assert st.go is None                                # never seen as an ally
+    w.sleep(1)
+    st.ears.queue = [("brown", "Comrade: gone east in 30 seconds")]
+    norway.hear(w, m, st, "pic")
+    assert st.go is None and "comrade" in st.ally_names
+    w.sleep(1)
+    st.ears.queue = [("red", "Comrade: @N drop Warsaw")]   # the colour misread
+    norway.hear(w, m, st, "pic")
+    assert st.go[0] == "Warsaw 200" and st.go[2] == "order"
+    w.sleep(1)
+    st.ears.queue = [("red", "Stranger: @N drop Berlin")]
+    norway.hear(w, m, st, "pic")
+    assert st.go[0] == "Warsaw 200"                     # still not an ally
+
+
 def cycle_world(monkeypatch):
     eyes_on(monkeypatch)
     rx, ry = norway.DROP_RALLY
@@ -2293,6 +2359,82 @@ def test_on_the_word_the_dropships_unload_behind_russia_s_front_and_come_home(mo
     st.go = ("London 400", w.t, "order")
     norway.cycle_step(w, Allies(mass), m, st, "pic")
     assert not w.orders
+
+
+def test_only_the_loaded_dropships_fly_and_an_order_is_obeyed_at_once(monkeypatch):
+    """Trial 69: three orders in a row were not carried out, because the
+    bot's own count of full Dropships stood at none; and the one drop
+    took every Dropship, empty ones too. Now the loaded ones go, from
+    their own place; an ally's order is obeyed at once with whoever is
+    aboard; and a word that cannot be acted on yet stands."""
+    m = trial.load_map()
+    eyes_on(monkeypatch)
+    fx, fy = norway.FULL_SPOT
+    rx, ry = norway.DROP_RALLY
+    front = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+
+    def world(full, part):
+        w = World([("dropship", fx + 0.8 * i, fy) for i in range(full)] +
+                  [("dropship", rx + 0.8 * i, ry) for i in range(2)] +
+                  [("marine", 100.0, 100.0) for _ in range(8 * full + part)])
+        for i in range(full):
+            w.units[i]["cargo"] = 8
+        w.units[full]["cargo"] = part
+        for u in w.units[full + 2:]:
+            u["inside"] = True
+        w.groups["5"] = list(range(full + 2))
+        st = norway.State()
+        st.drop_key, st.drop_count, st.sent_full = "5", full + 2, full
+        return w, st
+    # two full ones at their place, two with room at the field
+    w, st = world(full=2, part=0)
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, front, m, st, "pic")
+    what, who, where = w.orders[-1]
+    assert what == "unload" and set(who) == {0, 1}      # the empty ones stay
+    assert st.cycle == "out" and any("2 loaded Dropships fly" in l for l in w.lines)
+    # none counted full, but men are aboard: the order is still obeyed
+    w, st = world(full=0, part=5)
+    st.men_aboard = True
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, front, m, st, "pic")
+    assert w.orders and w.orders[-1][0] == "unload" and st.cycle == "out"
+    # nobody aboard at all: the word stands until someone is
+    w, st = world(full=0, part=0)
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, front, m, st, "pic")
+    assert not w.orders and st.go is not None and st.cycle == "home"
+
+
+def test_russia_s_troops_are_told_from_the_land_on_the_minimap():
+    """Trial 69: taken loosely, Russia's brown also fits the grey-brown of
+    the land drawn on the minimap; the ten such pixels nearest Berlin lay
+    in Denmark, and the Dropships were sent there. On the game's own
+    first picture: by Russia's own colour, none lies west of Russia."""
+    m = trial.load_map()
+    pic = on_screen("minimap_trial69.png", (live.DRAWN["left"] - 4, live.DRAWN["top"] - 4))
+    side = m["slots"][norway.SLOT]
+    watch = live.Watch(pic, side["structures"], side["units"])
+    west = lambda px: [p for p in px if live.from_drawn(*p)[0] / 32 < 125]
+    assert len(west(watch.others(pic, norway.RUSSIA))) > 100     # the land
+    russia = watch.russia(pic)
+    assert len(russia) > 2000 and not west(russia)
+    (x, y), seen = norway.drop_point(watch, pic, m, "Berlin 1000")
+    assert seen and x > 125                             # by Russia's troops, not in Denmark
+
+
+def test_the_panel_corners_are_not_the_game(monkeypatch):
+    """Trial 69: the yellow of the Alliances button over the minimap was
+    taken for a man and a box dragged over it eight times; each time the
+    Alliances window opened over the game. Nothing is seen there, and no
+    box reaches there."""
+    assert live.men_seen(on_screen("hud_corner.jpg", (0, 680))) == []
+    assert live.on_hud(55, 741) and live.on_hud(222, 750) and not live.on_hud(700, 400)
+    for pts in ([(55, 741)], [(60, 690), (200, 650)], [(300, 720), (500, 700)],
+                [(1700, 740), (1500, 600)]):
+        x0, y0, x1, y1 = norway.box_round(pts)
+        assert not any(x0 < r and l < x1 and y0 < b and t < y1
+                       for l, t, r, b in live.HUD_CORNERS)
 
 
 def test_marines_are_made_as_money_allows_with_dropships_budgeted_for(monkeypatch):
@@ -2517,3 +2659,59 @@ def test_boarders_are_kept_and_the_rest_dropped(monkeypatch):
     w.sel = list(range(10))
     count, held = norway.take_boarders(w)
     assert count == 6 and all(w.units[i]["kind"] == "marine" for i in w.sel)
+
+
+def test_one_loaded_dropship_is_not_read_as_several_units():
+    """Trial 69: one Dropship with five or more aboard shows its
+    passengers' pictures where a selection's second row stands; it read as
+    two to four units selected, the click that had picked it counted as a
+    miss, and no full Dropship was ever sent off. The recorded card of a
+    full one: one unit, eight aboard."""
+    card = on_screen("panel_full_dropship.jpg", (600, 880))
+    assert live.frames_shown(card) == 0
+    assert live.cargo_count(card) == 8
+    assert live.frames_shown(on_screen("panel_mixed12.jpg", (600, 880))) == 12
+    assert live.frames_shown(on_screen("panel_fighters.jpg", (600, 880))) == 3
+
+
+def test_an_open_game_window_is_noticed_and_closed(monkeypatch):
+    """Trial 69: with the Alliances window open over the view nothing the
+    bot did took effect. Its even dark blue is known; Esc closes it and
+    nothing is boxed through it."""
+    plain = Image.new("RGB", tuple(live.SCREEN), (28, 32, 17))
+    assert not live.window_open(plain)
+    opened = plain.copy()
+    opened.paste((10, 20, 46), (622, 47, 1305, 800))
+    assert live.window_open(opened)
+    water = Image.new("RGB", tuple(live.SCREEN), (40, 60, 92))     # the sea is not one
+    assert not live.window_open(water)
+
+    class IO:
+        keys, lines = [], []
+        def key(self, k): self.keys.append(k)
+        def sleep(self, s): pass
+        def log(self, text, quiet=False): self.lines.append(text)
+    io = IO()
+    assert norway.window_closed(io, opened) and io.keys == ["esc"]
+    assert not norway.window_closed(io, plain) and io.keys == ["esc"]
+
+
+def test_a_window_that_will_not_close_does_not_hold_the_bot_up():
+    """Should something be taken for an open window that Esc does not
+    close, Esc is tried a few times and then it is left alone for a
+    while: the bot carries on."""
+    opened = Image.new("RGB", tuple(live.SCREEN), (28, 32, 17))
+    opened.paste((10, 20, 46), (622, 47, 1305, 800))
+
+    class IO:
+        t, keys, lines = 0.0, [], []
+        def now(self): return self.t
+        def key(self, k): self.keys.append(k)
+        def sleep(self, s): self.t += s
+        def log(self, text, quiet=False): self.lines.append(text)
+    io, st = IO(), norway.State()
+    closed = [norway.window_closed(io, opened, st) for _ in range(norway.WINDOW_TRIES + 3)]
+    assert closed == [True] * norway.WINDOW_TRIES + [False] * 3
+    assert len(io.keys) == norway.WINDOW_TRIES and "carrying on" in io.lines[-1]
+    io.t += norway.WINDOW_REST + 1
+    assert norway.window_closed(io, opened, st)         # tried again later

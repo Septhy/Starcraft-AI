@@ -169,6 +169,9 @@ def main(keys_version=False, rel_version=False, back_version=False):
                 except Exception as e:
                     io.log(f"error: {e!r}")
                 last = io.lines[-1][9:]
+                if getattr(io, "black", 0):
+                    io.log(f"screen: {io.black} looks came back black and "
+                           f"were taken again")
                 if recording is not None:
                     status.set("Packing the screen recording ...")
                     shots = recording.stop()

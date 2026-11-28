@@ -87,7 +87,9 @@ def windows_grab():
             mon = sct.monitors[1]
 
             def grab():
-                shot = sct.grab(mon)
+                from hands.grab import LOCK
+                with LOCK:              # (never while the bot itself looks)
+                    shot = sct.grab(mon)
                 return Image.frombytes("RGB", shot.size, shot.bgra, "raw",
                                        "BGRX")
             yield grab, mon

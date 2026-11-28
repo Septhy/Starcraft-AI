@@ -263,6 +263,8 @@ class State:
         self.called = {}                # places looked at for men -> not before
         self.load_aim = self.load_orders = self.load_misses = 0
         self.load_said, self.load_next, self.load_idle = -1e9, None, 0
+        self.misses_mustered = 0
+        self.window_tries, self.window_rest = 0, -1e9
         self.seen_field = (0, 0)
         self.watch = self.picture = None
         self.field_ship, self.field_ready = None, -1e9
@@ -272,6 +274,9 @@ class State:
         self.muster_at = -1e9
         self.army_called_home = False
         self.ears, self.heard_at, self.go = None, -1e9, None
+        self.ally_names = set()         # names read in an ally's colour
+        self.go_tried = -1e9
+        self.men_aboard = False         # men were sent aboard since the last drop
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
         self.drops = self.marines = self.repairs = self.repair_i = 0
         self.trained_at = self.repair_at = -1e9
@@ -1239,7 +1244,13 @@ def call_scvs(io, st):
     io.key(SCV_KEY)
     io.sleep(0.2)
     if not live.move_shown(io.card()):
-        return 0
+        # (looked at once more before the key is called empty. Trial 69:
+        # one look that came back black read as "no SCVs", the last depot
+        # and the repairs were given up, and two minutes went on a search
+        # for SCVs that stood where they should)
+        io.sleep(0.25)
+        if not live.move_shown(io.shot("scvs", keep=False)):
+            return 0
     pic = io.shot("scvs", keep=False)
     n = live.frames_shown(pic)
     if n < 2:
@@ -1990,7 +2001,7 @@ BOX_MEN = 10                   # men a box is drawn round at most (a selection
 BOX_PAD = (30, 26, 30, 40)     # screen pixels a box reaches past the men seen
                                # (left, up, right, down: a man stands below
                                # his shoulders)
-BOX_REACHES = (170, 300, 460)  # screen pixels a body of men may reach from its
+BOX_REACHES = (170, 300)       # screen pixels a body of men may reach from its
                                # middle: close first, wider for stragglers
 BOX_REACH = 170                # screen pixels: men this near one another may
                                # share a box
@@ -2005,6 +2016,92 @@ CALL_NEAR = 12                 # tiles from the field: men there are near enough
 CALL_BOXES = 6                 # boxes in one call at most
 CALL_AGAIN = (25, 90)          # seconds before a place is looked at again: when
                                # its men were sent, and when none could be
+
+
+PANEL = (600, 880, 1125, 1062)     # the selection panel: the small pictures of
+                                   # those selected, or one unit's card
+PANEL_CHANGED = 40             # of its pixels (shrunk to 175 by 60) that differ:
+                               # it shows another selection
+SETTLE_FIRST = 0.06            # seconds after a click before the first look
+SETTLE_EVERY = 0.04            # and between the looks after it
+SETTLE_MOST = 0.45             # no change by then: nothing new was selected
+
+
+def panel_of(pic):
+    """What the selection panel shows in a picture, to tell two looks
+    apart by."""
+    if pic is None:
+        return None
+    if tuple(getattr(pic, "size", ())) != tuple(live.SCREEN):
+        # (a stand-in for a picture, in the tests)
+        return ("stand-in", tuple(getattr(pic, "kinds", ())),
+                getattr(pic, "card", None), tuple(getattr(pic, "sel", ())))
+    import numpy as np
+    return np.asarray(pic.crop(PANEL).convert("L").resize((175, 60))).astype(int)
+
+
+def panel_differs(a, b):
+    if a is None or b is None:
+        return True
+    if isinstance(a, tuple) or isinstance(b, tuple):
+        return a != b
+    return int((abs(a - b) > 40).sum()) >= PANEL_CHANGED
+
+
+def settled(io, before, label="look", longest=SETTLE_MOST, same=False):
+    """The screen once the game has caught up with the click or box just
+    given: looked at every few hundredths of a second until the selection
+    panel shows something other than `before` (with `same`: until it
+    shows `before`), or `longest` seconds have passed (then nothing new
+    was selected). Trial 69: read a tenth of a second after a click, the
+    panel still showed the old selection, so Dropships that had been
+    picked, and were full, were taken for misses, again and again."""
+    io.sleep(SETTLE_FIRST)
+    waited = SETTLE_FIRST
+    pic = io.shot(label, keep=False)
+    while panel_differs(before, panel_of(pic)) == same and waited < longest:
+        io.sleep(SETTLE_EVERY)
+        waited += SETTLE_EVERY
+        pic = io.shot(label, keep=False)
+    return pic
+
+
+def boxed(io, box, before=None, label="box"):
+    """A box dragged, and the screen once it shows what the box took."""
+    if before is None:
+        before = panel_of(io.shot(label, keep=False))
+    io.drag(*box)
+    return settled(io, before, label)
+
+
+WINDOW_TRIES = 4               # Esc this often in a row for a window that stays
+WINDOW_REST = 30               # seconds it is then left alone (it may be none)
+
+
+def window_closed(io, pic, st=None):
+    """True if one of the game's own windows lay over the game view in
+    this picture (the Alliances window, trial 69); it is closed with Esc
+    and said in the log. Nothing may be boxed or clicked through it. One
+    that does not go away after a few tries is left alone for a while,
+    so that a wrong reading cannot hold the bot up."""
+    if not live.window_open(pic):
+        if st is not None:
+            st.window_tries = 0
+        return False
+    if st is not None:
+        if io.now() < st.window_rest:
+            return False
+        st.window_tries += 1
+        if st.window_tries > WINDOW_TRIES:
+            st.window_tries, st.window_rest = 0, io.now() + WINDOW_REST
+            io.log("norway: what looks like a window of the game's does not "
+                   "close with Esc: carrying on as if there were none")
+            return False
+    io.key("esc")
+    io.sleep(0.2)
+    io.log("norway: a window of the game's lay over the view: closed with "
+           "Esc, nothing done through it")
+    return True
 
 
 def tile_at(x, y, view):
@@ -2039,12 +2136,19 @@ def our_men(st, pic, view, ships=()):
 
 
 def box_round(points):
-    """The box to drag round men seen at these screen points."""
+    """The box to drag round men seen at these screen points. It keeps off
+    the panel corners that reach into the game view (trial 69: a box
+    dragged over the Alliances button opened the Alliances window)."""
     l, t, r, b = live.GAME_AREA
-    return (int(max(l + 4, min(p[0] for p in points) - BOX_PAD[0])),
-            int(max(t + 4, min(p[1] for p in points) - BOX_PAD[1])),
-            int(min(r - 4, max(p[0] for p in points) + BOX_PAD[2])),
-            int(min(b - 4, max(p[1] for p in points) + BOX_PAD[3])))
+    x0 = int(max(l + 4, min(p[0] for p in points) - BOX_PAD[0]))
+    y0 = int(max(t + 4, min(p[1] for p in points) - BOX_PAD[1]))
+    x1 = int(min(r - 4, max(p[0] for p in points) + BOX_PAD[2]))
+    y1 = int(min(b - 4, max(p[1] for p in points) + BOX_PAD[3]))
+    for hl, ht, hr, hb in live.HUD_CORNERS:
+        if x0 < hr + 6 and x1 > hl - 6 and y1 > ht - 6:
+            y1 = ht - 8                 # (the corners are at the bottom)
+            y0 = min(y0, y1 - 12)
+    return (x0, y0, x1, y1)
 
 
 def boxes_for(points, per=BOX_MEN, reach=BOX_REACH):
@@ -2097,17 +2201,19 @@ def group_for(ship, free, used, per=BOX_MEN, want=None):
     return best
 
 
-def take_boarders(io, alone=True):
+def take_boarders(io, alone=True, pic=None):
     """What a box took, cut down to those who can go aboard a Dropship:
     every small picture is named, and fighters, Dropships, SCVs, Vultures
     and anything unknown are dropped (one or two by Shift+click each;
     more by one Ctrl+click on a boarder's picture, which keeps his
-    kind). How many are left selected, and what the box held."""
-    pic = io.shot("box", keep=False)
+    kind). How many are left selected, and what the box held. `pic`: the
+    screen after the box, once it has settled."""
+    if pic is None:
+        pic = io.shot("box", keep=False)
     n = live.frames_shown(pic)
     if n < 2:
         # one unit alone (its large picture), a building, or nothing
-        if not live.move_shown(io.card()):
+        if not live.move_shown(pic):
             return 0, "nothing that moves"
         if not live.attack_shown(pic):
             return 0, "a Dropship"
@@ -2153,9 +2259,7 @@ def board_by_sight(io, key):
     body = group_for(at, men, [])
     if len(body) < 2:
         return 0
-    io.drag(*box_round(body))
-    io.sleep(0.1)
-    count, held = take_boarders(io)
+    count, held = take_boarders(io, pic=boxed(io, box_round(body)))
     if not count:
         return 0
     for _ in range(2):
@@ -2165,7 +2269,7 @@ def board_by_sight(io, key):
 
 
 def load_step(io, st, watch=None, picture=None):
-    """One step of loading, by sight (the owner, after trials 67 and 68).
+    """One step of loading, by sight (the owner, after trials 67 to 69).
     One look at the field with the Dropships' key pressed shows every
     Dropship there (the life bar under each) and every man (his orange).
     Then, for a few Dropships at a time, nearest the men first: a click on
@@ -2174,7 +2278,9 @@ def load_step(io, st, watch=None, picture=None):
     with room. With room: the men nearest it are boxed (a box only round
     men seen), those who cannot board dropped, and they are right-clicked
     onto its body twice. A Dropship just given its men is left alone
-    while they walk in. True if a Dropship was sent off or given men."""
+    while they walk in. After every click and box the screen is read only
+    once it shows the new selection. True if a Dropship was sent off or
+    given men."""
     if not st.drop_count:
         return False
     now = io.now()
@@ -2186,21 +2292,25 @@ def load_step(io, st, watch=None, picture=None):
     io.sleep(0.1)                       # key of what is selected already
     view = look(io, *LOAD_VIEW, wait=0.2)   # makes the game jump to it)
     first = [p for p in live.selected_rings(io.shot("field", keep=False))
-             if in_free_area(p[0], p[1], 20)]
+             if in_free_area(p[0], p[1], 20) and not live.on_hud(p[0], p[1], 20)]
     if not first:
         return False
     io.sleep(SHIP_STILL)
     pic = io.shot("field", keep=False)
+    if window_closed(io, pic, st):
+        return False
     # a Dropship on the move (new from the Starport, or flying to meet its
     # men) is left alone: a click would fall where it was (trial 67)
-    ships = [p for p in live.selected_rings(pic) if in_free_area(p[0], p[1], 20)
+    ships = [p for p in live.selected_rings(pic)
+             if in_free_area(p[0], p[1], 20) and not live.on_hud(p[0], p[1], 20)
              and any(abs(p[0] - q[0]) <= SHIP_MOVED and abs(p[1] - q[1]) <= SHIP_MOVED
                      for q in first)]
     if not ships:
         return False
     men = our_men(st, pic, view, ships)
     st.seen_field = (len(ships), len(men))
-    lone = st.drop_count < 2            # (the whole key is selected now)
+    whole = panel_of(pic)               # the panel with the whole key selected
+    is_whole = True                     # (it is, now)
     used, acted, served = [], False, 0
     missed = off = given = 0
     dx, dy = AIMS[st.load_aim % len(AIMS)]
@@ -2217,25 +2327,28 @@ def load_step(io, st, watch=None, picture=None):
             continue                    # its men are still walking in
         free = [q for q in men if not any(b[0] <= q[0] <= b[2] and
                                           b[1] <= q[1] <= b[3] for b in used)]
-        # that Dropship alone, by a click on its body. (A click that
-        # misses leaves selected what was selected before. Men, or the
-        # whole key, are then known for a miss; another Dropship alone
-        # would not be, so after one of those the key is pressed first.)
-        if lone and st.drop_count >= 2:
+        # that Dropship alone, by a click on its body. The whole key is
+        # selected first, so that the panel is seen to change when the
+        # click picks one of them, and a click that picks nothing (or a
+        # man) is known for a miss.
+        if not is_whole and st.drop_count >= 2:
             io.key(st.drop_key)
-            io.sleep(0.08)
+            settled(io, whole, "ship", longest=0.3, same=True)
         io.click(p[0] + dx, p[1] + dy)
-        io.sleep(0.1)
-        lone = True
-        card = io.shot("ship", keep=False)
-        if live.frames_shown(card) >= 2 or not live.move_shown(io.card()) \
+        is_whole = False
+        card = settled(io, whole, "ship") if st.drop_count >= 2 else \
+            settled(io, None, "ship")
+        if live.frames_shown(card) >= 2 or not live.move_shown(card) \
                 or live.attack_shown(card):
             missed += 1                 # the click fell beside it, or on a man
             st.load_misses += 1
-            lone = False
+            is_whole = live.frames_shown(card) >= 2 and \
+                not panel_differs(whole, panel_of(card))
             continue
         served += 1
         aboard = live.cargo_count(card)
+        if aboard:
+            st.men_aboard = True        # (seen aboard: an order can be obeyed)
         if aboard >= DROP_SEATS:
             io.click(*live.mm_point(*FULL_SPOT), button="right")
             io.sleep(0.05)
@@ -2251,11 +2364,9 @@ def load_step(io, st, watch=None, picture=None):
         if not body:
             continue
         box = box_round(body)
-        io.drag(*box)
-        io.sleep(0.1)
-        lone = False
+        got = boxed(io, box, panel_of(card))
         used.append(box)
-        count, held = take_boarders(io)
+        count, held = take_boarders(io, pic=got)
         if not count:
             if held == "nothing that moves":
                 # a building's lamps, not men: not boxed again
@@ -2268,6 +2379,7 @@ def load_step(io, st, watch=None, picture=None):
         st.load_memory.append({"tile": tile, "at": io.now(), "sent": count})
         st.drop_boardings += 1
         st.load_orders += 1
+        st.men_aboard = True
         given += count
         acted = True
     if acted or missed or now - st.load_said >= 10:
@@ -2316,12 +2428,13 @@ def call_men(io, st, watch, picture):
     x, y, n = far[0]
     clear_modes(io)
     view = look(io, x, y)
-    men = our_men(st, io.shot("far", keep=False), view)
+    far_pic = io.shot("far", keep=False)
+    if window_closed(io, far_pic, st):
+        return False
+    men = our_men(st, far_pic, view)
     sent, seen, held_all = 0, len(men), []
     for box in boxes_for(men)[:CALL_BOXES]:
-        io.drag(*box)
-        io.sleep(0.1)
-        count, held = take_boarders(io, alone=False)
+        count, held = take_boarders(io, alone=False, pic=boxed(io, box))
         held_all.append(held)
         if count:
             io.click(*live.mm_point(*HOME_FIELD), button="right")
@@ -2428,10 +2541,13 @@ def dropships_step(io, mapdata, st, t0):
         st.drop_next = io.now() + DROP_EVERY
         st.drop_board_at = io.now() + 1
         return
-    if st.drop_count and st.field_ship is None and \
-            now - st.muster_at >= MUSTER_EVERY and now >= st.drop_board_at:
-        # every minute each Dropship is looked at for room (the owner)
-        st.muster_at = now
+    if st.drop_count and now - st.muster_at >= MUSTER_EVERY and \
+            now >= st.drop_board_at and st.load_misses > st.misses_mustered:
+        # every Dropship looked at in turn by its key, as a check: only
+        # when clicks on them have been missing since the last time (it
+        # takes half a second for each, and the loading itself reads each
+        # one's card when it picks it)
+        st.muster_at, st.misses_mustered = now, st.load_misses
         muster(io, st)
         st.drop_boardable = True
         st.drop_board_at = io.now() + 1
@@ -2556,7 +2672,10 @@ def clear_camp(io, st):
     sent, before = 0, None
     for again in range(CAMP_PASSES):
         view = look(io, *SPAWN_VIEW)
-        men = our_men(st, io.shot("camp", keep=False), view)
+        camp = io.shot("camp", keep=False)
+        if window_closed(io, camp, st):
+            camp = io.shot("camp", keep=False)
+        men = our_men(st, camp, view)
         todo = men if before is None else \
             [p for p in men if any(abs(p[0] - q[0]) <= STOOD and
                                    abs(p[1] - q[1]) <= STOOD for q in before)]
@@ -2564,9 +2683,7 @@ def clear_camp(io, st):
         if not todo:
             break
         for box in boxes_for(todo)[:CAMP_BOX_MOST]:
-            io.drag(*box)
-            io.sleep(0.1)
-            count, held = take_boarders(io)
+            count, held = take_boarders(io, pic=boxed(io, box))
             if count:
                 io.click(*live.mm_point(*CAMP_HOME), button="right")
                 io.sleep(0.05)
@@ -2736,7 +2853,14 @@ def hear(io, mapdata, st, picture):
     for when, colour, text in ears.lines(clock):
         io.log(f"chat [{colour}] {text}")
         said = text.split(":", 1)[-1].strip() if ":" in text else text
-        if colour not in ALLY_COLOURS:
+        name = text.split(":", 1)[0].strip().lower() if ":" in text else ""
+        # (trial 69: the reader gave the same ally's name as brown in one
+        # line and red in the next, and the lines read as red were not
+        # obeyed. A name read is surer than its colour: one seen in an
+        # ally's colour once is that ally from then on.)
+        if colour in ALLY_COLOURS and name:
+            st.ally_names.add(name)
+        if colour not in ALLY_COLOURS and name not in st.ally_names:
             continue
         word = heard_go(mapdata, said)
         if word:
@@ -2768,7 +2892,10 @@ def drop_point(watch, picture, mapdata, city):
     cx, cy = c["x"] / T, c["y"] / T
     theirs = []
     if watch is not None and picture is not None:
-        for p in watch.others(picture, RUSSIA):
+        # (Russia's own brown: taken loosely, the land on the minimap fits
+        # it too, and trial 69's drop for Berlin went to Denmark)
+        for p in (watch.russia(picture) if hasattr(watch, "russia")
+                  else watch.others(picture, RUSSIA)):
             x, y = live.from_drawn(*p)
             d = ((x / T - cx) ** 2 + (y / T - cy) ** 2) ** 0.5
             if d <= FRONT_REACH:
@@ -2822,28 +2949,34 @@ def judge_drop(io, mapdata, st, point, city):
     return point, said
 
 
+FULL_BOX = 5.0                 # tiles round the full ones' place boxed to take them
+GO_RETRY = 6                   # seconds before a word that could not be acted
+                               # on (nobody aboard yet) is tried again
+
+
 def launch(io, watch, mapdata, st, picture):
-    """Every Dropship on the key flies to the front and unloads there."""
+    """The loaded Dropships fly to the front and unload there: those at
+    the full ones' place, taken by one box (nothing else stands there);
+    if none are there, every Dropship on the key that has anyone aboard.
+    False if nobody could be sent (nobody is aboard yet)."""
     city = st.go[0]
     (px, py), seen = drop_point(watch, picture, mapdata, city)
     (px, py), zone = judge_drop(io, mapdata, st, (px, py), city)
     clear_modes(io)
-    io.key(st.drop_key)
-    io.sleep(0.2)
-    if not live.move_shown(io.card()):
-        return False
-    io.key("u")
-    io.sleep(0.15)
-    sent = live.placing_shown(io.card())
-    if sent:
-        io.click(*live.mm_point(px, py))
-        io.sleep(0.05)
-    else:
-        # (the group took no Unload: one Dropship at a time)
-        clear_modes(io)
-        for i in range(st.drop_count):
-            if not one_dropship(io, st, i):
-                break
+    sent, n = False, 0
+    if st.sent_full or st.drop_full:
+        view = look(io, *FULL_SPOT)
+        a = on_view(FULL_SPOT[0] - FULL_BOX, FULL_SPOT[1] - FULL_BOX, view)
+        z = on_view(FULL_SPOT[0] + FULL_BOX, FULL_SPOT[1] + FULL_BOX, view)
+        l, t, r, b = live.GAME_AREA
+        pic = boxed(io, (max(l + 4, a[0]), max(t + 4, a[1]),
+                         min(r - 4, z[0]), min(b - 4, z[1])))
+        k = live.frames_shown(pic)
+        if k >= 2:
+            n = k if live.frame_kinds(pic, k).count("dropship") == k else 0
+        elif live.move_shown(pic) and not live.attack_shown(pic):
+            n = 1
+        if n:
             io.key("u")
             io.sleep(0.15)
             if live.placing_shown(io.card()):
@@ -2852,12 +2985,39 @@ def launch(io, watch, mapdata, st, picture):
                 sent = True
             clear_modes(io)
     if not sent:
+        n = st.drop_count
+        io.key(st.drop_key)
+        io.sleep(0.2)
+        if not live.move_shown(io.card()):
+            return False
+        io.key("u")
+        io.sleep(0.15)
+        sent = live.placing_shown(io.card())
+        if sent:
+            io.click(*live.mm_point(px, py))
+            io.sleep(0.05)
+        else:
+            # (the group took no Unload: one Dropship at a time)
+            clear_modes(io)
+            n = 0
+            for i in range(st.drop_count):
+                if not one_dropship(io, st, i):
+                    break
+                io.key("u")
+                io.sleep(0.15)
+                if live.placing_shown(io.card()):
+                    io.click(*live.mm_point(px, py))
+                    io.sleep(0.05)
+                    sent = True
+                    n += 1
+                clear_modes(io)
+    if not sent:
         return False
     far = ((px - DROP_RALLY[0]) ** 2 + (py - DROP_RALLY[1]) ** 2) ** 0.5
     st.cycle, st.cycle_at = "out", io.now() + far / DROP_SPEED + UNLOAD_TIME
     st.cycle_far = far
     st.drops += 1
-    io.log(f"norway: drop {st.drops}: {st.drop_count} Dropships fly to "
+    io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
            + (f"just behind Russia's front, {seen} of its pixels near"
               if seen else "no Russian troops seen near: on the city")
@@ -2879,11 +3039,19 @@ def cycle_step(io, watch, mapdata, st, picture):
         if now - when > GO_STALE:
             st.go = None
             return
-        loaded = max(len(st.drop_full), st.sent_full)
-        if not loaded or now - when < (0 if why == "order" else GO_DELAY):
+        # an ally's order at once; Russia's "gone east" a little later, so
+        # its hit is on its way. With whoever is aboard by then: the count
+        # of full Dropships is not waited for (trial 69: the bot's count
+        # stood at none, and three orders in a row were not carried out)
+        if now - when < (0 if why == "order" else GO_DELAY) or \
+                now - st.go_tried < GO_RETRY:
             return
+        if not (st.sent_full or st.drop_full or st.men_aboard):
+            return                      # nobody has boarded yet: it waits
+        st.go_tried = now
         if not launch(io, watch, mapdata, st, picture):
-            st.go = None
+            io.log(f"norway: the word for {city} stands, but nobody is "
+                   f"aboard a Dropship yet")
     elif st.cycle == "out" and now >= st.cycle_at:
         clear_modes(io)
         io.key(st.drop_key)
@@ -2898,6 +3066,8 @@ def cycle_step(io, watch, mapdata, st, picture):
         st.cycle = "home"
         st.drop_full, st.field_ship = set(), None
         st.sent_full, st.load_memory = 0, []
+        st.men_aboard = False
+        st.load_idle = 0
         st.drop_skip = set()
         st.drop_boardable, st.drop_stage = True, "making"
         st.drop_next = now
@@ -3540,6 +3710,8 @@ def opening(io, watch, mapdata, st, first):
     lift(io, mapdata, st, "Barracks", BARRACKS_WAIT, key=KEYS["Barracks"])
     while io.now() - t0 < OPENING_TIME:
         picture = io.shot("watch", keep=False)
+        if window_closed(io, picture, st):
+            continue
         if st.clock is not None:
             st.clock.update(picture)
         left = countdown(st)

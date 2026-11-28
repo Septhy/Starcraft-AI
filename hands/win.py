@@ -10,6 +10,7 @@ import time
 from ctypes import wintypes
 
 from bot.trial import Stopped
+from hands.grab import LOCK
 
 GAME_WINDOW = "Brood War"
 STOP_KEY = 0x78            # F9
@@ -74,6 +75,7 @@ class WinIO:
         self.out_dir, self.sct, self.status = out_dir, sct, status
         self.names, self.n, self.lines = [], 0, []
         self.last_kept = 0.0
+        self.black = 0                  # captures that came back black
         self.t0 = time.time()
         os.makedirs(out_dir, exist_ok=True)
 
@@ -229,12 +231,14 @@ class WinIO:
     def shot(self, label, keep=True):
         from PIL import Image, ImageStat
         for _ in range(4):
-            s = self.sct.grab(self.sct.monitors[1])
+            with LOCK:
+                s = self.sct.grab(self.sct.monitors[1])
             img = Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX")
             # the capture sometimes returns a black game; take it again
             if max(ImageStat.Stat(img.crop((400, 800, 1500, 1080))).mean) > 6:
                 break
-            time.sleep(0.12)
+            self.black += 1
+            time.sleep(0.06)
         img = self._wait_out_pause(img)
         # A long game would fill the zip with pictures: after the first
         # forty, keep at most one every 45 seconds.
@@ -250,7 +254,8 @@ class WinIO:
 
     def _grab(self):
         from PIL import Image
-        s = self.sct.grab(self.sct.monitors[1])
+        with LOCK:
+            s = self.sct.grab(self.sct.monitors[1])
         return Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX")
 
     def _wait_out_pause(self, img, longest=600):
@@ -267,14 +272,25 @@ class WinIO:
         return img
 
     def card(self):
-        """A quick look at just the first command button."""
-        from PIL import Image
+        """A quick look at just the first command button. Taken again if
+        it comes back black, as whole pictures are (trial 69: one black
+        look at it read as "the SCVs' key is empty"; the last depot and
+        the repairs were given up and two minutes went on looking for
+        SCVs that were standing where they should)."""
+        from PIL import Image, ImageStat
         from eyes.live import CARD_CELL
         mon = self.sct.monitors[1]
         l, t, r, b = CARD_CELL
-        s = self.sct.grab({"left": mon["left"] + l, "top": mon["top"] + t,
-                           "width": r - l, "height": b - t})
-        return Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX")
+        for _ in range(4):
+            with LOCK:
+                s = self.sct.grab({"left": mon["left"] + l, "top": mon["top"] + t,
+                                   "width": r - l, "height": b - t})
+            img = Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX")
+            if max(ImageStat.Stat(img).mean) > 6:
+                break
+            self.black += 1
+            time.sleep(0.05)
+        return img
 
     def log(self, text, quiet=False):
         self.lines.append(f"{time.time() - self.t0:7.2f}  {text}")
