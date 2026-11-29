@@ -4536,8 +4536,10 @@ def steer_fleet(io, watch, mapdata, st, picture):
     # (not beside a turret or bunker the enemy started with: trial 46, the
     # fleet waited "near Bunker 3" over Serbia; and by a plain move, so
     # that the Scouts do not stop on the way to shoot at what shoots back)
+    under = getattr(watch, "hidden", None)
     there = off_guns(spot, mapdata, guns=standing_guns(
-        mapdata, watch.others(picture, HOSTILE)))
+        mapdata, watch.others(picture, HOSTILE),
+        under(picture) if under else ()))
     st.fleet_spot = spot
     set_air_state(io, st, "with the army", "over our troops", target=there)
     for key in st.air_keys:             # one stack, over our own troops
@@ -6085,14 +6087,16 @@ GUN_STANDS = 2                 # minimap pixels from a gun's place where the
                                # enemy's colour must show for it to be standing
 
 
-def standing_guns(mapdata, hostile):
+def standing_guns(mapdata, hostile, hidden=()):
     """Of the turrets and bunkers the enemy started with, those whose
-    place still shows his colour on the minimap."""
+    place still shows his colour on the minimap. A gun whose place lies
+    under the view's rectangle (`hidden`: nothing can be told there) is
+    taken to be standing: the fleet keeps off it all the same."""
     out = []
     for gx, gy in axis_guns(mapdata):
         c, r = live.to_drawn(gx, gy)
         if any(abs(p[0] - c) <= GUN_STANDS and abs(p[1] - r) <= GUN_STANDS
-               for p in hostile):
+               for p in hostile) or (c, r) in hidden:
             out.append((gx, gy))
     return out
 

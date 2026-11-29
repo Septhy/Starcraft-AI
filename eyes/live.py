@@ -415,6 +415,13 @@ class Watch:
             out.update(zip(cols.tolist(), rows.tolist()))
         return out
 
+    def hidden(self, screen):
+        """The minimap pixels under the view's rectangle: nothing can be
+        told there (`others` leaves the rectangle out, so a white
+        player's building right under it does not show either)."""
+        rows, cols = np.nonzero(view_outline(_drawn(screen)))
+        return set(zip(cols.tolist(), rows.tolist()))
+
     def russia(self, screen):
         """Minimap pixels in Russia's own brown (112, 48, 16). The colour
         alone, taken as loosely as `others` takes it, also fits the grey-

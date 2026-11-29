@@ -197,3 +197,25 @@ def test_the_camera_s_own_rectangle_is_not_the_enemy_round_the_fleet():
     red = np.abs(mm - np.array(SLOT_COLOURS[0][1])).max(axis=2) < 45
     rows, cols = np.nonzero(red)
     assert watch.others(pic, [0]) == set(zip(cols.tolist(), rows.tolist()))
+
+
+def test_a_gun_under_the_camera_s_rectangle_is_still_kept_off():
+    """The rectangle is left out of the white player's colour, so a
+    bunker of his right under one of its lines no longer shows. What
+    cannot be seen is taken to be standing: the fleet keeps off it."""
+    m = trial.load_map()
+    pic = picture("foes_none_trial45.jpg")
+    watch = live.Watch.__new__(live.Watch)
+    under = watch.hidden(pic)
+    assert 100 <= len(under) <= 600
+    c, r = sorted(under)[len(under) // 2]
+    gun = live.from_drawn(c, r)
+    real = trial.axis_guns
+    trial.axis_guns = lambda mapdata: [gun, (40 * 32, 40 * 32)]
+    try:
+        assert trial.standing_guns(m, set()) == []                 # nothing shows there
+        assert trial.standing_guns(m, set(), under) == [gun]       # hidden: taken as standing
+        assert trial.standing_guns(m, {live.to_drawn(40 * 32, 40 * 32)}, under) == \
+            [gun, (40 * 32, 40 * 32)]
+    finally:
+        trial.axis_guns = real

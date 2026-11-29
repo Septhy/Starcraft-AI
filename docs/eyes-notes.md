@@ -79,7 +79,10 @@ an enemy's colour on the minimap.
    the rectangle's 98 pixels pass for white, so in the bot's own
    screenshots the count is smaller and comes and goes with where the
    lines fall. Fixed in `Watch.others` (the rectangle is found and left
-   out), so it holds for every rule that counts the white player.
+   out), so it holds for every rule that counts the white player. What
+   lies right under the rectangle cannot be seen at all, so a turret or
+   bunker there is taken to be standing (`standing_guns`): the fleet
+   keeps off it as before.
 2. **The beacons.** The computer player owns 77 beacons, one in the
    middle of most cities. They show in its colour (about nine pixels
    each) but are scenery. The map data lists them now
