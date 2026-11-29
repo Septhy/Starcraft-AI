@@ -206,7 +206,7 @@ class Board:
         self.alarms = {name: Fact() for name, _ in self.situations}
         self.sights = {}                # city -> what kinds were seen there
         self.seen = {}                  # city -> (when, the reading there)
-        self.history = []               # (when, our men a city, all of them)
+        self.history = []               # (when, our men a city, the supply used)
         self.said = {}
         self.looks = self.skipped = 0
         self.cost = 0.0                 # seconds spent looking, in all
