@@ -202,6 +202,25 @@ What it cannot know: what the players decide (whether a place is held
 at the moment is seen on the board, not foretold), and units the
 players build or bring themselves.
 
+## Phase 1c: a test bench from recordings
+
+Added 29 November 2026, when the owner asked whether any fundamental
+was missing.
+
+- A tool that runs the bot's eyes, its board and the decisions it makes
+  from what it sees (whether the fleet strikes, whether a job has
+  failed) over the pictures of recorded games, with the map's schedule
+  and, where there is one, the replay of the same game. It prints what
+  the bot would have believed and decided, second by second.
+- Why: a live game is the only full proof, but the owner can play only
+  a few. Most changes can be checked on recordings first. The board was
+  read off trials 46 and 70 this way, and the eyes were fitted and
+  checked on five recordings, with scripts that were thrown away after.
+- The recordings stay out of the repository (the owner's rule); the
+  tool reads them where they are kept.
+- Done when: a change to the eyes, the board or a decision can be run
+  over every recording held in minutes, and what it changes is listed.
+
 ## Phase 2: jobs that know when they have failed (Norway first)
 
 - Each block of Norway's loop becomes a job with four parts: applies
@@ -234,6 +253,26 @@ players build or bring themselves.
 - Done when: an undisturbed opening is no slower than before, and a
   disturbed one (enemies at home while loading) is answered within
   five seconds.
+
+## Phase 3b: hands
+
+Added 29 November 2026, when the owner asked whether any fundamental
+was missing.
+
+- The bot's control of the game, faster and surer: reading only the
+  part of the screen a step needs, waiting for the screen to answer
+  rather than for a fixed time (Norway does this already), switching
+  between jobs with as few keys and clicks as possible, and noticing a
+  misclick or a lost selection at once.
+- Why: the bot can only be as quick as its hands, and AlphaStar's
+  greatest strength was its control. The strongest player's orders in
+  a burst are 0.2 to 0.4 s apart; the bot's are 0.35 s, then a whole
+  second goes on looking. Every turn between jobs (phases 3 and 4)
+  costs a switch.
+- Done when: a switch from one job to another costs under half a
+  second, a fight gets bursts of orders as quick as the strongest
+  player's with no whole-second looks between them, and no order is
+  lost without the log saying so.
 
 ## Phase 4: Russia on the same pieces
 
@@ -273,6 +312,25 @@ To build:
 Limits: the model misreads now and then (trial 69: one ally's name read
 in two colours); a line typed takes the keyboard for a second or two;
 a free-form line is never certain, so it informs and never commands.
+
+## Phase 4c: foresight
+
+Added 29 November 2026, when the owner asked whether any fundamental
+was missing.
+
+- Estimates of what comes next, on the board: who would win a fight
+  here (our men and fleet against theirs, as the minimap and the screen
+  show them), where an enemy army is heading (from its last positions),
+  and what the map brings when (phase 1b).
+- Why: the reflexes and the judgement need it to act in time: pull a
+  hit back before it has lost, not after; meet an army where it is
+  going, not where it was; have men at home when Germany's invasion
+  lands at 4:29.
+- Today's pieces look at the present only: Russia judges how a hit is
+  going (`Battle`), Norway judges a drop zone (`judge_drop`).
+- Done when: on the test bench and in test games, the bot's call on a
+  fight (won, lost, even) is right most of the time a minute before it
+  ends, and an army's heading is right most of the time.
 
 ## Phase 5: the commander
 
@@ -395,10 +453,13 @@ own Russia games.
 | 0: the situations and answers | none (the owner) | no |
 | 1: the board, in the log | 1 | no |
 | 1b: the map's schedule, in the log | 1 | no |
+| 1c: a test bench from recordings | 1 | no |
 | 2: jobs that can fail (Norway) | 1 to 2 | only when something fails |
 | 3: the chooser (Norway) | 1 to 2 | timing |
+| 3b: hands | 1 to 2 | speed |
 | 4: Russia, with air turns | 3 to 5 | yes |
 | 4b: teamwork | 1 to 2 | in what is said and when |
+| 4c: foresight | 1 to 2 | in when the reflexes act |
 | 5: the commander | 2 to 4 | in unlisted situations |
 | 6a: numbers from replays | 1 to 2 | yes: the numbers the jobs use |
 | 6b: tips for the judgement | 1 | in the judgement |
@@ -408,22 +469,27 @@ own Russia games.
 
 The owner's aim, 29 November 2026: an AI that adapts and answers
 quickly, and, once that is done, learns from good players' replays
-(phase 6). Four layers, each with its own measure:
+(phase 6). Six layers, each with its own measure:
 
 | Layer | What it gives | Measure to reach |
 |---|---|---|
 | Eyes | What the bot can know: its own troops, the enemy's ships, men, fighters and tanks, and next his Goliaths, turrets and bunkers | Every fact on the board read in under a tenth of a second, two looks agreeing |
+| Hands | Fast, sure control of the game | A switch between jobs under half a second; bursts of orders as quick as the strongest player's |
 | Board | One up-to-date picture of the game | Brought up to date every one to two seconds; a failure named within 10 s |
+| Foresight | What comes next: the map's schedule, who wins a fight, where an army is heading | Every scripted arrival named before it comes; a fight called right a minute before its end most of the time |
 | Jobs and chooser | The reflexes: the right job gets the next turn | A turn of 1.5 s at most; an urgent job answered within 5 s; the fleet ordered every 2 to 3 s in a fight |
 | Commander | Judgement where no rule was written | A ranking of the jobs every 5 to 10 s; the bot never waits for it |
 
 How adaptable the bot is at any time is the number of facts it reads
 times the number of jobs it has. Both grow a piece at a time.
 
-## The seven parts it needs, and what cannot be built
+## The parts it needs, and what cannot be built
 
 The owner asked, 29 November 2026, whether everything the bot needs
-besides its eyes fits this plan. It does:
+besides its eyes fits this plan. Seven parts were listed; two of them
+(the map's schedule and teamwork) were then added. Asked again whether
+any fundamental was missing, three more were found and added: hands,
+foresight and a test bench.
 
 | Part | Where in this plan | What can be built | What cannot |
 |---|---|---|---|
@@ -434,6 +500,9 @@ besides its eyes fits this plan. It does:
 | Knowing the map's schedule | Phase 1b | Every scripted reinforcement, hero and tax, before it comes | What the players decide; what they build themselves |
 | Teamwork | Phase 4b | Information from the allies' lines; agreed times kept or the allies told | Certainty about a free-form line; any of it without the API key |
 | Games | Every step ends with one | Logs that say what the bot believed and why, so each game teaches more | Playing the real game here (no StarCraft in the cloud machine; the simulated games test the logic only) |
+| Hands | Phase 3b | Faster looks, quick switches between jobs, misclicks noticed at once | Control as quick as AlphaStar's: every order still goes through a screen picture, the mouse and the keyboard |
+| Foresight | Phase 4c | Who wins a fight, where an army is heading, the map's schedule | Knowing what the players will decide |
+| A test bench | Phase 1c | Every change checked on the recordings held before a live game | Replacing the live games: recordings show only what was on screen then |
 
 Also out of reach, whatever the plan: learning by playing itself, as
 AlphaStar did (there is no way to play this map thousands of times
@@ -454,41 +523,47 @@ Each step ends with a test game.
    Battlecruisers, the tax spots, the board and the new eyes have not
    been played live. Nothing is built on parts that have not held in a
    game.
-2. **The board, in the log only** (phase 1), for both countries. It
-   changes nothing in play, and every later game is then easier to
-   read: what the bot believed, second by second. *Built 29 November
-   2026 at the owner's word, before the games of step 1; the next game
-   of either country is its first live trial.*
+2. **The board, in the log only** (phase 1), for both countries. *Built
+   29 November 2026; the next game of either country is its first live
+   trial.*
 3. **The map's schedule on the board** (phase 1b), log only. Cheap,
    changes nothing in play, and the jobs after it use it (Finland's
    deadline at 1:07 is the first).
-4. **Norway's reflexes: jobs that can fail, then the chooser** (phases 2
+4. **A test bench from recordings** (phase 1c), so that every step
+   after it is checked on the recordings held before a live game.
+5. **Hands** (phase 3b): faster, surer control. The turns of the next
+   two steps cost a switch each, so the switches are made cheap first;
+   kept up with every later step.
+6. **Norway's reflexes: jobs that can fail, then the chooser** (phases 2
    and 3). Norway first: it is the smaller script, it is the reference
    for new factions, and the owner's own example (Finland) is there.
    Needs the answers of phase 0 for Norway.
-5. **Russia's reflexes: the chooser, with air turns** (phase 4). This is
+7. **Russia's reflexes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
-   between the ground's boxes, all game) and Russia's adaptability. With it:
-   the faster look at the fleet (the selected Scouts' life bars, as
-   Norway finds its Dropships) and the Scouts following our own units.
-   Needs the owner's rule on air and ground taking turns changed.
-6. **Reading everything that shoots up**: enemy fighters, Goliaths,
+   between the ground's boxes, all game) and Russia's adaptability.
+   With it: the faster look at the fleet (the selected Scouts' life
+   bars, as Norway finds its Dropships) and the Scouts following our
+   own units. Needs the owner's rule on air and ground taking turns
+   changed.
+8. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
-   screen, and can run beside steps 4 and 5. *Germany's fighters and
+   screen, and can run beside steps 6 and 7. *Germany's fighters and
    Germany's and Italy's tanks are read since 29 November 2026, from
    the recordings held (`docs/eyes-notes.md`). Still wanted on a
    recording: Goliaths, Dragoons, Italy's marines and Wraiths, anything
    of Spain's.*
-7. **Russia's ground and money as jobs** (more reflexes): the hit
+9. **Russia's ground and money as jobs** (more reflexes): the hit
    arriving together (formed up short of the front, sent in as one), the
    tax shuttle (a building in before each tax and out after), depots by
    SCV.
-8. **Teamwork** (phase 4b): the allies' lines as information, agreed
-   times kept or the allies told, Norway saying what it does.
-9. **The commander** (phase 5): it is only as good as the facts and
-   jobs under it.
-10. **Learning from good players' replays** (phase 6): numbers, then
+10. **Foresight** (phase 4c): who wins a fight, where an army is
+    heading. The reflexes then act before it is too late.
+11. **Teamwork** (phase 4b): the allies' lines as information, agreed
+    times kept or the allies told, Norway saying what it does.
+12. **The commander** (phase 5): it is only as good as the facts and
+    jobs under it.
+13. **Learning from good players' replays** (phase 6): numbers, then
     tips, then learning by watching. Last of all, once everything above
     it has held in games. Replays of good players can be collected from
     now on.
