@@ -2,7 +2,8 @@
 
 Read this before building or changing any country's bot. The notes for
 each country are in `docs/` (`norway-notes.md`, `air-overhaul-plan.md`,
-`improvement-plan.md`). Tests: `python3 -m pytest -q tests`.
+`improvement-plan.md`); the plan for making the bots adapt to how a
+game goes is `docs/adaptive-plan.md`. Tests: `python3 -m pytest -q tests`.
 
 Notes, tests and commit messages carry no player names, and recordings
 of games are not committed (the owner's earlier rule).
