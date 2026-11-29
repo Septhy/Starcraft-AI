@@ -176,6 +176,8 @@ class State:
         self.flown = set()         # barracks (tiles) that have been flown off
         self.sent_at = []          # the target of each hit so far
         self.lost_hits = []        # (hit number, target) of each hit judged lost
+        self.key_empty = {}        # fleet key -> counts in a row with no Scout on it
+        self.keys_said_empty = set()
         self.flights_done = set()
         self.balkan_start = 0      # Axis pixels in the Balkans at the start
         self.capped = False        # supply was at its limit at the last look
@@ -5735,6 +5737,7 @@ def fleet_left(io, st):
     Artillery not counted); None if it cannot be told."""
     left, read = 0, False
     entries = {e["key"]: e for e in st.fleet}
+    st.air_selected = False             # (the keys are pressed below)
     for key in st.air_keys:
         io.key(key)
         io.sleep(0.06)
@@ -5744,8 +5747,10 @@ def fleet_left(io, st):
         read = True
         units, scouts, _ = read_key(st, pic) if HA_BY_PICTURE else \
             (live.selected_count(pic), None, None)
-        left += scouts if scouts is not None else \
+        n = scouts if scouts is not None else \
             max(0, units - on_key(entries.get(key, {})))
+        left += n
+        st.key_empty[key] = st.key_empty.get(key, 0) + 1 if n == 0 else 0
     if read:
         air_stats(io, st).count(left, io.now())
     return left if read else None
@@ -5875,6 +5880,8 @@ class AirStats:
         self.upkeeps = 0
         self.last_upkeep = now
         self.finds, self.find_time, self.find_misses = 0, 0.0, 0
+        self.quick_looks = 0           # looks in a dogfight without Ctrl+C
+        self.blind = 0.0               # the longest time between looks in one
         self.find_pic = None           # the picture of the last find
         self.scout_at = {}             # fleet key -> (a Scout's picture, of n)
         self.strikes = 0               # attack orders on Battlecruisers
@@ -5932,6 +5939,10 @@ def air_report(io, st):
              f"* Holds after moves: {holds} of {a.orders.get('move', 0)} moves",
              f"* Fleet found by Ctrl+C on a Scout: {a.finds} times"
              + (f", {a.find_time / a.finds:.2f} s each" if a.finds else "")
+             + (f"; followed on one picture between finds {a.quick_looks} times"
+                if a.quick_looks else "")
+             + (f"; longest without a look in a dogfight {a.blind:.1f} s"
+                if a.blind else "")
              + (f"; {a.find_misses} times no Scout was seen where the view "
                 f"landed" if a.find_misses else ""),
              "* Scouts on the keys: " + (
@@ -6241,6 +6252,24 @@ AIR_STAGED = True              # the fleet waits beside the massing place from
 DOGFIGHT_TIME = 60             # seconds the bot works the air at most
 LOITER_LOOK = 1.5              # seconds between looks while there is nothing near
 TICK = 0.12                    # seconds between orders within a burst
+# Hands (step 5 of the plan): in trial 47 the dogfight found the fleet by
+# Ctrl+C before every order, 0.6 to 0.8 s of keys, clicks and two
+# pictures, so it was blind for most of every turn of about 1.5 s (31 s
+# of a 36 s fight in gaps of a second or more). Between finds the fleet
+# is now followed on one picture: the view stays where Ctrl+C put it, and
+# the fleet's gold is looked for near where it was a moment ago.
+TRACK_REACH = 260              # screen pixels from where the fleet was last seen
+                               # that it is looked for (a hop is 144)
+TRACK_KEEP = 380               # screen pixels from where Ctrl+C puts it that it
+                               # may drift before it is found afresh
+TRACK_APART = 60               # screen pixels from an enemy fighter that gold
+                               # is not taken for the fleet
+REFIND_EVERY = 3.0             # seconds at most between finds by Ctrl+C
+HOP_EVERY = 1.2                # seconds at least between hops while the looks are
+                               # quick (each new order stops the Scouts firing;
+                               # with a find before every order they came about
+                               # every 1.5 s)
+LOOK_EVERY = 0.15              # seconds between quick looks while a hop waits
 BURST = 6                      # orders in a burst, then a short pause
 BURST_PAUSE = 1.0              # seconds of looking between bursts
 HOP = 2                        # tiles a hop goes toward the enemy
@@ -6312,6 +6341,20 @@ def own_buildings_on_screen(cam, reach=OWN_GOLD):
     return [(*live.on_screen(x, y, cam), reach) for x, y in _own_buildings]
 
 
+def near_point(p, q, reach):
+    return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 <= reach ** 2
+
+
+def same_view(picture, view):
+    """True if the view on the minimap is where it was when the fleet was
+    last found (to within a tile): then a screen point still means the
+    same place on the map."""
+    if view is None:
+        return False
+    now = live.camera_from_minimap(picture)
+    return now is not None and abs(now[0] - view[0]) <= 32 and abs(now[1] - view[1]) <= 32
+
+
 def sense_fight(picture, fleet_guess, skip=()):
     """On the screen: where the fleet is (the middle of the gold Scouts
     near where it should be), and the enemy patches (their middles).
@@ -6375,17 +6418,41 @@ def order_fleet(io, st, screen_point, hold=False):
     # (one key alone would be pressed twice running, and the key of what
     # is selected already makes the game jump the view to it: once it is
     # selected it is not pressed again until something else was)
-    single = len(st.air_keys) == 1
-    for key in st.air_keys:
-        if not (single and getattr(st, "air_selected", False)):
+    keys = fighting_keys(io, st)
+    single = len(keys) == 1
+    for key in keys:
+        if not (single and getattr(st, "air_selected", False) == key):
             io.key(key)
             io.sleep(0.02)
         io.click(x, y, button="right")
         if hold:
             io.sleep(0.12)
             io.key("h")
-    st.air_selected = single
+    st.air_selected = keys[0] if single else False
     io.sleep(0.02)
+
+
+KEY_EMPTY = 2                  # counts in a row that found no Scout on a fleet
+                               # key: its orders are left out (and the log says so)
+
+
+def fighting_keys(io, st):
+    """The fleet keys that still hold Scouts as last counted. A key found
+    empty KEY_EMPTY counts in a row is left out of the fight's orders,
+    once said in the log (hands, step 5: an order to an empty key was a
+    key and a click for nothing, and lost without a word); all of them
+    if none is left."""
+    empty = getattr(st, "key_empty", {})
+    keys = [k for k in st.air_keys if empty.get(k, 0) < KEY_EMPTY]
+    said = st.keys_said_empty
+    for k in st.air_keys:
+        if k not in keys and k not in said:
+            said.add(k)
+            io.log(f"fleet: key {k} has held no Scout for {KEY_EMPTY} counts: "
+                   f"the fight's orders leave it out")
+        elif k in keys:
+            said.discard(k)
+    return keys or list(st.air_keys)
 
 
 TARGET_PRIORITY = ("battlecruiser", "scv", "bunker")   # the repository
@@ -6547,7 +6614,8 @@ def attack_target(io, st, target, cam):
     x, y = live.on_screen(*target["xy"], cam)
     if not (l + 10 < x < r - 10 and t + 10 < y < b - 10):
         return False
-    for key in st.air_keys:
+    st.air_selected = False
+    for key in fighting_keys(io, st):
         io.key(key)
         io.sleep(0.02)
         io.key("a")
@@ -6666,7 +6734,8 @@ def dogfight(io, watch, mapdata, st, target):
     # where it set off from: where it was last seen, else its parking spot
     # (trial 34: looked for where it was going, it was not there yet, and
     # every dogfight ended at once, "the fleet is out of sight")
-    origin = where_is_fleet(io, st) or \
+    found0 = where_is_fleet(io, st)
+    origin = found0 or \
         (a.seen[0] if a.seen and io.now() - a.seen[1] < 300 else fleet_spot())
     fleet_xy = origin
     set_air_state(io, st, "fighting", f"dogfight on the way to {target}",
@@ -6690,37 +6759,71 @@ def dogfight(io, watch, mapdata, st, target):
     struck_at, strike_until = -1e9, -1e9  # the last attack on Battlecruisers
     said_ships = None                     # what was last said of them
     last_wait, last_wait_at = None, -1e9  # the waiting spot last ordered
+    found_at, last_seen = -1e9, None      # the last find by Ctrl+C; the fleet then
+    view_read = None                      # the view as the minimap showed it then
+    last_hop, looked_at = -1e9, io.now()  # the last hop; the last look
+    resting = False                       # the last look found nothing near
+    cam = None
     while io.now() - start < DOGFIGHT_TIME:
-        # Every look asks the game where the fleet is (phase 2; trial 40:
-        # looked for by its gold colour, it was "seen" where it was not,
-        # and ordered to one spot for a minute). Ctrl+C puts a Scout in
-        # the middle of the view, and the fight is read off that picture.
-        found = where_is_fleet(io, st, quiet=True)
-        if found is None:
-            unseen += 1
-            if unseen >= FIND_TRIES:
-                why = "the fleet is out of sight (no Scout found on its keys)"
+        # Between finds (REFIND_EVERY), one picture: the view has not
+        # moved, and the fleet's gold is followed from where it was.
+        quick, read_now = False, None
+        if last_seen is not None and io.now() - found_at < REFIND_EVERY:
+            pic = io.shot("dogfight", keep=False)
+            if pic is None:
                 break
-            io.sleep(TICK)
-            continue
-        fleet_xy = found
-        cam = view_centred_on(fleet_xy)
-        st.dogfight_cam, st.dogfight_look = cam, None
-        pic = a.find_pic or io.shot("dogfight", keep=False)
-        if pic is None:
-            break
-        lamps = own_buildings_on_screen(cam)
-        fleet, enemies = sense_fight(pic, CENTRED_AT, lamps)
-        if fleet is None:
-            fleet = CENTRED_AT          # (one or two Scouts: too few to be
+            if hasattr(pic, "crop") and same_view(pic, view_read):
+                fleet, enemies = sense_fight(pic, last_seen, lamps)
+                quick = fleet is not None and \
+                    near_point(fleet, last_seen, TRACK_REACH) and \
+                    near_point(fleet, CENTRED_AT, TRACK_KEEP)
+                if quick and tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
+                    # (Germany's fighters are gold Scouts too: gold among
+                    # them is not taken for ours; Ctrl+C settles it)
+                    read_now = foes.read(pic, lamps)
+                    quick = read_now.fighters_near(fleet[0], fleet[1], TRACK_APART) == 0
+        if not quick:
+            # Ask the game where the fleet is (phase 2; trial 40: looked
+            # for by its gold colour anywhere, it was "seen" where it was
+            # not, and ordered to one spot for a minute). Ctrl+C puts a
+            # Scout in the middle of the view, and the fight is read off
+            # that picture.
+            if found0 is not None:      # (the find just made before the
+                found, found0 = found0, None    # loop: not made twice, 0.7 s)
+            else:
+                found = where_is_fleet(io, st, quiet=True)
+            if found is None:
+                unseen += 1
+                if unseen >= FIND_TRIES:
+                    why = "the fleet is out of sight (no Scout found on its keys)"
+                    break
+                io.sleep(TICK)
+                continue
+            fleet_xy = found
+            cam = view_centred_on(fleet_xy)
+            pic = a.find_pic or io.shot("dogfight", keep=False)
+            if pic is None:
+                break
+            lamps = own_buildings_on_screen(cam)
+            fleet, enemies = sense_fight(pic, CENTRED_AT, lamps)
+            if fleet is None:
+                fleet = CENTRED_AT      # (one or two Scouts: too few to be
                                         # told from lamps by their colour,
                                         # but one of them is there)
+            found_at = io.now()
+            view_read = live.camera_from_minimap(pic) if hasattr(pic, "crop") else None
+        else:
+            a.quick_looks += 1
+        if not resting:                 # (in a fight: not while waiting with
+            a.blind = max(a.blind, io.now() - looked_at)   # nothing near)
+        looked_at, last_seen, resting = io.now(), fleet, False
+        st.dogfight_cam, st.dogfight_look = cam, None
         # what the enemy has here (the owner, trial 45): his Battlecruisers
         # and his men, read off this picture; blood is no longer counted
         # as men (the second fight of trial 45: "16 enemy near")
         seen = None
         if tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
-            seen = foes.read(pic, lamps)
+            seen = read_now if quick and read_now is not None else foes.read(pic, lamps)
             enemies = [(x, y) for x, y, k in seen.soldiers for _ in range(k)]
         got = scanner.result(io)            # the model's last look, if done
         if got is not None:
@@ -6861,6 +6964,7 @@ def dogfight(io, watch, mapdata, st, target):
                 orders += 1
                 last_wait, last_wait_at = wait_at, io.now()
             hops += 1
+            resting = True
             io.sleep(LOITER_LOOK)
             continue
         fought, quiet = True, 0
@@ -6937,7 +7041,11 @@ def dogfight(io, watch, mapdata, st, target):
                 break
         if hop_back:
             continue
+        if io.now() - last_hop < HOP_EVERY:
+            io.sleep(LOOK_EVERY)            # a look again before the next hop
+            continue
         # none on the screen: on with the hops and Holds
+        last_hop = io.now()
         orders += 1
         if st.ears is None and orders % TARGET_EVERY == 0:
             order_fleet(io, st, e)          # no model to ask: the nearest

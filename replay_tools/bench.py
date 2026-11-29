@@ -9,6 +9,8 @@ Usage:
   bench.py run RECORDINGS [--out DIR] [--only NAME ...] [--jobs N]
   bench.py compare RECORDINGS --base REV [--out DIR] [--only NAME ...]
   bench.py diff OLD_DIR NEW_DIR
+  bench.py hands RECORDINGS [--only NAME ...]   (how quick the hands were,
+                                                 from the bot's logs)
 
 RECORDINGS is a folder of recordings, each a folder holding the
 recorder's info.json and pictures, and where there is one the bot's own
@@ -381,6 +383,72 @@ def compare(root, base, out, only=(), jobs=None, keep_log=True):
     return diff(os.path.join(out, "old"), os.path.join(out, "new"))
 
 
+# ------------------------------------------------------------ the hands
+INPUT = re.compile(r"^(key |click |drag |typed )")
+
+
+def hands(path):
+    """How quick the bot's hands were in one game, from its log: the
+    inputs a minute; the gaps between them (time in gaps of a second or
+    more: looking or waiting); in each dogfight the orders (a click for
+    each fleet key, a moment apart, is one) and the gaps between them;
+    the switch from sending a hit to the first order of the air; and
+    what the air report says of finding the fleet. Lines of text."""
+    log = os.path.join(path, "log.txt")
+    if not os.path.isfile(log):
+        return ["no log"]
+    stamp = re.compile(r"^\s*(\d+\.\d+)\s{2}(.*)$")
+    rows, found = [], []
+    with open(log, errors="replace") as f:
+        for raw in f:
+            m = stamp.match(raw.rstrip("\n"))
+            if m:
+                rows.append((float(m.group(1)), m.group(2)))
+            elif raw.startswith("* Fleet found by Ctrl+C"):
+                found.append(raw.strip()[2:])  # (a line of the air report)
+    inputs = [(t, x) for t, x in rows if INPUT.match(x)]
+    if len(inputs) < 2:
+        return ["too few inputs"]
+    total = rows[-1][0] - rows[0][0]
+    gaps = [b[0] - a[0] for a, b in zip(inputs, inputs[1:])]
+    bins = [("under 0.2 s", 0, 0.2), ("0.2 to 0.4", 0.2, 0.4), ("0.4 to 1", 0.4, 1),
+            ("1 to 3", 1, 3), ("3 or more", 3, 1e9)]
+    out = [f"{len(inputs)} inputs in {total / 60:.1f} min ({len(inputs) / total * 60:.0f} a minute); "
+           "gaps " + ", ".join(f"{name}: {sum(1 for g in gaps if lo <= g < hi)}"
+                               for name, lo, hi in bins)
+           + f"; time in gaps of a second or more: {sum(g for g in gaps if g >= 1) / total:.0%}"]
+    # the dogfights (from "-> fighting" to "dogfight: N orders in M s")
+    orders = []
+    for i, (t, x) in enumerate(inputs):
+        attack = x.startswith("click left") and i and inputs[i - 1][1] == "key a" \
+            and t - inputs[i - 1][0] < 0.3
+        if x.startswith("click right") or attack:
+            if not orders or t - orders[-1] > 0.3:
+                orders.append(t)        # (the second key's click: the same order)
+    start = None
+    for t, x in rows:
+        if "-> fighting" in x:
+            start = t
+        elif x.startswith("dogfight:") and " orders in " in x and start is not None:
+            o = [u for u in orders if start <= u <= t]
+            g = [b - a for a, b in zip(o, o[1:])]
+            long_ = [d for d in g if d >= 1]
+            out.append(f"dogfight at {start:6.0f} s, {t - start:3.0f} s: {len(o)} orders"
+                       + (f", {sorted(g)[len(g) // 2]:.2f} s apart in the middle" if g else "")
+                       + f"; {len(long_)} gaps of a second or more ({sum(long_):.0f} s)")
+            start = None
+    # the switch from the ground to the air
+    for t, x in rows:
+        if x.startswith("hit: ") and "now the air" in x:
+            first = next((u for u in orders if u > t), None)
+            if first is not None and first - t < 30:
+                out.append(f"switch to the air at {t:6.0f} s: first order of the air "
+                           f"{first - t:.2f} s later")
+    if found:
+        out.append(found[-1])
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="what", required=True)
@@ -396,9 +464,21 @@ def main(argv=None):
     d = sub.add_parser("diff")
     d.add_argument("old")
     d.add_argument("new")
+    h = sub.add_parser("hands")
+    h.add_argument("recordings")
+    h.add_argument("--only", nargs="*", default=())
     a = p.parse_args(argv)
     if a.what == "diff":
         diff(a.old, a.new)
+        return
+    if a.what == "hands":
+        for name, path in sorted(recordings(a.recordings, a.only)):
+            lines = hands(path)
+            if lines in (["no log"], ["too few inputs"]):
+                continue
+            print(f"{name}:")
+            for line in lines:
+                print(f"  {line}")
         return
     out = a.out or os.path.join(a.recordings, "bench", time.strftime("%Y%m%d-%H%M%S"))
     if a.what == "run":

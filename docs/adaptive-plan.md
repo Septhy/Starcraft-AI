@@ -372,6 +372,55 @@ was missing.
   player's with no whole-second looks between them, and no order is
   lost without the log saying so.
 
+### As built (29 November 2026)
+
+Measured first, from the bot's own logs (`replay_tools/bench.py hands
+RECORDINGS`: every key and click is in the log with its time):
+
+- Russia, trials 45 to 47: about 250 inputs a minute, a sixth to a
+  quarter of the game in gaps of a second or more. In every dogfight
+  the orders came 1.7 to 2.4 s apart and almost every gap between them
+  was a second or more (trial 47: 33 s of a 36 s fight). Before each
+  order the fleet was found by Ctrl+C (0.76 s each, 69 times in trial
+  47), and the dogfight's first find was made twice. The switch from
+  sending a hit to the first order of the air: 2.0 s every time.
+- The orders themselves were quick: a click for each fleet key 0.27 s
+  apart, and a box of the hit with its order about 0.45 s, nearly all
+  of it the input (a box must be held long enough for the game to see
+  it; tuned after trial 40). Norway: 160 to 190 inputs a minute, a third
+  of the time in gaps of a second or more, nearly all of it waiting for
+  money or Dropships.
+
+Built (Russia's dogfight):
+
+- Between finds by Ctrl+C (at most every 3 s), each look is one
+  picture: the view has not moved (the minimap says so), and the
+  fleet's gold is followed from where it was a moment ago, within 260
+  pixels, and within 380 of where Ctrl+C put it; never gold beside an
+  enemy fighter (Germany's are gold Scouts too). Otherwise, or when in
+  doubt, the find by Ctrl+C as before.
+- The hops still come no closer than 1.2 s (each new move stops the
+  Scouts firing; they came every 1.5 s before), with a look every
+  0.15 s or so between them; strikes, steps back and targets go at
+  once.
+- The find made before the dogfight is its first look (0.7 s off every
+  switch from the ground to the air).
+- A fleet key found empty at two counts in a row is left out of the
+  fight's orders, and the log says so once (an order to it was a key
+  and a click for nothing, and lost without a word).
+- The air report says how often the fleet was followed on one picture
+  and the longest the dogfight went without a look while fighting.
+
+In the simulated fight: no find by Ctrl+C closer than 3 s, never a
+second without a look, hops at least 1.2 s apart. Not yet played live;
+the next game's log, read with `bench.py hands`, is the measure.
+
+Still open: the switch to the air is still one find by Ctrl+C (about
+0.7 s) before its first order; the hit's boxes stay at about 0.45 s;
+reading only the part of the screen a step needs is not done (a picture
+costs about 0.08 s with its reading); Norway's hands are left for its
+reflexes (step 6).
+
 ## Phase 4: Russia on the same pieces
 
 - Massing, the hit, the air, tax, defending home and the upgrades as

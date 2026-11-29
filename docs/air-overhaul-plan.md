@@ -828,3 +828,15 @@ Open: in this game every ship the fleet saw stood by a gun, so with
 these rules there would have been no strike at all. Whether Germany's
 ships ever stand clear of its guns where our army fights is for the
 next game to show.
+
+## 29 November 2026: hands in the dogfight (step 5 of docs/adaptive-plan.md)
+
+Read off the logs of trials 45 to 47 with `bench.py hands`: in every
+dogfight an order came only every 1.7 to 2.4 s, because before each the
+fleet was found by Ctrl+C (0.76 s) and the turn then waited; nearly all
+of a fight went in gaps of a second or more. Now the fleet is followed
+on one picture between finds (at most every 3 s), the hops keep their
+pace (1.2 s at least; each new move stops the Scouts firing) with looks
+in between, the first find is not made twice, and a key found empty
+twice is left out of the orders with a line in the log. The details and
+what is still open are under phase 3b of the adaptive plan.

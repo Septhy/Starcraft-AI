@@ -128,3 +128,35 @@ def test_what_a_change_alters_is_listed_kind_by_kind(tmp_path, capsys):
     assert "2 recordings compared; 1 changed" in printed
     assert "  strike: 1 gone, 1 new" in printed and "  board: 1 gone, 0 new" in printed
     assert os.path.isfile(new / "r47.diff") and not os.path.isfile(new / "n33.diff")
+
+
+def test_how_quick_the_hands_were_is_read_from_the_log(tmp_path):
+    """Hands (step 5): from the bot's log, the inputs a minute, the gaps
+    between them, each dogfight's orders (a click for each fleet key is
+    one order) and the switch from the ground to the air."""
+    log = ("   0.00  playing Russia\n"
+           "  10.00  hit: most of the ground sent in 30 s (40 groups): now the air\n"
+           "  10.10  key 9\n"
+           "  10.40  click left 734,929\n"
+           "  10.50  air: with the hit -> fighting (dogfight on the way to Berlin 1000)\n"
+           "  11.20  key 9\n"
+           "  11.25  click right 500,400\n"
+           "  11.30  key 0\n"
+           "  11.35  click right 500,400\n"
+           "  12.60  key 9\n"
+           "  12.65  click right 520,400\n"
+           "  12.90  key 0\n"
+           "  12.95  click right 520,400\n"
+           "  13.00  dogfight: 2 orders in 3 s (no enemy left near the fleet)\n"
+           "  14.00  AIR REPORT\n"
+           "* Fleet found by Ctrl+C on a Scout: 3 times, 0.30 s each\n")
+    os.makedirs(tmp_path / "r9")
+    (tmp_path / "r9" / "log.txt").write_text(log)
+    lines = bench.hands(str(tmp_path / "r9"))
+    assert lines[0].startswith("10 inputs in 0.2 min")
+    assert "time in gaps of a second or more: 9%" in lines[0]
+    assert lines[1] == ("dogfight at     10 s,   2 s: 2 orders, 1.40 s apart in the middle; "
+                        "1 gaps of a second or more (1 s)")
+    assert lines[2] == "switch to the air at     10 s: first order of the air 1.25 s later"
+    assert lines[3] == "Fleet found by Ctrl+C on a Scout: 3 times, 0.30 s each"
+    assert bench.hands(str(tmp_path)) == ["no log"]

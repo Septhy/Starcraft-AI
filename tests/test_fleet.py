@@ -766,6 +766,9 @@ def fight_setup(monkeypatch, looks, counts=None):
                         lambda io_, st_, quiet=False: trial.fleet_spot())
     # (and the hit is still out there, unless a test says otherwise)
     monkeypatch.setattr(trial, "hit_gone", lambda w, pic, m, xy: False)
+    # (a hop for every scripted look, as when every look was a find by
+    # Ctrl+C; the pace of the hops is a test of its own)
+    monkeypatch.setattr(trial, "HOP_EVERY", 0)
     return st, io
 
 
@@ -1652,3 +1655,97 @@ def test_a_strike_ends_when_half_the_scouts_are_lost(monkeypatch):
     trial.dogfight(io, None, m, st, "Warsaw 200")
     assert any("half the Scouts lost" in l for l in io.lines)
     assert st.air.state == "parked"
+
+
+def test_between_finds_the_fleet_is_followed_on_one_picture():
+    """Hands (step 5): on trial 47's picture of a dogfight, the fleet's
+    gold is found near where Ctrl+C put it; the view is told unmoved by
+    the minimap; gold far from where the fleet was is not taken for it
+    (Germany's fighters are gold Scouts too)."""
+    import os
+    from PIL import Image
+    pic = Image.open(os.path.join(os.path.dirname(__file__), "data",
+                                  "foes_strike_bunker_trial47.jpg")).convert("RGB")
+    view = trial.live.camera_from_minimap(pic)
+    assert trial.same_view(pic, view)
+    assert not trial.same_view(pic, (view[0] + 3 * 32, view[1]))     # moved three tiles
+    assert not trial.same_view(pic, None)
+    lamps = trial.own_buildings_on_screen(view)
+    fleet, _ = trial.sense_fight(pic, trial.CENTRED_AT, lamps)
+    assert trial.near_point(fleet, trial.CENTRED_AT, trial.TRACK_REACH)
+    assert trial.near_point(fleet, trial.CENTRED_AT, trial.TRACK_KEEP)
+    # from where the fleet was a hop away, it is followed to the same place
+    nearby, _ = trial.sense_fight(pic, (fleet[0] + 140, fleet[1]), lamps)
+    assert trial.near_point(nearby, fleet, 5)
+    # looked for far from where it was, other gold is found, too far to be taken
+    far = (300, 300)
+    other, _ = trial.sense_fight(pic, far, lamps)
+    assert other is not None and not trial.near_point(other, far, trial.TRACK_REACH)
+
+
+def test_quick_looks_between_finds_and_hops_kept_apart(monkeypatch):
+    """With one picture a look between finds by Ctrl+C (REFIND_EVERY),
+    the dogfight is never blind for long; the hops still come no closer
+    than HOP_EVERY (each new move stops the Scouts firing)."""
+    from PIL import Image
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    enemy = (fleet[0] + 9 * 72 // 2, fleet[1])          # about 4.5 tiles off
+    looks = [(fleet, [enemy])] * 400 + [(fleet, [])] * 200
+    st, io = fight_setup(monkeypatch, looks)
+    monkeypatch.setattr(trial, "HOP_EVERY", 1.2)
+    # (a picture, but not a whole screen: the enemy comes from the
+    # scripted looks, not from reading it)
+    screen = Image.new("RGB", (100, 100))
+    io.shot = lambda label, keep=True: screen
+    monkeypatch.setattr(trial, "same_view", lambda pic, view: True)
+    finds = []
+    monkeypatch.setattr(trial, "where_is_fleet",
+                        lambda io_, st_, quiet=False: finds.append(io_.now()) or trial.fleet_spot())
+    timed = []
+    plain = io.click
+    io.click = lambda x, y, button="left": (timed.append((io.t, button)), plain(x, y, button))
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    a = st.air
+    assert a.quick_looks >= 20
+    gaps = [b - a_ for a_, b in zip(finds, finds[1:])]
+    assert gaps and min(gaps) >= trial.REFIND_EVERY - 0.2      # Ctrl+C no more often
+    assert a.blind < 1.0                                       # never a whole second blind
+    # (an order is a click for each fleet key, a moment apart)
+    hops = []
+    for t in sorted(t for t, button in timed if button == "right"):
+        if not hops or t - hops[-1] > 0.3:
+            hops.append(t)
+    assert len(hops) >= 5
+    assert min(b - a_ for a_, b in zip(hops, hops[1:])) >= trial.HOP_EVERY - 1e-6
+
+
+def test_a_fleet_key_found_empty_twice_is_left_out_of_the_orders_and_said():
+    """Hands (step 5): no order lost without the log saying so. A key
+    whose Scouts are all gone took a key press and a click for nothing at
+    every order; found empty at two counts in a row it is left out, once
+    said, and taken back as soon as a count finds Scouts on it again."""
+    st = trial.State()
+    st.air_keys = ["9", "0"]
+    st.dogfight_cam = (4000, 2000)
+    io = StubIO()
+    st.key_empty = {"0": 1}                  # one count only: still ordered
+    trial.order_fleet(io, st, (900, 400))
+    assert io.keys == ["9", "0"] and len(io.clicks) == 2
+    st.key_empty = {"0": 2}
+    io = StubIO()
+    trial.order_fleet(io, st, (900, 400))
+    trial.order_fleet(io, st, (950, 400))
+    assert io.keys == ["9"] and len(io.clicks) == 2        # the one key, pressed once
+    assert sum("key 0 has held no Scout" in l for l in io.lines) == 1
+    io = StubIO()
+    assert trial.attack_target(io, st, {"kind": "battlecruiser", "xy": (4000, 2000)}, (4000, 2000))
+    assert io.keys == ["9", "a"]
+    st.key_empty = {"0": 0}                  # Scouts on it again
+    io = StubIO()
+    trial.order_fleet(io, st, (900, 400))
+    assert io.keys == ["9", "0"]
+    st.key_empty = {"9": 3, "0": 3}          # none left anywhere: every key, as before
+    io = StubIO()
+    trial.order_fleet(io, st, (900, 400))
+    assert io.keys == ["9", "0"]

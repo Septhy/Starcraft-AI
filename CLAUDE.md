@@ -8,7 +8,8 @@ screen, how well, and what they cannot yet, is `docs/eyes-notes.md`.
 Tests: `python3 -m pytest -q tests`. A change to the eyes, the board or a
 decision made from what is seen is also run over the recordings held,
 before a live game: `python3 replay_tools/bench.py compare RECORDINGS
---base REV` lists what it changes (the test bench).
+--base REV` lists what it changes (the test bench); `bench.py hands
+RECORDINGS` reads from the bot's logs how quick its hands were.
 
 Both countries keep a situation board (`bot/board.py`): what the bot
 believes of the game, written to the log every 15 seconds and at every
