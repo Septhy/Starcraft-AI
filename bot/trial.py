@@ -42,6 +42,7 @@ import re
 
 from eyes import foes, live, numbers
 from bot import board as situation
+from bot import schedule as timetable
 from bot import team as team_rules
 
 SLOT = "5"                     # Russia
@@ -2458,7 +2459,7 @@ def push_front(io, watch, mapdata, st, target, limit=20, side="all"):
 # within a second over 24 minutes). So a "5:00" round lasts about 3:22
 # of the real clock at the bottom, and the tax at "2:00" comes about
 # 2:01 of real time into each round.
-COUNTDOWN_RATE = 1.488
+COUNTDOWN_RATE = timetable.GAME_RATE      # 1.488 (the map's schedule counts the same way)
 
 
 def round_timer(clock_seconds):
@@ -7558,7 +7559,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         mapdata, watch, first, SLOT, HOSTILE, sorted(ALLY_SLOTS.values()),
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st), round_of=round_timer,
-        skip_of=own_buildings_on_screen)
+        skip_of=own_buildings_on_screen, schedule=timetable.load())
     st.start_px = watch.units(first)
     since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}

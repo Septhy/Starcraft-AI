@@ -9,7 +9,10 @@ Tests: `python3 -m pytest -q tests`.
 
 Both countries keep a situation board (`bot/board.py`): what the bot
 believes of the game, written to the log every 15 seconds and at every
-change. For now nothing in play reads it. A new faction makes one too.
+change, with the map's schedule of reinforcements on it
+(`data/schedule.json`, made from the map file by
+`replay_tools/schedule.py`; said by `bot/schedule.py`). For now nothing
+in play reads it. A new faction makes one too.
 
 Notes, tests and commit messages carry no player names, and recordings
 of games are not committed (the owner's earlier rule).

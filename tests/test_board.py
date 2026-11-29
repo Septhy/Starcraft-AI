@@ -6,7 +6,7 @@ import os
 import numpy as np
 from PIL import Image
 
-from bot import board, norway, trial
+from bot import board, norway, schedule, trial
 from eyes import foes, live
 from eyes.minimap import SLOT_COLOURS
 
@@ -464,5 +464,109 @@ def test_norway_makes_a_board_and_shows_it_every_picture_it_takes(monkeypatch):
     lines = [l for l in game.lines if l.startswith("board: ")]
     assert any("our men:" in l and "Finland: not clear" in l for l in lines)
     assert lines[-1].startswith(f"board: {b.looks} looks, ")
+    assert "lines from the map's schedule" in lines[-1]
+    assert b.plan is not None and len(b.plan.entries) == len(schedule.load())
     assert not any("switched off" in l for l in game.lines)
     assert {"Oslo 1000", "Helsinki 400", "Kiruna 200"} <= b.watched
+
+
+# ------------------------------------------------------------ the map's schedule
+def entry(trigger):
+    return next(e for e in schedule.load() if e["trigger"] == trigger)
+
+
+def middle(box):
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
+INVASION = ("Germany: 6 German Messerschmitt, 6 Combat Tank, 12 Veteran Infantry "
+            "by Warsaw")
+
+
+def test_the_map_s_reinforcements_are_named_before_they_come_and_when_they_do():
+    """Phase 1b: the map's triggers say what every side gets and when;
+    Germany's invasion by Warsaw comes at 400 game seconds, 4:29 on the
+    clock. The board names it half a minute before, again when it is
+    due, and on its own line while it is near."""
+    m, b, home = setup(schedule=schedule.load())
+    quiet = screen(buildings=home)
+    first = b.look(quiet, 0.0, 230.0)
+    assert not any(l.startswith("board: the map") and "Germany: 6 German" in l for l in first)
+    assert any(f"next from the map: 4:29 {INVASION}" in l for l in first)    # on its line
+    lines = b.look(quiet, 10.0, 240.0)
+    assert f"board: the map in 28 s (4:29): {INVASION}" in lines
+    assert f"next from the map: 4:29 {INVASION}" in b.line(11.0)
+    lines = b.look(quiet, 40.0, 270.0)
+    assert f"board: the map gives {INVASION} now" in lines
+    assert "4:29" not in b.line(41.0)
+    assert "lines from the map's schedule" in b.summary()
+
+
+def test_what_came_before_the_board_began_is_not_said():
+    m, b, home = setup(schedule=schedule.load())
+    quiet = screen(buildings=home)
+    lines = b.look(quiet, 0.0, 300.0) + b.look(quiet, 10.0, 310.0)
+    assert not any("Germany: 6 German" in l for l in lines)
+
+
+def test_a_condition_on_a_place_is_judged_from_the_minimap():
+    """The Finnish army (24 Veteran Infantry for Germany at 1:07) comes
+    only if a German building still stands at Helsinki: Germany starts
+    with buildings there, so its colour there is taken for them."""
+    box = entry(74)["if"][0]["box"]
+    m, b, home = setup(schedule=schedule.load())
+    held = screen(buildings=home, others={0: [middle(box)]})
+    b.look(held, 0.0, 50.0)
+    lines = b.look(held, 20.0, 68.0)
+    assert ("board: the map gives Germany: 24 Veteran Infantry by Helsinki now, "
+            "as Germany has buildings at Helsinki 400 (yes)") in lines
+    m, b, home = setup(schedule=schedule.load())
+    clear = screen(buildings=home)
+    b.look(clear, 0.0, 50.0)
+    lines = b.look(clear, 20.0, 68.0)
+    assert ("board: the map would give Germany: 24 Veteran Infantry by Helsinki now, "
+            "but not as things stand: Germany has buildings at Helsinki 400 "
+            "(none seen)") in lines
+
+
+def test_a_side_s_colour_where_it_had_no_buildings_is_not_taken_for_them():
+    """Trial 47, 0:04: Italy's men walked into the area of Athens, where
+    Britain has the buildings, and the board said Italy had been given
+    the Greek cargo ships (they come once Italy has buildings there). On
+    the minimap men and buildings look alike."""
+    box = entry(174)["if"][0]["box"]
+    m, b, home = setup(schedule=schedule.load())
+    b.look(screen(buildings=home), 0.0, 1.0)
+    walked_in = screen(buildings=home, others={1: [middle(box)]})
+    lines = b.look(walked_in, 10.0, 5.0) + b.look(walked_in, 20.0, 10.0)
+    assert not any("Troop Transport" in l for l in lines)
+    verdict, parts, who = b.plan.judge(b, entry(174))
+    assert verdict is None
+    assert parts == ["Italy has buildings at Athens 400 (its colour shows there, buildings or men)"]
+
+
+def test_a_gift_on_an_event_is_said_when_the_minimap_shows_it():
+    """Russia gets 32 men and 4000 minerals once its men reach the Middle
+    East (trial 47: said at 0:25, and the minerals read 4000 at 0:32)."""
+    box = entry(22)["box"]
+    m, b, home = setup(schedule=schedule.load())
+    b.look(screen(buildings=home), 0.0, 20.0)
+    there = screen(buildings=home, ours=[middle(box)])
+    lines = b.look(there, 10.0, 25.0)
+    assert ("board: the map gives Russia: 32 Infantry and 4000 minerals by Kars, "
+            "as Russia has men at Russians in Middle East (yes)") in lines
+    assert not any("32 Infantry" in l for l in b.look(there, 20.0, 30.0))   # once
+
+
+def test_the_round_s_gifts_go_to_whoever_holds_the_factory():
+    """Every round at the tax (the countdown at 2:00) each factory gives
+    its units to whoever holds it, Germany's fueling bay four fighters,
+    France's fighter support four more."""
+    box = entry(222)["box"]                         # Factory 1, by Leningrad
+    m, b, home = setup(schedule=schedule.load())
+    held = screen(buildings=home, ours=[middle(box)])
+    b.look(held, 0.0, 100.0)
+    lines = b.look(held, 30.0, 122.0)
+    assert ("board: the round's gifts from the map at the tax: Russia: 2 Heavy Tank, "
+            "2 Veteran Infantry, 2 Light Fighter by Leningrad") in lines
+    assert not any("round's gifts" in l for l in b.look(held, 40.0, 130.0))   # once a round

@@ -202,6 +202,60 @@ What it cannot know: what the players decide (whether a place is held
 at the moment is seen on the board, not foretold), and units the
 players build or bring themselves.
 
+### As built (29 November 2026)
+
+- `replay_tools/schedule.py` reads the map file's triggers into
+  `data/schedule.json` (packed into the app; its self test checks it):
+  105 entries, 85 at a game time, 16 every round at the tax, 4 on an
+  event. Each says who gets what, by the map's own names ("German
+  Messerschmitt", "Veteran Infantry"), where, when, and on what
+  condition. Left out: the 23 triggers that swap a unit a player built
+  for the map's named one, 2 that swap a building, 7 that make nothing
+  and the capital beacons. A trigger held by several players is run by
+  each, so its units come once for every holder (the French landing in
+  Africa: 16 Veteran Infantry, not 8).
+- `bot/schedule.py` says it on the board, for every side: a line half a
+  minute before each one ("the map in 28 s (4:29): Germany: 6 German
+  Messerschmitt, 6 Combat Tank, 12 Veteran Infantry by Warsaw"), a line
+  when it is due, the round's gifts at each tax (the factories to
+  whoever holds them), a gift on an event when the minimap shows it
+  happen, and the next three on the board's own line. What came before
+  the board began is not said.
+- A condition on a place is judged from the minimap: the side's colour
+  in the place's box. Men and buildings look alike there, so a side's
+  colour counts as its buildings only where it started the game with
+  some (trial 47: Italy's men walked into Athens at 0:04 and the board
+  said Italy had been given the Greek cargo ships). A condition the
+  minimap cannot show (a kind of unit, a building anywhere, a counter
+  of the map's) is named and left open.
+
+Read off the recordings:
+
+- The times are right. On the recording of trial 47 these came at
+  their places within seconds of the time named: Russia's at 1:52,
+  2:00, 3:46, 6:57, 13:26 and 16:21; Norway's at 1:32, 2:31 and 7:17;
+  France's at 3:35, 10:05 and 16:35; Britain's at 3:22, 6:43, 16:49
+  and 19:02; Germany's at 10:05 by Berlin, where our men were. Two
+  that the map sends off at once (Britain's Spitfires at 7:21, France's
+  fleet at 16:14) were not in their places 3 to 10 seconds later; the
+  rest of those not seen were made on a condition that did not hold,
+  or where the place was already full of that side's colour.
+- Most of the Axis's cannot be seen to come: they are made out of our
+  side's sight, and the minimap shows the enemy's men only where our
+  side sees them. The invasion by Warsaw at 4:29 showed nothing there.
+  Knowing them anyway is what the schedule is for.
+- Norway's trial 71: at 0:40 "the map in 28 s (1:07): Germany: 24
+  Veteran Infantry by Helsinki, if Germany has buildings at Helsinki
+  (yes)"; at 1:09 "would give ... but not as things stand (none
+  seen)". The last German building there fell at 0:58 to 1:06.
+- Russia's trial 47: "the map gives Russia: 32 Infantry and 4000
+  minerals by Kars, as Russia has men at Russians in Middle East" at
+  0:25; the minerals read 4000 at 0:32.
+
+Open: the turrets and bunkers of the Atlantic Wall (made for Germany
+at 3:35 if France has lost all its buildings in France) are not yet in
+the fleet's list of guns to keep away from.
+
 ## Phase 1c: a test bench from recordings
 
 Added 29 November 2026, when the owner asked whether any fundamental

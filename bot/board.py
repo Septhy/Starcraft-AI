@@ -31,6 +31,7 @@ import time
 
 import numpy as np
 
+from bot import schedule as timetable
 from eyes import foes, live, numbers
 from eyes.minimap import SLOT_COLOURS
 
@@ -186,15 +187,18 @@ class Board:
     """What the bot believes of the game, from its pictures."""
 
     def __init__(self, mapdata, watch, first, own, hostile, allies, watched=(),
-                 facts=None, situations=(), round_of=None, skip_of=None):
+                 facts=None, situations=(), round_of=None, skip_of=None,
+                 schedule=()):
         """`own`, `hostile`, `allies`: slots. `watched`: cities whose holder
         is followed from the start (others join once our men stand there).
         `facts`: gives the bot's own knowledge as {name: words}.
         `situations`: (name, test) pairs, test(board) giving words while
         the situation holds, else None. `round_of`: the round's countdown
         for a game clock. `skip_of`: screen circles for a camera that hold
-        our own buildings (their lamps are not the enemy)."""
+        our own buildings (their lamps are not the enemy). `schedule`: the
+        map's schedule (bot/schedule.py), said as it comes."""
         self.watch, self.own = watch, int(own)
+        self.plan = timetable.Plan(schedule, own, PRESENT) if schedule else None
         self.hostile, self.allies = [int(s) for s in hostile], [int(s) for s in allies]
         self.facts_of, self.situations = facts, list(situations)
         self.round_of, self.skip_of = round_of, skip_of
@@ -308,7 +312,7 @@ class Board:
         rect = live.view_rect(mm)
         own, by_slot, hostile = self._sides(mm, rect)
         units = own & ~self.watch.buildings
-        self.masks = {"ours": units, "hostile": hostile, **by_slot}
+        self.masks = {"ours": units, "own": own, "hostile": hostile, **by_slot}
         reg = self.regions
         self.ours = reg.count(units)
         self.theirs = {s: reg.count(by_slot[s]) for s in self.hostile}
@@ -326,6 +330,8 @@ class Board:
             if self.alarms[name].offer(words, now):
                 lines.append(f"board: {name}: {words}" if words else
                              f"board: {name}: over")
+        if self.plan is not None and clock is not None:
+            lines += self.plan.look(self, clock)
         if now - self.line_at >= LINE_EVERY:
             self.line_at = now
             lines.append(self.line(now))
@@ -508,6 +514,10 @@ class Board:
         for name, fact in self.alarms.items():
             if fact.value:
                 parts.append(f"{name}: {fact.value}")
+        if self.plan is not None and self.clock is not None:
+            soon = self.plan.upcoming(self, self.clock)
+            if soon:
+                parts.append("next from the map: " + "; ".join(soon))
         if self.facts_of:
             try:
                 said = self.facts_of() or {}
@@ -521,7 +531,9 @@ class Board:
         """How the board itself did, for the end of the log."""
         each = self.cost / self.looks * 1000 if self.looks else 0.0
         return (f"board: {self.looks} looks, {each:.0f} ms each; {self.skipped} "
-                f"pictures passed over (no minimap on them)")
+                f"pictures passed over (no minimap on them)"
+                + (f"; {self.plan.said} lines from the map's schedule"
+                   if self.plan is not None else ""))
 
 
 def _write(io, text):

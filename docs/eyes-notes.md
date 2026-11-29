@@ -55,6 +55,15 @@ recording with them on screen would do it.
 | Germany's Photon Cannon | trial 46, 13:23: one; trial 47, 11:47: one, read once as a fighter (gold, with red) | two pictures; read as a fighter it only makes a strike less likely |
 | Bunkers, turrets, other buildings | many | They are in the map file by place; what still stands is judged on the minimap (`standing_guns`) |
 
+## Not on our minimap at all
+
+The enemy's men show on our minimap only where our side sees them
+(his buildings show as last seen). In trial 47 none of the
+reinforcements the map gave Germany, Italy and Spain out of our sight
+showed where and when they came; those of Russia and its allies all
+did. The map's schedule (`data/schedule.json`, said on the board) is
+how the bot knows of them.
+
 ## Never seen in any recording
 
 - Anything of Spain's on the game screen. On the minimap its yellow is

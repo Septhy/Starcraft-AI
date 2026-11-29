@@ -30,6 +30,7 @@ Russia bot's (bot/trial.py); nothing of Russia's play is changed.
 """
 from eyes import live
 from bot import board as situation
+from bot import schedule as timetable
 from bot import team as team_rules
 from bot import trial
 
@@ -4088,7 +4089,8 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     st.board = situation.Board(
         mapdata, watch, first, SLOT, BOARD_HOSTILE, BOARD_ALLIES,
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
-        situations=board_situations(st), round_of=trial.round_timer)
+        situations=board_situations(st), round_of=trial.round_timer,
+        schedule=timetable.load())
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

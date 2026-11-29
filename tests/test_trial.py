@@ -458,6 +458,7 @@ def test_opening_masses_fast_and_hits_berlin(monkeypatch):
         assert sum("our men:" in l and "massing at: (160, 76)" in l for l in told) >= 10, error
         assert any("fleet:" in l for l in told), error
         assert told[-1].startswith("board: ") and " looks, " in told[-1], told[-1]
+        assert "lines from the map's schedule" in told[-1], told[-1]
         assert not any("switched off" in l for l in lines), error
 
 

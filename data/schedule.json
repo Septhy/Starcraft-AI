@@ -1,0 +1,4792 @@
+{
+ "map": "WWII Euro - AF 4.0",
+ "game_rate": 1.488,
+ "round": 300,
+ "round_mark": 180,
+ "entries": [
+  {
+   "trigger": 3,
+   "side": 0,
+   "units": [
+    [
+     4,
+     "German Messerschmitt"
+    ]
+   ],
+   "place": "German Messers",
+   "xy": [
+    3280,
+    2512
+   ],
+   "box": [
+    3200,
+    2432,
+    3360,
+    2592
+   ],
+   "places": [
+    "German Messers"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": 0,
+     "least": 1,
+     "what": "Fueling Bay",
+     "building": true,
+     "place": "German Messers",
+     "xy": [
+      3280,
+      2512
+     ],
+     "box": [
+      3200,
+      2432,
+      3360,
+      2592
+     ],
+     "built_at_start": [
+      0
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "New Fighters have been constructed."
+  },
+  {
+   "trigger": 12,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 300,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 13,
+   "side": 2,
+   "units": [
+    [
+     3,
+     "Battleship"
+    ],
+    [
+     3,
+     "Troop Transport"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Engineer"
+    ],
+    [
+     1,
+     "Combat Tank"
+    ]
+   ],
+   "place": "Brit Med. Navy",
+   "xy": [
+    1952,
+    4992
+   ],
+   "box": [
+    1760,
+    4736,
+    2144,
+    5248
+   ],
+   "places": [
+    "Brit Med. Navy",
+    "Brit Med ARmy"
+   ],
+   "at": 600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "A small naval force has made its way into the Meditterranean. It would be wise to take over the islands of Sardinina and Corisica, for use as a base of operations. Build a barracks on one of them, and strike at the underbelly of Fortress Europe."
+  },
+  {
+   "trigger": 14,
+   "side": 2,
+   "units": [
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "British Naval Fleet",
+   "xy": [
+    1296,
+    1264
+   ],
+   "box": [
+    1088,
+    1120,
+    1504,
+    1408
+   ],
+   "places": [
+    "British Naval Fleet"
+   ],
+   "at": 656,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "INFO: We must prevent Germany from securing her iron route. If we allow that to happen our chances of victory will drop considerably."
+  },
+  {
+   "trigger": 15,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 900,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 16,
+   "side": 2,
+   "units": [
+    [
+     15,
+     "Veteran Infantry"
+    ],
+    [
+     10,
+     "Veteran Flame Infantry"
+    ]
+   ],
+   "place": "Egyptian Army",
+   "xy": [
+    6192,
+    6032
+   ],
+   "box": [
+    6112,
+    5920,
+    6272,
+    6144
+   ],
+   "places": [
+    "Egyptian Army"
+   ],
+   "at": 1300,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Alexandria 500",
+     "xy": [
+      6000,
+      5840
+     ],
+     "box": [
+      5792,
+      5536,
+      6208,
+      6144
+     ],
+     "built_at_start": [
+      2
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "The army in Egypt is prepared to invade the Axis colonies in Africa."
+  },
+  {
+   "trigger": 22,
+   "side": 5,
+   "units": [
+    [
+     32,
+     "Infantry"
+    ]
+   ],
+   "place": "Russians in Middle East",
+   "xy": [
+    6992,
+    4096
+   ],
+   "box": [
+    5792,
+    4000,
+    8192,
+    4192
+   ],
+   "places": [
+    "Russians in Middle East"
+   ],
+   "at": null,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 5,
+     "least": 1,
+     "what": "Men",
+     "building": false,
+     "place": "Russians in Middle East",
+     "xy": [
+      6992,
+      4096
+     ],
+     "box": [
+      5792,
+      4000,
+      8192,
+      4192
+     ],
+     "built_at_start": [
+      6
+     ]
+    }
+   ],
+   "money": 4000,
+   "text": "It appears the Russians are moving in on the Middle East in order to help their allies there.  As a result, they have gained control of resources there and have recruited Turkish prisoners as troops for their cause!"
+  },
+  {
+   "trigger": 24,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Infantry"
+    ],
+    [
+     12,
+     "Heavy MG Inf."
+    ]
+   ],
+   "place": "Russian army-Finland",
+   "xy": [
+    4880,
+    1120
+   ],
+   "box": [
+    4800,
+    992,
+    4960,
+    1248
+   ],
+   "places": [
+    "Russian army-Finland"
+   ],
+   "at": 179,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "INFO FROM LENINGRAD: An army has been sent to deal to the Finns."
+  },
+  {
+   "trigger": 62,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Light Fighter"
+    ]
+   ],
+   "place": "FFighter",
+   "xy": [
+    2160,
+    5584
+   ],
+   "box": [
+    2080,
+    5472,
+    2240,
+    5696
+   ],
+   "places": [
+    "FFighter"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Fighter Support",
+     "building": true,
+     "place": "FFighter",
+     "xy": [
+      2160,
+      5584
+     ],
+     "box": [
+      2080,
+      5472,
+      2240,
+      5696
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "New Fighters have been constructed."
+  },
+  {
+   "trigger": 65,
+   "side": 3,
+   "units": [
+    [
+     8,
+     "Light Fighter"
+    ]
+   ],
+   "place": "8 French Fighters Player 4",
+   "xy": [
+    784,
+    3792
+   ],
+   "box": [
+    672,
+    3648,
+    896,
+    3936
+   ],
+   "places": [
+    "8 French Fighters Player 4"
+   ],
+   "at": 1,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": ""
+  },
+  {
+   "trigger": 66,
+   "side": 4,
+   "units": [
+    [
+     4,
+     "Infantry"
+    ],
+    [
+     4,
+     "Rifle Soldier"
+    ]
+   ],
+   "place": "Norwegian Partisans",
+   "xy": [
+    3728,
+    864
+   ],
+   "box": [
+    3648,
+    800,
+    3808,
+    928
+   ],
+   "places": [
+    "Norwegian Partisans"
+   ],
+   "at": 137,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "NEWS FROM OSLO: Citizens from Stockholm have volenteered to serve us as Partisans."
+  },
+  {
+   "trigger": 67,
+   "side": 4,
+   "units": [
+    [
+     4,
+     "Standard Fighter"
+    ],
+    [
+     10,
+     "Light Tank"
+    ],
+    [
+     48,
+     "Infantry"
+    ],
+    [
+     2,
+     "Elite Soldier"
+    ]
+   ],
+   "place": "Norwegian Military",
+   "xy": [
+    4048,
+    624
+   ],
+   "box": [
+    3840,
+    512,
+    4256,
+    736
+   ],
+   "places": [
+    "Norwegian Military"
+   ],
+   "at": 225,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM OSLO: The Norwegian 'New Army' is ready to fight."
+  },
+  {
+   "trigger": 73,
+   "side": 0,
+   "units": [
+    [
+     8,
+     "German Messerschmitt"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": null,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 0,
+     "exactly": 0,
+     "what": "Civilian",
+     "building": false,
+     "place": "More German Fighters",
+     "xy": [
+      2768,
+      2992
+     ],
+     "box": [
+      2592,
+      2816,
+      2944,
+      3168
+     ],
+     "built_at_start": [
+      0
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "INFO FROM BERLIN: The German Main Airforce has been launched."
+  },
+  {
+   "trigger": 74,
+   "side": 0,
+   "units": [
+    [
+     24,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Helsinki 400",
+   "xy": [
+    4384,
+    1264
+   ],
+   "box": [
+    4160,
+    1056,
+    4608,
+    1472
+   ],
+   "places": [
+    "Helsinki 400"
+   ],
+   "at": 100,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 0,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Helsinki 400",
+     "xy": [
+      4384,
+      1264
+     ],
+     "box": [
+      4160,
+      1056,
+      4608,
+      1472
+     ],
+     "built_at_start": [
+      0
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "The Finnish have raised an army to fight off invaders."
+  },
+  {
+   "trigger": 132,
+   "side": null,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Baghdad 200",
+   "xy": [
+    7792,
+    4912
+   ],
+   "box": [
+    7584,
+    4704,
+    8000,
+    5120
+   ],
+   "places": [
+    "Baghdad 200"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "commands",
+     "side": null,
+     "exactly": 1,
+     "what": "Oil Wells",
+     "building": true
+    }
+   ],
+   "money": 1000,
+   "text": "Baghdad Oil Well --> !!1000!! --> Veteran Soldiers"
+  },
+  {
+   "trigger": 133,
+   "side": null,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Baghdad 200",
+   "xy": [
+    7792,
+    4912
+   ],
+   "box": [
+    7584,
+    4704,
+    8000,
+    5120
+   ],
+   "places": [
+    "Baghdad 200"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "commands",
+     "side": null,
+     "exactly": 2,
+     "what": "Oil Wells",
+     "building": true
+    }
+   ],
+   "money": 2000,
+   "text": "Baghdad Oil Wells --> !!2000!! --> Veteran Soldiers"
+  },
+  {
+   "trigger": 136,
+   "side": 0,
+   "units": [
+    [
+     8,
+     "Multi-Level Defense Turret"
+    ],
+    [
+     3,
+     "Fortification"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Adforce1",
+   "xy": [
+    1392,
+    3424
+   ],
+   "box": [
+    1312,
+    3360,
+    1472,
+    3488
+   ],
+   "places": [
+    "Adforce1",
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "Ab1",
+    "Ab2",
+    "Ab3"
+   ],
+   "at": 320,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "most": 0,
+     "what": "Buildings",
+     "building": true,
+     "place": "Whole of France!!",
+     "xy": [
+      1536,
+      3696
+     ],
+     "box": [
+      896,
+      3040,
+      2176,
+      4352
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "The Atlantic Wall has begun construction in France."
+  },
+  {
+   "trigger": 137,
+   "side": 0,
+   "units": [
+    [
+     6,
+     "German Messerschmitt"
+    ],
+    [
+     6,
+     "Combat Tank"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Germany-Invasion on Russia",
+   "xy": [
+    3872,
+    2960
+   ],
+   "box": [
+    3776,
+    2848,
+    3968,
+    3072
+   ],
+   "places": [
+    "Germany-Invasion on Russia"
+   ],
+   "at": 400,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "It is time to invade Russia and destroy communist rule in the world."
+  },
+  {
+   "trigger": 138,
+   "side": 0,
+   "units": [
+    [
+     2,
+     "Battleship"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Reserves",
+   "xy": [
+    3232,
+    3504
+   ],
+   "box": [
+    3072,
+    3424,
+    3392,
+    3584
+   ],
+   "places": [
+    "Reserves"
+   ],
+   "at": 600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 139,
+   "side": 0,
+   "units": [
+    [
+     8,
+     "German Messerschmitt"
+    ],
+    [
+     2,
+     "Transport Vessel"
+    ]
+   ],
+   "place": "German Naval Fleet",
+   "xy": [
+    2496,
+    256
+   ],
+   "box": [
+    2272,
+    96,
+    2720,
+    416
+   ],
+   "places": [
+    "German Naval Fleet"
+   ],
+   "at": 656,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "INFO: We need to secure our vital iron route, and prevent the Allies from taking our iron. It is necessary to attack Norway."
+  },
+  {
+   "trigger": 140,
+   "side": 4,
+   "units": [
+    [
+     12,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Veteran Flame Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ]
+   ],
+   "place": "Norway Reinforce",
+   "xy": [
+    3616,
+    592
+   ],
+   "box": [
+    3488,
+    480,
+    3744,
+    704
+   ],
+   "places": [
+    "Norway Reinforce"
+   ],
+   "at": 650,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reserve Forces have been called up!"
+  },
+  {
+   "trigger": 144,
+   "side": 7,
+   "units": [
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Spain rush 1",
+   "xy": [
+    960,
+    4960
+   ],
+   "box": [
+    896,
+    4896,
+    1024,
+    5024
+   ],
+   "places": [
+    "Spain rush 1",
+    "Spain rush 2"
+   ],
+   "at": 130,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 11,
+     "what": "Men",
+     "building": false,
+     "place": "spainrush",
+     "xy": [
+      1360,
+      4592
+     ],
+     "box": [
+      1088,
+      4320,
+      1632,
+      4864
+     ],
+     "built_at_start": [
+      7
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "French troops are crossing the border. Reserves have been called up to defend the homeland!"
+  },
+  {
+   "trigger": 145,
+   "side": 7,
+   "units": [
+    [
+     12,
+     "Light Fighter"
+    ],
+    [
+     1,
+     "Heavy Defensive Artillery"
+    ]
+   ],
+   "place": "Spainish Armada",
+   "xy": [
+    112,
+    4960
+   ],
+   "box": [
+    32,
+    4768,
+    192,
+    5152
+   ],
+   "places": [
+    "Spainish Armada",
+    "SpHvyArt"
+   ],
+   "at": 60,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Spain feels threatened by the two superpowers in its air zone.\\n\\nAn air force is made to enforce this threat."
+  },
+  {
+   "trigger": 146,
+   "side": 7,
+   "units": [
+    [
+     6,
+     "Light MG Infantry"
+    ],
+    [
+     18,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "ZSpanish Army",
+   "xy": [
+    848,
+    5136
+   ],
+   "box": [
+    704,
+    5024,
+    992,
+    5248
+   ],
+   "places": [
+    "ZSpanish Army"
+   ],
+   "at": 600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Increased British presence in the Mediterranean has prompted Spain to draft a new army."
+  },
+  {
+   "trigger": 152,
+   "side": 5,
+   "units": [
+    [
+     48,
+     "Infantry"
+    ]
+   ],
+   "place": "Siberian Reinforcements",
+   "xy": [
+    8016,
+    1520
+   ],
+   "box": [
+    7840,
+    1344,
+    8192,
+    1696
+   ],
+   "places": [
+    "Siberian Reinforcements"
+   ],
+   "at": 167,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reinforcements from East Russia."
+  },
+  {
+   "trigger": 153,
+   "side": 5,
+   "units": [
+    [
+     48,
+     "Infantry"
+    ]
+   ],
+   "place": "Siberian Reinforcements",
+   "xy": [
+    8016,
+    1520
+   ],
+   "box": [
+    7840,
+    1344,
+    8192,
+    1696
+   ],
+   "places": [
+    "Siberian Reinforcements"
+   ],
+   "at": 337,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reinforcements from East Russia."
+  },
+  {
+   "trigger": 154,
+   "side": 5,
+   "units": [
+    [
+     24,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Siberian Reinforcements",
+   "xy": [
+    8016,
+    1520
+   ],
+   "box": [
+    7840,
+    1344,
+    8192,
+    1696
+   ],
+   "places": [
+    "Siberian Reinforcements"
+   ],
+   "at": 621,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reinforcements from East Russia."
+  },
+  {
+   "trigger": 155,
+   "side": 0,
+   "units": [
+    [
+     24,
+     "Infantry"
+    ]
+   ],
+   "place": "Oslo 1000",
+   "xy": [
+    2864,
+    1728
+   ],
+   "box": [
+    2592,
+    1568,
+    3136,
+    1888
+   ],
+   "places": [
+    "Oslo 1000"
+   ],
+   "at": 767,
+   "rounds": false,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": 0,
+     "least": 2,
+     "what": "Transport Vessel",
+     "building": false,
+     "place": "Oslo 1000",
+     "xy": [
+      2864,
+      1728
+     ],
+     "box": [
+      2592,
+      1568,
+      3136,
+      1888
+     ],
+     "built_at_start": [
+      4
+     ]
+    }
+   ],
+   "money": 0,
+   "text": ""
+  },
+  {
+   "trigger": 156,
+   "side": 3,
+   "units": [
+    [
+     8,
+     "Light Artillery"
+    ]
+   ],
+   "place": "French Foreign Aid",
+   "xy": [
+    1280,
+    3504
+   ],
+   "box": [
+    1184,
+    3392,
+    1376,
+    3616
+   ],
+   "places": [
+    "French Foreign Aid"
+   ],
+   "at": 20,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": ""
+  },
+  {
+   "trigger": 157,
+   "side": 3,
+   "units": [
+    [
+     8,
+     "Medium Artillery"
+    ]
+   ],
+   "place": "French African Aid",
+   "xy": [
+    496,
+    5792
+   ],
+   "box": [
+    448,
+    5600,
+    544,
+    5984
+   ],
+   "places": [
+    "French African Aid"
+   ],
+   "at": 320,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "France has been captured by Axis forces and receives aid to stop invasion in Africa."
+  },
+  {
+   "trigger": 158,
+   "side": 3,
+   "units": [
+    [
+     10,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 800,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "The last remnants of the French Army have gathered in the Mideast."
+  },
+  {
+   "trigger": 159,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 1100,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 160,
+   "side": 3,
+   "units": [
+    [
+     6,
+     "Light Fighter"
+    ],
+    [
+     2,
+     "Battle ship"
+    ]
+   ],
+   "place": "ZFrenchFleet2",
+   "xy": [
+    6736,
+    5184
+   ],
+   "box": [
+    6624,
+    5056,
+    6848,
+    5312
+   ],
+   "places": [
+    "ZFrenchFleet2"
+   ],
+   "at": 900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "A small fleet has been constructed in the Medditerranean."
+  },
+  {
+   "trigger": 161,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 1600,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 162,
+   "side": 3,
+   "units": [
+    [
+     16,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Light Artillery"
+    ],
+    [
+     4,
+     "Veteran Flame Infantry"
+    ]
+   ],
+   "place": "French Invade African Germany",
+   "xy": [
+    2992,
+    5936
+   ],
+   "box": [
+    2912,
+    5728,
+    3072,
+    6144
+   ],
+   "places": [
+    "French Invade African Germany"
+   ],
+   "at": 1310,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 8,
+     "what": "Men",
+     "building": false,
+     "place": "British Invade African Axis",
+     "xy": [
+      5680,
+      5904
+     ],
+     "box": [
+      5568,
+      5664,
+      5792,
+      6144
+     ],
+     "built_at_start": []
+    },
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Tunis 150",
+     "xy": [
+      2384,
+      5520
+     ],
+     "box": [
+      2080,
+      5376,
+      2688,
+      5664
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "As the British prepare to attack the Axis from their base in Egypt, they have called on the French for help in a pincer attack to rid Africa of the Axis for good!"
+  },
+  {
+   "trigger": 163,
+   "side": 3,
+   "units": [
+    [
+     8,
+     "Light Fighter"
+    ],
+    [
+     2,
+     "Transport Vessel"
+    ]
+   ],
+   "place": "Invasion on Italy",
+   "xy": [
+    3856,
+    5456
+   ],
+   "box": [
+    3680,
+    5344,
+    4032,
+    5568
+   ],
+   "places": [
+    "Invasion on Italy"
+   ],
+   "at": 1450,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "The time has come for the Allies to start an offensive started with invasions on Italy."
+  },
+  {
+   "trigger": 164,
+   "side": 3,
+   "units": [
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Invasion on Italy 2",
+   "xy": [
+    3328,
+    4480
+   ],
+   "box": [
+    3264,
+    4416,
+    3392,
+    4544
+   ],
+   "places": [
+    "Invasion on Italy 2"
+   ],
+   "at": 1480,
+   "rounds": false,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 2,
+     "what": "Transport Vessel",
+     "building": false,
+     "place": "Invasion on Italy 2",
+     "xy": [
+      3328,
+      4480
+     ],
+     "box": [
+      3264,
+      4416,
+      3392,
+      4544
+     ],
+     "built_at_start": []
+    }
+   ],
+   "money": 0,
+   "text": ""
+  },
+  {
+   "trigger": 165,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 1900,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 167,
+   "side": 2,
+   "units": [
+    [
+     6,
+     "Battleship"
+    ],
+    [
+     4,
+     "Transport Vessel"
+    ]
+   ],
+   "place": "American Invasion Fleet 2",
+   "xy": [
+    1168,
+    1824
+   ],
+   "box": [
+    1024,
+    1728,
+    1312,
+    1920
+   ],
+   "places": [
+    "American Invasion Fleet 2",
+    "American Invasion Fleet"
+   ],
+   "at": 1501,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "America 500",
+     "xy": [
+      144,
+      1200
+     ],
+     "box": [
+      0,
+      864,
+      288,
+      1536
+     ],
+     "built_at_start": [
+      2
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "The Americans have entered the war with full force and now their guns are headed for Europe to get rid of the Axis powers!!!"
+  },
+  {
+   "trigger": 168,
+   "side": 2,
+   "units": [
+    [
+     6,
+     "Battleship"
+    ]
+   ],
+   "place": "American Invasion Fleet 2",
+   "xy": [
+    1168,
+    1824
+   ],
+   "box": [
+    1024,
+    1728,
+    1312,
+    1920
+   ],
+   "places": [
+    "American Invasion Fleet 2"
+   ],
+   "at": 1800,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "America 500",
+     "xy": [
+      144,
+      1200
+     ],
+     "box": [
+      0,
+      864,
+      288,
+      1536
+     ],
+     "built_at_start": [
+      2
+     ]
+    },
+    {
+     "kind": "deaths",
+     "side": 2,
+     "most": 0,
+     "what": "Start Location",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "The Americans have entered the war with full force and now their guns are headed for Europe to get rid of the Axis powers!!!"
+  },
+  {
+   "trigger": 169,
+   "side": 2,
+   "units": [
+    [
+     4,
+     "Battleship"
+    ]
+   ],
+   "place": "American Invasion Fleet 2",
+   "xy": [
+    1168,
+    1824
+   ],
+   "box": [
+    1024,
+    1728,
+    1312,
+    1920
+   ],
+   "places": [
+    "American Invasion Fleet 2"
+   ],
+   "at": 1801,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "America 500",
+     "xy": [
+      144,
+      1200
+     ],
+     "box": [
+      0,
+      864,
+      288,
+      1536
+     ],
+     "built_at_start": [
+      2
+     ]
+    },
+    {
+     "kind": "deaths",
+     "side": 2,
+     "most": 0,
+     "what": "Start Location",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "The Americans have entered the war with full force and now their guns are headed for Europe to get rid of the Axis powers!!!"
+  },
+  {
+   "trigger": 170,
+   "side": 2,
+   "units": [
+    [
+     8,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Veteran Flame Infantry"
+    ]
+   ],
+   "place": "Nomandy beach",
+   "xy": [
+    1424,
+    3264
+   ],
+   "box": [
+    1248,
+    3104,
+    1600,
+    3424
+   ],
+   "places": [
+    "Nomandy beach"
+   ],
+   "at": 1600,
+   "rounds": false,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Transport Vessel",
+     "building": false,
+     "place": "Nomandy beach",
+     "xy": [
+      1424,
+      3264
+     ],
+     "box": [
+      1248,
+      3104,
+      1600,
+      3424
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": ""
+  },
+  {
+   "trigger": 172,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 1700,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 174,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Troop Transport"
+    ]
+   ],
+   "place": "Athens 400",
+   "xy": [
+    4640,
+    5104
+   ],
+   "box": [
+    4416,
+    4864,
+    4864,
+    5344
+   ],
+   "places": [
+    "Athens 400"
+   ],
+   "at": null,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 1,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Athens 400",
+     "xy": [
+      4640,
+      5104
+     ],
+     "box": [
+      4416,
+      4864,
+      4864,
+      5344
+     ],
+     "built_at_start": [
+      2
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "We have captured some greek Cargo ships. Use these to bring much-needed troops to the African front!"
+  },
+  {
+   "trigger": 175,
+   "side": 1,
+   "units": [
+    [
+     8,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ]
+   ],
+   "place": "Italian Army",
+   "xy": [
+    3536,
+    3744
+   ],
+   "box": [
+    3392,
+    3648,
+    3680,
+    3840
+   ],
+   "places": [
+    "Italian Army"
+   ],
+   "at": 50,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "With aid from the Germans, the Italians have an army ready for invasions."
+  },
+  {
+   "trigger": 176,
+   "side": 1,
+   "units": [
+    [
+     20,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italian African Army",
+   "xy": [
+    3952,
+    6080
+   ],
+   "box": [
+    3776,
+    6016,
+    4128,
+    6144
+   ],
+   "places": [
+    "Italian African Army"
+   ],
+   "at": 250,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Italy prepares to take over Africa in hope of controling the Mediterranean Sea once again."
+  },
+  {
+   "trigger": 177,
+   "side": 1,
+   "units": [
+    [
+     12,
+     "Elite Soldier"
+    ]
+   ],
+   "place": "Italian Units",
+   "xy": [
+    5248,
+    5984
+   ],
+   "box": [
+    5184,
+    5920,
+    5312,
+    6048
+   ],
+   "places": [
+    "Italian Units",
+    "Italian Units 2"
+   ],
+   "at": 445,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: New Troops have been trained for the art of Desert Warfare."
+  },
+  {
+   "trigger": 178,
+   "side": 1,
+   "units": [
+    [
+     4,
+     "Elite Battleship"
+    ],
+    [
+     6,
+     "Standard Fighter"
+    ]
+   ],
+   "place": "Italian Med. Navy",
+   "xy": [
+    3728,
+    4928
+   ],
+   "box": [
+    3552,
+    4800,
+    3904,
+    5056
+   ],
+   "places": [
+    "Italian Med. Navy"
+   ],
+   "at": 610,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reconnasaince shows British naval activity in the Meditterranean. Our fleet  has been activated - use it with caution!"
+  },
+  {
+   "trigger": 179,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 1200,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 180,
+   "side": 5,
+   "units": [
+    [
+     6,
+     "Combat Tank"
+    ],
+    [
+     8,
+     "Elite Soldier"
+    ]
+   ],
+   "place": "Russian Revenge",
+   "xy": [
+    7344,
+    3040
+   ],
+   "box": [
+    7136,
+    2880,
+    7552,
+    3200
+   ],
+   "places": [
+    "Russian Revenge"
+   ],
+   "at": 1460,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "After long fighting in this second world war, the Russian are preparing troops to invade Germany once and for all to end this global problem!!!"
+  },
+  {
+   "trigger": 182,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ],
+    [
+     4,
+     "Medium Artillery"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italy Draft",
+   "xy": [
+    4192,
+    4000
+   ],
+   "box": [
+    3936,
+    3904,
+    4448,
+    4096
+   ],
+   "places": [
+    "Italy Draft"
+   ],
+   "at": 1245,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: New Troops have been trained for support of the Axis fronts in Europe."
+  },
+  {
+   "trigger": 183,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": 900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 184,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": 1200,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 185,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     2,
+     "Battleship"
+    ],
+    [
+     24,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters",
+    "Reserves"
+   ],
+   "at": 1501,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Spies have reported that a large American fleet is preparing to attack we must set defenses quickly."
+  },
+  {
+   "trigger": 187,
+   "side": 1,
+   "units": [
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italian Defensive Force",
+   "xy": [
+    2928,
+    4144
+   ],
+   "box": [
+    2848,
+    4096,
+    3008,
+    4192
+   ],
+   "places": [
+    "Italian Defensive Force"
+   ],
+   "at": 1440,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Italy is being targeted by Allied forces, a small defensive force has been created to safeguard the country."
+  },
+  {
+   "trigger": 188,
+   "side": 1,
+   "units": [
+    [
+     4,
+     "Italian Carrier"
+    ]
+   ],
+   "place": "Italian Fleet",
+   "xy": [
+    3040,
+    4896
+   ],
+   "box": [
+    2880,
+    4800,
+    3200,
+    4992
+   ],
+   "places": [
+    "Italian Fleet"
+   ],
+   "at": 1550,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "The Italians prepare a fleet to offense on the Allies and declare victory in the Mediterranean Sea"
+  },
+  {
+   "trigger": 189,
+   "side": 2,
+   "units": [
+    [
+     20,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Ireland 300",
+   "xy": [
+    736,
+    2080
+   ],
+   "box": [
+    480,
+    1984,
+    992,
+    2176
+   ],
+   "places": [
+    "Ireland 300"
+   ],
+   "at": 1000,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Men",
+     "building": false,
+     "place": "Ireland Control",
+     "xy": [
+      608,
+      2208
+     ],
+     "box": [
+      384,
+      1952,
+      832,
+      2464
+     ],
+     "built_at_start": [
+      2,
+      6
+     ]
+    },
+    {
+     "kind": "has",
+     "side": 7,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Ireland Control",
+     "xy": [
+      608,
+      2208
+     ],
+     "box": [
+      384,
+      1952,
+      832,
+      2464
+     ],
+     "built_at_start": [
+      2,
+      6
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Amidst threats from the Irish that they would open up their seaports to the Axis powers, Britian has sent a containment force to deal with the problem and ensure the safety of western Britain."
+  },
+  {
+   "trigger": 189,
+   "side": 7,
+   "units": [
+    [
+     20,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Ireland Control",
+   "xy": [
+    608,
+    2208
+   ],
+   "box": [
+    384,
+    1952,
+    832,
+    2464
+   ],
+   "places": [
+    "Ireland Control"
+   ],
+   "at": 1000,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 2,
+     "least": 1,
+     "what": "Men",
+     "building": false,
+     "place": "Ireland Control",
+     "xy": [
+      608,
+      2208
+     ],
+     "box": [
+      384,
+      1952,
+      832,
+      2464
+     ],
+     "built_at_start": [
+      2,
+      6
+     ]
+    },
+    {
+     "kind": "has",
+     "side": 7,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "Ireland Control",
+     "xy": [
+      608,
+      2208
+     ],
+     "box": [
+      384,
+      1952,
+      832,
+      2464
+     ],
+     "built_at_start": [
+      2,
+      6
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Amidst threats from the Irish that they would open up their seaports to the Axis powers, Britian has sent a containment force to deal with the problem and ensure the safety of western Britain."
+  },
+  {
+   "trigger": 191,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ],
+    [
+     4,
+     "Medium Artillery"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italy Draft",
+   "xy": [
+    4192,
+    4000
+   ],
+   "box": [
+    3936,
+    3904,
+    4448,
+    4096
+   ],
+   "places": [
+    "Italy Draft"
+   ],
+   "at": 1945,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: All available units have been brought together\\n\\nin a last ditch attempt to push forward the Axis fronts in Europe."
+  },
+  {
+   "trigger": 192,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 2700,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 193,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": 2000,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 194,
+   "side": 0,
+   "units": [
+    [
+     4,
+     "Heavy Tank"
+    ],
+    [
+     4,
+     "German Medium Tank"
+    ]
+   ],
+   "place": "Reserves",
+   "xy": [
+    3232,
+    3504
+   ],
+   "box": [
+    3072,
+    3424,
+    3392,
+    3584
+   ],
+   "places": [
+    "Reserves"
+   ],
+   "at": 2200,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 195,
+   "side": 0,
+   "units": [
+    [
+     4,
+     "Heavy Tank"
+    ],
+    [
+     4,
+     "German Medium Tank"
+    ]
+   ],
+   "place": "Reserves",
+   "xy": [
+    3232,
+    3504
+   ],
+   "box": [
+    3072,
+    3424,
+    3392,
+    3584
+   ],
+   "places": [
+    "Reserves"
+   ],
+   "at": 2900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 196,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": 3000,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 197,
+   "side": 0,
+   "units": [
+    [
+     4,
+     "Heavy Tank"
+    ],
+    [
+     4,
+     "German Medium Tank"
+    ]
+   ],
+   "place": "Reserves",
+   "xy": [
+    3232,
+    3504
+   ],
+   "box": [
+    3072,
+    3424,
+    3392,
+    3584
+   ],
+   "places": [
+    "Reserves"
+   ],
+   "at": 3600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 198,
+   "side": 0,
+   "units": [
+    [
+     12,
+     "German Messerschmitt"
+    ],
+    [
+     12,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "More German Fighters",
+   "xy": [
+    2768,
+    2992
+   ],
+   "box": [
+    2592,
+    2816,
+    2944,
+    3168
+   ],
+   "places": [
+    "More German Fighters"
+   ],
+   "at": 4000,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 199,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 3600,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 200,
+   "side": 2,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ],
+    [
+     12,
+     "English Spitfire"
+    ]
+   ],
+   "place": "ZSpitfire",
+   "xy": [
+    1376,
+    2464
+   ],
+   "box": [
+    1152,
+    2240,
+    1600,
+    2688
+   ],
+   "places": [
+    "ZSpitfire"
+   ],
+   "at": 4600,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "commands",
+     "side": 2,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true
+    }
+   ],
+   "money": 0,
+   "text": "America's Lend-Lease program enables us to provide increased airpower to the allied cause"
+  },
+  {
+   "trigger": 201,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Light Fighter"
+    ]
+   ],
+   "place": "ZMoscow Air",
+   "xy": [
+    6448,
+    1328
+   ],
+   "box": [
+    6336,
+    1248,
+    6560,
+    1408
+   ],
+   "places": [
+    "ZMoscow Air"
+   ],
+   "at": 1800,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "A small air strike force has been created for use against the Nazi invaders."
+  },
+  {
+   "trigger": 202,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 1900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 203,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 2600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 204,
+   "side": 5,
+   "units": [
+    [
+     2,
+     "Battleship"
+    ]
+   ],
+   "place": "ZMoscow Air",
+   "xy": [
+    6448,
+    1328
+   ],
+   "box": [
+    6336,
+    1248,
+    6560,
+    1408
+   ],
+   "places": [
+    "ZMoscow Air"
+   ],
+   "at": 2700,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Naval production has been stepped up."
+  },
+  {
+   "trigger": 205,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Light Fighter"
+    ]
+   ],
+   "place": "ZMoscow Air",
+   "xy": [
+    6448,
+    1328
+   ],
+   "box": [
+    6336,
+    1248,
+    6560,
+    1408
+   ],
+   "places": [
+    "ZMoscow Air"
+   ],
+   "at": 2800,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "A small air strike force has been created for use against the Nazi invaders."
+  },
+  {
+   "trigger": 206,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 3000,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 207,
+   "side": 5,
+   "units": [
+    [
+     8,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 3600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 208,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ],
+    [
+     4,
+     "Medium Artillery"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italy Draft",
+   "xy": [
+    4192,
+    4000
+   ],
+   "box": [
+    3936,
+    3904,
+    4448,
+    4096
+   ],
+   "places": [
+    "Italy Draft"
+   ],
+   "at": 2300,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: All available units have been brought together\\n\\nin a last ditch attempt to push forward the Axis fronts in Europe."
+  },
+  {
+   "trigger": 209,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 2200,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 210,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 2600,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 211,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 2900,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 212,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 3300,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 213,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 3600,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 214,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 4000,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 215,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 4300,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 216,
+   "side": 5,
+   "units": [
+    [
+     12,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZRussian Tank",
+   "xy": [
+    7408,
+    1952
+   ],
+   "box": [
+    7168,
+    1792,
+    7648,
+    2112
+   ],
+   "places": [
+    "ZRussian Tank"
+   ],
+   "at": 4000,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "More Tanks have been produced for the war with Germany."
+  },
+  {
+   "trigger": 217,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ],
+    [
+     4,
+     "Medium Artillery"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italy Draft",
+   "xy": [
+    4192,
+    4000
+   ],
+   "box": [
+    3936,
+    3904,
+    4448,
+    4096
+   ],
+   "places": [
+    "Italy Draft"
+   ],
+   "at": 2900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: All available units have been brought together\\n\\nin a last ditch attempt to push forward the Axis fronts in Europe."
+  },
+  {
+   "trigger": 218,
+   "side": 1,
+   "units": [
+    [
+     6,
+     "Heavy Tank"
+    ],
+    [
+     12,
+     "Elite Soldier"
+    ],
+    [
+     4,
+     "Medium Artillery"
+    ],
+    [
+     8,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Italy Draft",
+   "xy": [
+    4192,
+    4000
+   ],
+   "box": [
+    3936,
+    3904,
+    4448,
+    4096
+   ],
+   "places": [
+    "Italy Draft"
+   ],
+   "at": 3900,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "REPORT FROM ROME: All available units have been brought together\\n\\nin a last ditch attempt to push forward the Axis fronts in Europe."
+  },
+  {
+   "trigger": 219,
+   "side": 7,
+   "units": [
+    [
+     6,
+     "Light MG Infantry"
+    ],
+    [
+     18,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "ZSpanish Army",
+   "xy": [
+    848,
+    5136
+   ],
+   "box": [
+    704,
+    5024,
+    992,
+    5248
+   ],
+   "places": [
+    "ZSpanish Army"
+   ],
+   "at": 1800,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Reserves have been called up to continue to fight against the Allies."
+  },
+  {
+   "trigger": 220,
+   "side": 7,
+   "units": [
+    [
+     6,
+     "Light MG Infantry"
+    ],
+    [
+     18,
+     "Veteran Infantry"
+    ],
+    [
+     6,
+     "Combat Tank"
+    ]
+   ],
+   "place": "ZSpanish Army",
+   "xy": [
+    848,
+    5136
+   ],
+   "box": [
+    704,
+    5024,
+    992,
+    5248
+   ],
+   "places": [
+    "ZSpanish Army"
+   ],
+   "at": 2800,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Industrial capacity has been stepped up for a final push against the Allies."
+  },
+  {
+   "trigger": 221,
+   "side": 0,
+   "units": [
+    [
+     4,
+     "Heavy Tank"
+    ],
+    [
+     4,
+     "German Medium Tank"
+    ]
+   ],
+   "place": "Reserves",
+   "xy": [
+    3232,
+    3504
+   ],
+   "box": [
+    3072,
+    3424,
+    3392,
+    3584
+   ],
+   "places": [
+    "Reserves"
+   ],
+   "at": 4600,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Due to the large number of losses the we have suffered, reserve forces have been brought into action."
+  },
+  {
+   "trigger": 222,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Light Fighter"
+    ]
+   ],
+   "place": "Factory 1",
+   "xy": [
+    5360,
+    1776
+   ],
+   "box": [
+    5216,
+    1664,
+    5504,
+    1888
+   ],
+   "places": [
+    "Factory 1"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 1",
+     "xy": [
+      5360,
+      1776
+     ],
+     "box": [
+      5216,
+      1664,
+      5504,
+      1888
+     ],
+     "built_at_start": [
+      5
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 1 --> Heavy Tanks + Soldiers + Aircraft"
+  },
+  {
+   "trigger": 224,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Light Fighter"
+    ]
+   ],
+   "place": "Factory 2",
+   "xy": [
+    7232,
+    2928
+   ],
+   "box": [
+    7040,
+    2816,
+    7424,
+    3040
+   ],
+   "places": [
+    "Factory 2"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 2",
+     "xy": [
+      7232,
+      2928
+     ],
+     "box": [
+      7040,
+      2816,
+      7424,
+      3040
+     ],
+     "built_at_start": [
+      5
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 2 --> Heavy Tanks + Soldiers + Aircraft"
+  },
+  {
+   "trigger": 226,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Light Fighter"
+    ]
+   ],
+   "place": "Factory 3",
+   "xy": [
+    6512,
+    1376
+   ],
+   "box": [
+    6368,
+    1280,
+    6656,
+    1472
+   ],
+   "places": [
+    "Factory 3"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 3",
+     "xy": [
+      6512,
+      1376
+     ],
+     "box": [
+      6368,
+      1280,
+      6656,
+      1472
+     ],
+     "built_at_start": [
+      5
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 3 --> Heavy Tanks + Soldiers + Aircraft"
+  },
+  {
+   "trigger": 228,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "Standard Fighter"
+    ]
+   ],
+   "place": "Factory 4",
+   "xy": [
+    3504,
+    1280
+   ],
+   "box": [
+    3328,
+    1184,
+    3680,
+    1376
+   ],
+   "places": [
+    "Factory 4"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 4",
+     "xy": [
+      3504,
+      1280
+     ],
+     "box": [
+      3328,
+      1184,
+      3680,
+      1376
+     ],
+     "built_at_start": [
+      4
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 4 --> Heavy Tanks + Aircraft"
+  },
+  {
+   "trigger": 230,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "Light Fighter"
+    ]
+   ],
+   "place": "Factory 5",
+   "xy": [
+    544,
+    5024
+   ],
+   "box": [
+    416,
+    4896,
+    672,
+    5152
+   ],
+   "places": [
+    "Factory 5"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 5",
+     "xy": [
+      544,
+      5024
+     ],
+     "box": [
+      416,
+      4896,
+      672,
+      5152
+     ],
+     "built_at_start": [
+      7
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 5 --> Heavy Tanks + Aircraft"
+  },
+  {
+   "trigger": 232,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Heavy Tank"
+    ],
+    [
+     2,
+     "German Messerschmitt"
+    ]
+   ],
+   "place": "Factory 6",
+   "xy": [
+    2880,
+    4112
+   ],
+   "box": [
+    2720,
+    4000,
+    3040,
+    4224
+   ],
+   "places": [
+    "Factory 6"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 6",
+     "xy": [
+      2880,
+      4112
+     ],
+     "box": [
+      2720,
+      4000,
+      3040,
+      4224
+     ],
+     "built_at_start": [
+      1
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 6 --> Heavy Tanks + Aircraft"
+  },
+  {
+   "trigger": 234,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Medium Artillery"
+    ],
+    [
+     6,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Factory 7",
+   "xy": [
+    4400,
+    4128
+   ],
+   "box": [
+    4224,
+    4032,
+    4576,
+    4224
+   ],
+   "places": [
+    "Factory 7"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 7",
+     "xy": [
+      4400,
+      4128
+     ],
+     "box": [
+      4224,
+      4032,
+      4576,
+      4224
+     ],
+     "built_at_start": [
+      1
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 7 --> Soldiers + Artillery"
+  },
+  {
+   "trigger": 236,
+   "side": null,
+   "units": [
+    [
+     2,
+     "Medium Artillery"
+    ],
+    [
+     4,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Factory 8",
+   "xy": [
+    5584,
+    4832
+   ],
+   "box": [
+    5440,
+    4704,
+    5728,
+    4960
+   ],
+   "places": [
+    "Factory 8"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 8",
+     "xy": [
+      5584,
+      4832
+     ],
+     "box": [
+      5440,
+      4704,
+      5728,
+      4960
+     ],
+     "built_at_start": [
+      6
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 8 --> Soldiers + Artillery"
+  },
+  {
+   "trigger": 238,
+   "side": null,
+   "units": [
+    [
+     6,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Factory 9",
+   "xy": [
+    2016,
+    5760
+   ],
+   "box": [
+    1888,
+    5664,
+    2144,
+    5856
+   ],
+   "places": [
+    "Factory 9"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 9",
+     "xy": [
+      2016,
+      5760
+     ],
+     "box": [
+      1888,
+      5664,
+      2144,
+      5856
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 9 --> Soldiers"
+  },
+  {
+   "trigger": 240,
+   "side": null,
+   "units": [
+    [
+     6,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Factory 10",
+   "xy": [
+    4464,
+    1104
+   ],
+   "box": [
+    4320,
+    992,
+    4608,
+    1216
+   ],
+   "places": [
+    "Factory 10"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 10",
+     "xy": [
+      4464,
+      1104
+     ],
+     "box": [
+      4320,
+      992,
+      4608,
+      1216
+     ],
+     "built_at_start": [
+      0
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 10 --> Soldiers"
+  },
+  {
+   "trigger": 242,
+   "side": null,
+   "units": [
+    [
+     1,
+     "Battleship"
+    ]
+   ],
+   "place": "Factory 11",
+   "xy": [
+    1440,
+    3488
+   ],
+   "box": [
+    1280,
+    3392,
+    1600,
+    3584
+   ],
+   "places": [
+    "Factory 11"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 11",
+     "xy": [
+      1440,
+      3488
+     ],
+     "box": [
+      1280,
+      3392,
+      1600,
+      3584
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 11 -->!! Battleships !!"
+  },
+  {
+   "trigger": 244,
+   "side": null,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     2,
+     "Heavy Tank"
+    ]
+   ],
+   "place": "Factory 12",
+   "xy": [
+    7376,
+    4144
+   ],
+   "box": [
+    7232,
+    4032,
+    7520,
+    4256
+   ],
+   "places": [
+    "Factory 12"
+   ],
+   "at": null,
+   "rounds": true,
+   "repeats": true,
+   "if": [
+    {
+     "kind": "has",
+     "side": null,
+     "least": 1,
+     "what": "Heavy Industry",
+     "building": true,
+     "place": "Factory 12",
+     "xy": [
+      7376,
+      4144
+     ],
+     "box": [
+      7232,
+      4032,
+      7520,
+      4256
+     ],
+     "built_at_start": [
+      6
+     ]
+    },
+    {
+     "kind": "has",
+     "side": null,
+     "most": 30,
+     "what": "Men",
+     "building": false,
+     "place": "Factory 12",
+     "xy": [
+      7376,
+      4144
+     ],
+     "box": [
+      7232,
+      4032,
+      7520,
+      4256
+     ],
+     "built_at_start": [
+      6
+     ]
+    }
+   ],
+   "money": 0,
+   "text": "Factory 12 -->Soldiers + Heavy Tanks"
+  },
+  {
+   "trigger": 289,
+   "side": 5,
+   "units": [
+    [
+     2,
+     "Battleship"
+    ]
+   ],
+   "place": "ZMoscow Air",
+   "xy": [
+    6448,
+    1328
+   ],
+   "box": [
+    6336,
+    1248,
+    6560,
+    1408
+   ],
+   "places": [
+    "ZMoscow Air"
+   ],
+   "at": 4100,
+   "rounds": false,
+   "repeats": false,
+   "if": [],
+   "money": 0,
+   "text": "Naval production has been stepped up."
+  },
+  {
+   "trigger": 290,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 4700,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 291,
+   "side": 3,
+   "units": [
+    [
+     4,
+     "Veteran Infantry"
+    ],
+    [
+     4,
+     "Elite Soldier"
+    ],
+    [
+     2,
+     "Combat Tank"
+    ],
+    [
+     2,
+     "French Medium Tank"
+    ]
+   ],
+   "place": "ZFrenchMideast",
+   "xy": [
+    7328,
+    5168
+   ],
+   "box": [
+    7200,
+    5024,
+    7456,
+    5312
+   ],
+   "places": [
+    "ZFrenchMideast"
+   ],
+   "at": 5100,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 3,
+     "least": 1,
+     "what": "Buildings",
+     "building": true,
+     "place": "France middle east",
+     "xy": [
+      7136,
+      5136
+     ],
+     "box": [
+      6784,
+      4832,
+      7488,
+      5440
+     ],
+     "built_at_start": [
+      3
+     ]
+    }
+   ],
+   "money": 500,
+   "text": "More troops have been brought into action"
+  },
+  {
+   "trigger": 297,
+   "side": 6,
+   "units": [
+    [
+     3,
+     "Combat Tank"
+    ],
+    [
+     1,
+     "Heavy Defensive Artillery"
+    ],
+    [
+     10,
+     "Veteran Infantry"
+    ]
+   ],
+   "place": "Turkish Reinforcements II",
+   "xy": [
+    5648,
+    4800
+   ],
+   "box": [
+    5568,
+    4736,
+    5728,
+    4864
+   ],
+   "places": [
+    "Turkish Reinforcements II",
+    "Turkish Reinforcements I",
+    "Turkish Reinforcements III"
+   ],
+   "at": null,
+   "rounds": false,
+   "repeats": false,
+   "if": [
+    {
+     "kind": "has",
+     "side": 6,
+     "most": 1,
+     "what": "Fortification",
+     "building": true,
+     "place": "Ankara 200",
+     "xy": [
+      5936,
+      4704
+     ],
+     "box": [
+      5632,
+      4512,
+      6240,
+      4896
+     ],
+     "built_at_start": [
+      6
+     ]
+    },
+    {
+     "kind": "has",
+     "side": "allies",
+     "least": 1,
+     "what": "Any unit",
+     "building": false,
+     "place": "Ankara 200",
+     "xy": [
+      5936,
+      4704
+     ],
+     "box": [
+      5632,
+      4512,
+      6240,
+      4896
+     ],
+     "built_at_start": [
+      6
+     ]
+    }
+   ],
+   "money": 0,
+   "text": ""
+  }
+ ]
+}

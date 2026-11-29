@@ -247,6 +247,8 @@ def selftest(path):
     general.General(anthropic.Anthropic(api_key="not-a-real-key"))
     team.ChatEars(anthropic.Anthropic(api_key="not-a-real-key"))
     trial.load_map()
+    from bot import schedule
+    assert schedule.load(), "data/schedule.json is not packed in"
     numbers._load()
     clock.templates()
     from bot import places, settings_view
