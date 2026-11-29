@@ -114,7 +114,12 @@ is how the board would know; the third is a proposal only.
 - Named situations (of phase 0's list, those that can be told from
   what is seen): Russia "the enemy at the massing place", "no money"
   (50 minerals at most for a whole round), "the fleet is down to a
-  few"; Norway "Finland not taken by 2:30". Named only.
+  few", "two hits lost in a row at one front" (both judged lost, the
+  later the last sent); Norway "Finland not taken by 2:30", "the
+  Dropships did not come back" (home after a drop with half or fewer of
+  those that flew on the key), "the Starport is gone" and "the Barracks
+  is gone" (where it came down shows none of our colour, and the view's
+  rectangle is not over it). Named only.
 - In the log: one line every 15 seconds, and a line when something
   changes that an enemy is part of. A place passing between ours, the
   allies' and nobody's (men walking through) is not written.
@@ -135,13 +140,13 @@ Read off recordings (not live):
   Romania from Germany's to ours at 6:01; Serbia from Italy's to ours
   at 7:51; then Hungary and Prague, and "our men by Munich are falling
   fast: 149 pixels to 54, the supply down 52" at 9:15.
-- Still rough: on Russia's side a few places flicker between "ours" and
-  "fought over" (Leningrad, Cairo, Munich) for reasons not yet looked
-  into; a loss is sometimes put down to the wrong place (the supply is
-  one number for the whole map: Norway's "our men by Oslo are falling
-  fast" at 8:04 was men boarding while others died elsewhere); and the
-  supply is read off the recorder's pictures less surely than off the
-  bot's own.
+- Still rough: a loss is sometimes put down to the wrong place (the
+  supply is one number for the whole map: Norway's "our men by Oslo are
+  falling fast" at 8:04 was men boarding while others died elsewhere);
+  and the supply is read off the recorder's pictures less surely than
+  off the bot's own. (Leningrad and Cairo going between "ours" and
+  "fought over" was the capital beacons, fixed after trial 47; Munich
+  and the others that change often are where the fighting was.)
 
 Three things turned up that pass for an enemy's colour on the minimap
 and are not one: the view's own white rectangle, the computer player's

@@ -570,3 +570,58 @@ def test_the_round_s_gifts_go_to_whoever_holds_the_factory():
     assert ("board: the round's gifts from the map at the tax: Russia: 2 Heavy Tank, "
             "2 Veteran Infantry, 2 Light Fighter by Leningrad") in lines
     assert not any("round's gifts" in l for l in b.look(held, 40.0, 130.0))   # once a round
+
+
+def test_the_trouble_signs_of_phase_0_that_were_missing():
+    """Russia: two hits in a row lost at one front. Norway: the Dropships
+    did not come back; the Starport or the Barracks is gone (where it
+    came down shows none of our colour). Named in the log only."""
+    m, b, home = setup()
+    st = trial.State()
+    same = dict(trial.board_situations(st))["two hits lost in a row at one front"]
+    st.sent_at = ["Berlin 1000", "Konigsberg 200"]
+    st.lost_hits = [(1, "Berlin 1000")]
+    assert same(b) is None
+    st.lost_hits.append((2, "Konigsberg 200"))
+    assert same(b) == "hits 1 and 2 (Berlin and Konigsberg) both lost in the east"
+    st.sent_at.append("Warsaw 200")                 # the next hit is on its way
+    assert same(b) is None
+    st.sent_at = ["Berlin 1000", "Romania 300"]
+    st.lost_hits = [(1, "Berlin 1000"), (2, "Romania 300")]
+    assert same(b) is None                          # two fronts
+    st.sent_at = ["Romania 300", "Berlin 1000", "Hungary 200"]
+    st.lost_hits = [(1, "Romania 300"), (3, "Hungary 200")]
+    assert same(b) is None                          # not in a row
+    # Norway's Dropships
+    ns = norway.State()
+    signs = dict(norway.board_situations(ns, m))
+    back = signs["the Dropships did not come back"]
+    assert back(b) is None
+    ns.drops, ns.cycle, ns.drop_sent, ns.drop_count = 1, "home", 8, 3
+    assert back(b) == "3 on the key after drop 1, of 8 that flew"
+    ns.drop_count = 6
+    assert back(b) is None
+    ns.cycle, ns.drop_count = "out", 3
+    assert back(b) is None                          # still away
+    # a building gone: none of our colour where it came down
+    gone = signs["the Barracks is gone"]
+    assert gone(b) is None                          # not landed yet
+    ns.landed.add("Barracks")
+    ns.at["Barracks"] = (140.0, 33.0)
+    xy = (140 * T, 33 * T)
+    looks(b, screen(buildings=home, ours=[xy]), 40.0)
+    assert gone(b) is None
+    looks(b, screen(buildings=home), 50.0)
+    assert gone(b) == "none of our colour where it stood (140, 33)"
+    # under a line of the view's rectangle nothing can be told
+    below = (xy[0], xy[1] + 8 * live.MAP_PX[1] / live.DRAWN["height"])
+    looks(b, screen(buildings=home, view=below), 60.0)
+    assert b.under_view(xy, 2) and gone(b) is None
+    # the Starport comes down on Russia's at Murmansk
+    port = norway.russia_starport(m)
+    ns.landed.add("Starport")
+    starport = signs["the Starport is gone"]
+    looks(b, screen(buildings=home, ours=[(port["x"], port["y"])]), 70.0)
+    assert starport(b) is None
+    looks(b, screen(buildings=home), 80.0)
+    assert starport(b).startswith("none of our colour where it stood")

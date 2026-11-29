@@ -286,6 +286,7 @@ class State:
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
+        self.drop_sent = 0              # Dropships on the key when the last drop flew
         self.drops = self.marines = self.repairs = self.repair_i = 0
         self.trained_at = self.repair_at = -1e9
         self.barracks_rally = self.scvs_home = False
@@ -3109,6 +3110,7 @@ def launch(io, watch, mapdata, st, picture):
     st.cycle, st.cycle_at = "out", io.now() + far / DROP_SPEED + UNLOAD_TIME
     st.cycle_far = far
     st.drops += 1
+    st.drop_sent = st.drop_count        # how many flew (for the board)
     st.last_go, st.redrop = st.go, False
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
@@ -4052,7 +4054,7 @@ def board_facts(io, st):
     return out
 
 
-def board_situations(st):
+def board_situations(st, mapdata=None):
     """The situations of the plan's phase 0 that Norway can name from
     what it sees. Named in the log only: nothing is done about them."""
     def finland(b):
@@ -4062,7 +4064,41 @@ def board_situations(st):
                 f"{b.count_in(0, FINLAND)} of Germany's pixels there, "
                 f"{b.count_in('ours', FINLAND)} of our men's")
 
-    return [("Finland", finland)]
+    def not_back(b):
+        # home after a drop with few of those that flew still on the key
+        sent = getattr(st, "drop_sent", 0)
+        if not st.drops or st.cycle != "home" or not sent:
+            return None
+        if st.drop_count > sent * BACK_SHARE:
+            return None
+        return f"{st.drop_count} on the key after drop {st.drops}, of {sent} that flew"
+
+    def gone(kind):
+        def test(b):
+            # where it came down shows none of our colour (and the view's
+            # rectangle, which hides what is under it, is not over it)
+            if kind not in st.landed:
+                return None
+            if kind in st.at:
+                x, y = st.at[kind][0] * T, st.at[kind][1] * T
+            elif kind == "Starport":
+                port = russia_starport(mapdata or trial.load_map())
+                x, y = port["x"], port["y"]
+            else:
+                return None
+            if b.under_view((x, y), GONE_REACH) or b.count_near("own", (x, y), GONE_REACH):
+                return None
+            return f"none of our colour where it stood ({int(x) // T}, {int(y) // T})"
+        return test
+
+    return [("Finland", finland), ("the Dropships did not come back", not_back),
+            ("the Starport is gone", gone("Starport")),
+            ("the Barracks is gone", gone("Barracks"))]
+
+
+BACK_SHARE = 0.5               # of the Dropships that flew, this share or fewer
+                               # back on the key: they did not come back
+GONE_REACH = 2                 # minimap pixels round a building's middle looked at
 
 
 def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
@@ -4089,7 +4125,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     st.board = situation.Board(
         mapdata, watch, first, SLOT, BOARD_HOSTILE, BOARD_ALLIES,
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
-        situations=board_situations(st), round_of=trial.round_timer,
+        situations=board_situations(st, mapdata), round_of=trial.round_timer,
         schedule=timetable.load())
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:

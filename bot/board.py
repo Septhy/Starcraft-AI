@@ -223,6 +223,7 @@ class Board:
         self.ours = self.theirs = self.friends = self.raid = None   # pixels a city
         self.standing = self.start_buildings
         self.masks = {}
+        self.outline = None             # the view's rectangle at the last look
         self.holders, self.attacked, self.losing = {}, {}, {}
         self.present = set()            # (city, side) standing there now
         self.alarms = {name: Fact() for name, _ in self.situations}
@@ -300,6 +301,16 @@ class Board:
         c, r = live.to_drawn(*map_xy)
         return int(m[max(r - reach, 0):r + reach + 1, max(c - reach, 0):c + reach + 1].sum())
 
+    def under_view(self, map_xy, reach):
+        """True if the view's rectangle, at the last look, lies within
+        `reach` minimap pixels of a map point: what is under it cannot
+        be told."""
+        if self.outline is None:
+            return False
+        c, r = live.to_drawn(*map_xy)
+        return bool(self.outline[max(r - reach, 0):r + reach + 1,
+                                 max(c - reach, 0):c + reach + 1].any())
+
     def look(self, picture, now, clock=None):
         """Bring the board up to date from a picture. Returns the lines
         for the log (changes, and the board's line when it is due)."""
@@ -310,6 +321,7 @@ class Board:
         self.looked, self.looks, self.clock = now, self.looks + 1, clock
         mm = self.minimap(picture)
         rect = live.view_rect(mm)
+        self.outline = live.view_outline(mm, rect=rect)
         own, by_slot, hostile = self._sides(mm, rect)
         units = own & ~self.watch.buildings
         self.masks = {"ours": units, "own": own, "hostile": hostile, **by_slot}

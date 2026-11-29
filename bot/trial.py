@@ -175,6 +175,7 @@ class State:
         self.orders_sent = 0       # counts hit orders, to walk along FRONT
         self.flown = set()         # barracks (tiles) that have been flown off
         self.sent_at = []          # the target of each hit so far
+        self.lost_hits = []        # (hit number, target) of each hit judged lost
         self.flights_done = set()
         self.balkan_start = 0      # Axis pixels in the Balkans at the start
         self.capped = False        # supply was at its limit at the last look
@@ -4184,6 +4185,7 @@ def fight(io, watch, mapdata, st, picture):
             io.click(*live.minimap_point(*fleet_spot()), button="right")
             io.sleep(0.04)
         st.air_home = True
+        st.lost_hits.append((len(st.sent_at), battle.target))
         io.log(f"hit at {battle.target} is being lost: {orders} groups of "
                f"survivors and the air pulled back to the massing place")
         return orders
@@ -7090,8 +7092,29 @@ def board_situations(st):
         n, most = a.counts[-1][1], max(c for _, c in a.counts)
         return f"{n} Scouts left of {most}" if n <= FLEET_FEW and 2 * n <= most else None
 
+    def same_front(b):
+        # the last two hits sent, both judged lost, on one front (until
+        # the next hit goes)
+        if len(st.lost_hits) < 2:
+            return None
+        (n1, t1), (n2, t2) = st.lost_hits[-2:]
+        front = team_rules.front_of(t2)
+        if n2 != n1 + 1 or n2 != len(st.sent_at) or team_rules.front_of(t1) != front:
+            return None
+        return (f"hits {n1} and {n2} ({b_plain(t1)} and {b_plain(t2)}) both lost "
+                f"{FRONT_WORDS.get(front, front)}")
+
     return [("the enemy at the massing place", at_the_mass),
-            ("no money", no_money), ("the fleet is down to a few", few_scouts)]
+            ("no money", no_money), ("the fleet is down to a few", few_scouts),
+            ("two hits lost in a row at one front", same_front)]
+
+
+FRONT_WORDS = {"east": "in the east", "balks": "in the Balkans"}
+
+
+def b_plain(name):
+    """"Berlin 1000" -> "Berlin"."""
+    return situation._plain(name)
 
 
 HEAR_EVERY = 0.5               # seconds between readings of the clock and chat
