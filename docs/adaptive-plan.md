@@ -57,7 +57,7 @@ is how the board would know; the third is a proposal only.
 
 | Situation | Known by | Proposed answer |
 |---|---|---|
-| Norway: Finland not taken | Red still stands there and few of ours are left near it, or it is past 2:30 | Stop ordering the attack. Bring whoever is left to Kiruna. Carry on with what does not need Finland (depots, marines, mines at Oslo). Go again with the next season's reinforcements. |
+| Norway: Finland not taken | A German building still stands in Helsinki's area at 1:07 on the clock (3:20 on the first round's countdown): the map then gives Germany 24 elite marines there (phase 1b). Or red still stands there and few of ours are left near it. | Stop ordering the attack. Bring whoever is left to Kiruna. Carry on with what does not need Finland (depots, marines, mines at Oslo). Go again with the next season's reinforcements. |
 | Norway: the Dropships do not come back | Few or none on their key after a drop | Build up to the number again before the next drop; do not launch with fewer than a stated least. |
 | Norway: home attacked (Oslo, the camp, Kiruna) | Axis colour by our buildings, seen twice | Men at home defend; loading waits; a drop already out carries on. |
 | Norway: the Starport or the Barracks is lost | Its key selects nothing | Another building takes its part where one can; else said to the allies in chat. |
@@ -150,6 +150,58 @@ ping and for "under attack". They are in `docs/eyes-notes.md`. The
 first was a fault in Russia's older rules too (it counted as enemy
 round the fleet in a dogfight) and is fixed for all of them.
 
+## Phase 1b: the map's schedule, on the board
+
+The map's triggers say when every side gets its reinforcements, heroes
+and taxes, and a strong player knows much of it by experience (the
+owner's rule that Finland must be clear by 3:25 on the countdown is one
+such trigger). The map file holds all of it.
+
+What the map file shows (read 29 November 2026 with
+`replay_tools/trig.py`):
+
+- 304 triggers; 137 of them create units. 93 of those fire at a set
+  game time, some only if the side then holds a place; 16 fire every
+  round on the countdown (with the tax), most of them only while a
+  certain building of the side stands at a place; the rest when a side
+  brings units somewhere or controls something.
+  No trigger uses a random switch: nothing on the map is left to
+  chance.
+- Game time runs 1.488 seconds to a second of the clock at the bottom
+  of the screen (measured on the round countdown before; checked again
+  on two of the map's messages in the recordings: "Reinforcements from
+  East Russia" at 167 game seconds was on screen at 1:55, the report
+  from Moscow at 128 game seconds at 1:30).
+- For example, for Germany: 24 elite marines at Helsinki at 1:07 if a
+  German building still stands there; 6 fighters, 6 siege tanks and 12
+  elite marines at the border by Warsaw at 4:29; 2 Battlecruisers and
+  12 elite marines south of Berlin at 6:43; 4 more fighters north of
+  Berlin at every round's tax while a building of Germany's stands
+  there; 12 more
+  fighters, 2 Battlecruisers and 24 elite marines at 16:49; 4 tank
+  heroes and 4 Dragoons at 24:38.
+
+To build:
+
+- A tool reads every unit-creating trigger into `data/schedule.json`:
+  who gets what, where, at what game time or countdown, and on what
+  condition (a place held, units brought, a switch other triggers set).
+- The board names the next reinforcements of every side, with the time
+  on the bot's clock and the place, and a line in the log as each comes
+  due ("Germany: 6 fighters, 6 siege tanks, 12 elite marines by Warsaw
+  in 30 s"). A condition on a place is judged from the board's own
+  "who holds it".
+- Log only, as the board. Later the jobs and the commander use it:
+  Norway's Finland deadline, Russia's fleet kept away from the border
+  at 4:29 unless it outnumbers six fighters, men at home when Germany's
+  invasion lands.
+- Done when: in a test game every Axis reinforcement the map gave was
+  named on the board before it came, at the right place.
+
+What it cannot know: what the players decide (whether a place is held
+at the moment is seen on the board, not foretold), and units the
+players build or bring themselves.
+
 ## Phase 2: jobs that know when they have failed (Norway first)
 
 - Each block of Norway's loop becomes a job with four parts: applies
@@ -193,6 +245,34 @@ round the fleet in a dogfight) and is fixed for all of them.
   while a hit is sent, no ground orders while the air fights.
 - Done when: the longest stretch without an order to the fleet in a
   fight is under five seconds, and a hit is sent no slower than now.
+
+## Phase 4b: teamwork
+
+What exists: Russia takes twelve orders from the allies, each starting
+with "@R" ("@R hit east", "@R go east in 2", "@R bring air", "@R
+status" and the rest), and says where its hits go ("gone east"). Norway
+takes "@N drop <city>" and Russia's "gone east" and "gone balks". The
+chat is read off the screen by the model, so all of it needs the API
+key.
+
+To build:
+
+- The allies' other lines (for example "germany attacking oslo") read
+  as information onto the board, never as orders. Only a line starting
+  with the country's own address is an order (the owner's rule; "@Reset"
+  is still not one).
+- An agreed time kept as a job with a deadline. When the bot cannot
+  keep it (the mass too small, the enemy at home), it tells the allies
+  once, plainly, and says when it can.
+- Norway says what it does: the drop on its way, Finland failed and the
+  army regrouping (phase 0's answers already say "tell the allies").
+- Done when: in a test game every change of plan the allies would need
+  to know was said in chat within ten seconds, and no line that was not
+  addressed was taken as an order.
+
+Limits: the model misreads now and then (trial 69: one ally's name read
+in two colours); a line typed takes the keyboard for a second or two;
+a free-form line is never certain, so it informs and never commands.
 
 ## Phase 5: the commander
 
@@ -248,9 +328,11 @@ the bot already writes after a game stay as they are.
 |---|---|---|
 | 0: the situations and answers | none (the owner) | no |
 | 1: the board, in the log | 1 | no |
+| 1b: the map's schedule, in the log | 1 | no |
 | 2: jobs that can fail (Norway) | 1 to 2 | only when something fails |
 | 3: the chooser (Norway) | 1 to 2 | timing |
 | 4: Russia, with air turns | 3 to 5 | yes |
+| 4b: teamwork | 1 to 2 | in what is said and when |
 | 5: the commander | 2 to 4 | in unlisted situations |
 | 6: the playbook | set aside | - |
 
@@ -269,43 +351,71 @@ and answers quickly. Four layers, each with its own measure:
 How adaptable the bot is at any time is the number of facts it reads
 times the number of jobs it has. Both grow a piece at a time.
 
+## The seven parts it needs, and what cannot be built
+
+The owner asked, 29 November 2026, whether everything the bot needs
+besides its eyes fits this plan. It does:
+
+| Part | Where in this plan | What can be built | What cannot |
+|---|---|---|---|
+| Doing two things at once | Phases 3 and 4 | Short turns between jobs; the fleet ordered every 2 to 3 s in a fight while a hit is sent | True simultaneity: one cursor, one view; every switch costs a key, perhaps a view move and a look. Needs the owner's rule on air and ground changed |
+| Acting on what it knows | Phases 2 to 5 read the board | Every decision from the board's facts, two looks agreeing | Acting on a fact before it has held in live games: the board's rough spots (places flickering, a loss put down to the wrong place) are fixed first |
+| Reflexes | Phase 2 | Every step a job that knows done, failed and what follows | Answers nobody has given: the owner's phase 0 answers, Finland first |
+| Judgement | Phase 5 | A strong model ranks the jobs from the board as text | Instant answers (it takes seconds, and the bot never waits for it); playing without the API key (the fixed urgencies stand then); a cost known before it is measured |
+| Knowing the map's schedule | Phase 1b | Every scripted reinforcement, hero and tax, before it comes | What the players decide; what they build themselves |
+| Teamwork | Phase 4b | Information from the allies' lines; agreed times kept or the allies told | Certainty about a free-form line; any of it without the API key |
+| Games | Every step ends with one | Logs that say what the bot believed and why, so each game teaches more | Playing the real game here (no StarCraft in the cloud machine; the simulated games test the logic only) |
+
+Also out of reach, whatever the plan: learning between games (set aside
+by the owner, and there is no way to play this map thousands of times
+faster than real time), and any way into the game but the screen,
+mouse and keyboard (Remastered has no interface for programs in online
+games, and the owner's rules keep the bot to private games, without
+tricks).
+
 ## The order of all the work (with the Norway and Russia plans)
 
 One list for everything open, in the order recommended to the owner.
 Each step ends with a test game.
 
 1. **Prove what is built.** A game of Norway and a game of Russia on
-   build 44e5a25, and what they show is fixed first: Norway's loading
-   and orders, Russia's strike on Battlecruisers and the tax spots have
-   not been played live. Nothing is built on parts that have not held
-   in a game.
+   the latest build (b606d57 on 29 November 2026), and what they show
+   is fixed first: Norway's loading and orders, Russia's strike on
+   Battlecruisers, the tax spots, the board and the new eyes have not
+   been played live. Nothing is built on parts that have not held in a
+   game.
 2. **The board, in the log only** (phase 1), for both countries. It
    changes nothing in play, and every later game is then easier to
    read: what the bot believed, second by second. *Built 29 November
    2026 at the owner's word, before the games of step 1; the next game
    of either country is its first live trial.*
-3. **Norway: jobs that can fail, then the chooser** (phases 2 and 3).
+3. **The map's schedule on the board** (phase 1b), log only. Cheap,
+   changes nothing in play, and the jobs after it use it (Finland's
+   deadline at 1:07 is the first).
+4. **Norway: jobs that can fail, then the chooser** (phases 2 and 3).
    Norway first: it is the smaller script, it is the reference for new
    factions, and the owner's own example (Finland) is there. Needs the
    answers of phase 0 for Norway.
-4. **Russia on the chooser, with air turns** (phase 4). This is at once
+5. **Russia on the chooser, with air turns** (phase 4). This is at once
    the largest open point of the air plan (orders to the fleet between
    the ground's boxes, all game) and Russia's adaptability. With it:
    the faster look at the fleet (the selected Scouts' life bars, as
    Norway finds its Dropships) and the Scouts following our own units.
    Needs the owner's rule on air and ground taking turns changed.
-5. **Reading everything that shoots up**: enemy fighters, Goliaths,
+6. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
-   screen, and can run beside steps 3 and 4. *Germany's fighters and
+   screen, and can run beside steps 4 and 5. *Germany's fighters and
    Germany's and Italy's tanks are read since 29 November 2026, from
    the recordings held (`docs/eyes-notes.md`). Still wanted on a
    recording: Goliaths, Dragoons, Italy's marines and Wraiths, anything
    of Spain's.*
-6. **Russia's ground and money as jobs**: the hit arriving together
+7. **Russia's ground and money as jobs**: the hit arriving together
    (formed up short of the front, sent in as one), the tax shuttle (a
    building in before each tax and out after), depots by SCV.
-7. **The commander** (phase 5), last: it is only as good as the facts
+8. **Teamwork** (phase 4b): the allies' lines as information, agreed
+   times kept or the allies told, Norway saying what it does.
+9. **The commander** (phase 5), last: it is only as good as the facts
    and jobs under it.
 
 Along the way, as every round so far: what each test game shows is
