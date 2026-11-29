@@ -110,7 +110,11 @@ def test_the_view_rectangle_and_the_beacons_are_not_the_white_player():
     view on the minimap is as pale as the computer player's colour, and
     the beacon in the middle of most cities is that player's building."""
     m = trial.load_map()
-    assert len(m["beacons"]) == 77
+    assert len(m["beacons"]) == 77 + 14          # placed, and made by the triggers
+    # (the "capitals": trial 47, the one at Leningrad, made at the start
+    # for the computer player, kept Leningrad flipping between ours and
+    # "fought over" for the whole game)
+    assert [5136, 1632] in m["beacons"][77:]
     s = place(m, "Smolensk 200")
     beacon = min(m["beacons"], key=lambda p: (p[0] - s["x"]) ** 2 + (p[1] - s["y"]) ** 2)
     assert abs(beacon[0] - s["x"]) < 5 * T and abs(beacon[1] - s["y"]) < 5 * T
@@ -126,6 +130,81 @@ def test_the_view_rectangle_and_the_beacons_are_not_the_white_player():
     lines = looks(b, raid, 20.0)
     assert any("the enemy is at our buildings by Smolensk" in x for x in lines)
     assert "board: Smolensk: ours -> fought over" in lines
+
+
+def whole(name):
+    """A whole screen, black but for a drawn minimap cut from a
+    recorder's picture (tests/data), and the minimap's top border."""
+    a = Image.new("RGB", tuple(live.SCREEN))
+    a.paste(Image.open(os.path.join(DATA, name)).convert("RGB"),
+            (live.DRAWN["left"], live.DRAWN["top"]))
+    mm = live.MINIMAP
+    border = Image.new("RGB", (mm["width"], 1), (200, 200, 200))
+    a.paste(border, (mm["left"], mm["top"] - 1))
+    return a
+
+
+def red_of(a):
+    return np.abs(a - np.array(SLOT_COLOURS[0][1])).max(axis=2) < board.COLOUR_REACH
+
+
+def test_the_view_rectangle_over_our_own_men_is_found_and_left_out():
+    """Trial 47, 1:17: the view's rectangle lay over our own men at
+    Leningrad and Smolensk. Drawn over their green it is a pale green
+    (180 to 200, 255, 180 to 200), too green to be found as white; in
+    one picture in twenty it was not found, and its pieces were counted
+    as the white player beside our buildings ("the enemy is at our
+    buildings by Leningrad (58 pixels)", with no enemy near)."""
+    pic = whole("minimap_rect_over_ours_trial47.png")
+    a = live._drawn(pic)
+    assert live._rect_in(a.min(axis=2) >= live.PALE[0]) is None      # not as white
+    rect = live.view_rect(a)
+    assert rect is not None
+    assert [abs(v - w) <= 1 for v, w in zip(rect, (169, 72, 202, 88))] == [True] * 4
+    around = (slice(66, 95), slice(163, 209))       # the rectangle and a few pixels round it
+    watch = live.Watch.__new__(live.Watch)
+    assert not any(163 <= c < 209 and 66 <= r < 95
+                   for c, r in watch.others(pic, [live.WHITE_SLOT]))
+    m, b, home = setup()
+    assert int(b._sides(a, rect)[1][6][around].sum()) == 0
+    # the right side is masked to its last column (view_rect's right is
+    # one past it): no sliver of it is left
+    outline = live.view_outline(a)
+    assert outline[75:86, rect[2] - 3].all()
+
+
+def test_germany_s_mass_at_berlin_is_not_taken_for_the_game_s_markers():
+    """Trial 47, 11:30: Germany's men and buildings packed at Berlin.
+    The first rule for the game's markers took any straight run of eight
+    pixels for one, hid nearly all of Germany's red there, and the board
+    had Berlin going from Germany to the white player and back. A marker
+    is a thin line, 28 long or more; a mass is thick both ways."""
+    a = live._drawn(whole("minimap_berlin_trial47.png"))
+    red = red_of(a)
+    m, b, home = setup()
+    berlin = b.regions.around == b.regions.index[
+        next(n for n in b.regions.names if n.startswith("Berlin"))]
+    total = int((red & berlin).sum())
+    assert total >= 200
+    any_run = ((board._runs(red) >= 8) | (board._runs(red.T).T >= 8)) & red
+    assert int((any_run & berlin).sum()) > 0.9 * total            # the first rule
+    assert int((board._bars(red) & berlin).sum()) < 0.05 * total
+
+
+def test_the_game_s_under_attack_marker_is_not_the_enemy():
+    """Trial 46, 5:37: the game drew "under attack" in red, Germany's
+    colour: bars closing in from the minimap's edges into a hollow
+    square. Read as Germany, it was an attack on our buildings by
+    Leningrad and Smolensk for a few seconds. Its lines and the two
+    pixels round them (its corners and frayed ends) are left out; of
+    Germany's own red beside it, almost nothing is."""
+    before = red_of(live._drawn(whole("minimap_alert_before_trial46.png")))
+    now = red_of(live._drawn(whole("minimap_alert_trial46.png")))
+    marker = now & ~board._spread(before, 1)          # red now that was not before
+    assert int(marker.sum()) > 500
+    bars = board._bars(now)
+    assert int((marker & ~bars).sum()) <= 0.03 * int(marker.sum())
+    assert int((before & bars).sum()) <= 0.03 * int(before.sum())
 
 
 def test_the_enemy_beside_our_buildings_is_named_and_named_gone():

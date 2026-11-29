@@ -52,7 +52,7 @@ recording with them on screen would do it.
 | Italy's Goliath | trial 43, 18:17: one | one picture |
 | Italy's Wraith (grey, blue stripes) | trial 45, 2:14: one | one picture; it has no gold, so the Scout rule does not fit it |
 | Germany's Dragoon (a gold walker, red body; it shoots at aircraft) | trial 45, 2:08 to 2:14 and 4:28; trial 46, 12:04 | about nine bodies; mostly read as nothing, once as a fighter |
-| Germany's Photon Cannon | trial 46, 13:23: one | one picture |
+| Germany's Photon Cannon | trial 46, 13:23: one; trial 47, 11:47: one, read once as a fighter (gold, with red) | two pictures; read as a fighter it only makes a strike less likely |
 | Bunkers, turrets, other buildings | many | They are in the map file by place; what still stands is judged on the minimap (`standing_guns`) |
 
 ## Never seen in any recording
@@ -83,18 +83,44 @@ an enemy's colour on the minimap.
    lies right under the rectangle cannot be seen at all, so a turret or
    bunker there is taken to be standing (`standing_guns`): the fleet
    keeps off it as before.
+   Over our own men the rectangle is drawn a pale green (180 to 200,
+   255, 180 to 200), too green to pass for white, and in one picture
+   in twenty (trial 47) it was not found; its pieces were counted as
+   the white player beside our buildings ("the enemy is at our
+   buildings by Leningrad (58 pixels)"). It is looked for again with
+   that pale green taken as well (`live.PALE`), which found it in 182
+   of the 186 pictures of trials 46 and 47 where it had been missed:
+   all of its usual size, and the six looked at by eye each on the
+   rectangle. Its right side is masked from its last column: a sliver
+   of it had been left showing.
 2. **The beacons.** The computer player owns 77 beacons, one in the
    middle of most cities. They show in its colour (about nine pixels
    each) but are scenery. The map data lists them now
-   (`data/af40.json`, "beacons") and the board leaves them out.
+   (`data/af40.json`, "beacons") and the board leaves them out. Its
+   triggers make fourteen more at the start, one in each capital
+   ("Capital City 1" to "14"); the one at Leningrad kept Leningrad
+   going between ours and "fought over" all through trial 47. The map
+   data lists those after the others.
    Russia's older rules still count them where they count the white
    player (`HOSTILE`); they were tuned that way and have worked, and
    are left alone until a game shows otherwise.
 3. **The game's own markers.** A ping (yellow, Spain's colour) and
    "under attack" (red, Germany's) are drawn as bars closing into a
-   hollow square. The board leaves out anything in an unbroken straight
-   line of eight pixels or more. (Trial 46, 5:37: 53 and 59 "enemy"
-   pixels at Leningrad and Smolensk for a few seconds.)
+   hollow square. (Trial 46, 5:37: 53 and 59 "enemy" pixels at
+   Leningrad and Smolensk for a few seconds.) The board leaves out
+   what lies in a thin straight line (at most five thick) of 28 pixels
+   or more, and the two pixels round it (its corners and frayed ends):
+   of the marker in that picture 11 pixels of 643 are left, of
+   Germany's own red beside it 9 of 728 are taken. The first rule took
+   any unbroken run of eight for a marker, and in trial 47 it hid
+   nearly all of Germany's red at Berlin (Berlin went from Germany to
+   the white player and back); this one takes 1 in 100 there on
+   average, and none at the start of a game.
+
+Replayed over the recordings of trials 46 and 47 with all three: one
+attack on our buildings in each game, the real one in the Caucasus at
+1:32 (our supply fell 23); a third fewer changes written (61 and 90),
+the rest at the front where the fighting was.
 
 Also: a wreck with blue lamps stands at Russia's massing place in every
 game. It is why no blue Battlecruisers are read.

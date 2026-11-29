@@ -766,3 +766,65 @@ with the eyes and the board before the next trials).
 
 Not played yet: both of these, and the three changes of the section
 above.
+
+## Trial 47 (build b606d57, 19.8 min): the first strikes, beside the guns
+
+What the game showed:
+
+- The fleet went for Battlecruisers twice, the first strikes played.
+  At 2:00, "1 Battlecruiser seen, 2 men round them, 6 Scouts of ours:
+  nothing covers them, the fleet goes for them". Two Scouts were lost
+  in five seconds, at 2:05 "8 men round them: too many men", and at
+  2:07 the fleet was lost from sight. The ship lived. At 11:37, "2
+  Battlecruisers seen, 3 men round them, 4 Scouts of ours: nothing
+  covers them" (four to two passed the odds of 1.5); by 11:52 three
+  Scouts were left of seven.
+- Both times the ships hung over the German line by Konigsberg: one
+  to five tiles from a bunker, with a Missile Turret within seven. The
+  rule looked at men and fighters round the ships, not at the guns.
+- The guard between the fights worked: a step back at 7:21, home at
+  half the Scouts at 9:00. About sixteen Scouts were lost in the game.
+
+The map's own numbers (its unit settings, read from the map file; the
+weapons placed by the game's weapon list, which four weapons that kept
+their usual numbers confirm): a Battlecruiser ("Battle ship") takes
+700 at armour 5, and its guns do 70 to the ground and 50 to aircraft;
+our Scout ("Light Fighter") takes 220 and 40 shields at armour 3, and
+does two missiles of 20; Germany's gold Scouts ("German Messerschmitt")
+take 200 and 80 at armour 4; a Missile Turret's missile does 40, twice
+for every shot of a Battlecruiser; a bunker holds infantry that do 14 a
+shot. Counted shot by shot, each side on one target at a time:
+
+| Scouts on ships | Scouts left | ships left |
+|---|---|---|
+| 3 on 1 | 2 | 0 |
+| 4 on 1 | 4 | 0 |
+| 3 on 2 | 0 | 2 |
+| 4 on 2 | 1 | 0 |
+| 6 on 2 | 5 | 0 |
+| 6 on 4 | 0 | 3 |
+| 8 on 4 | 3 | 0 |
+| 12 on 4 | 10 | 0 |
+
+A turret alone kills a Scout in about four and a half seconds, a bunker
+of four infantry in about four.
+
+Built:
+
+- A standing turret or bunker of the enemy's within eight tiles of the
+  ships keeps the fleet off them: "a turret or bunker beside them, the
+  fleet holds off" (`strike_choice`, `strike_guns`). Standing means the
+  map file lists it and its place still shows his colour on the
+  minimap, or lies under the view's rectangle. On the recorder's
+  pictures of both strikes the fleet now holds off.
+- At least two Scouts to a ship (it was one and a half): below that
+  every Scout is lost. Eight still go for the four ships of trial 45,
+  as the owner asked.
+- Whether a gun stands is told by looking round its place, not by
+  walking through every enemy pixel (0.1 ms, was 9; the same answer on
+  300 minimaps).
+
+Open: in this game every ship the fleet saw stood by a gun, so with
+these rules there would have been no strike at all. Whether Germany's
+ships ever stand clear of its guns where our army fights is for the
+next game to show.

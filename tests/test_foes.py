@@ -75,6 +75,78 @@ def test_the_fleet_goes_for_battlecruisers_only_when_it_pays():
     assert trial.strike_choice(ships, (900, 400), 8, fighters=2)[0] is not None
 
 
+def test_the_fleet_goes_only_with_two_scouts_to_a_battlecruiser():
+    """Trial 47. In this map a Battlecruiser takes 700 and does 50 to an
+    aircraft; counted shot by shot, three Scouts on two such ships, or
+    six on four, are all lost and the ships live. At two Scouts to a ship
+    they win, so eight still go for four (trial 45, as the owner asked)."""
+    two = foes.Reading([(600, 300, 2)], [])
+    body, words = trial.strike_choice(two, (900, 400), 4)
+    assert body is not None
+    body, words = trial.strike_choice(foes.Reading([(600, 300, 2), (640, 330, 1)], []), (900, 400), 5)
+    assert body is None and "too many ships for them" in words       # 5 to 3 ships
+    four = foes.Reading([(600, 300, 2), (700, 340, 2)], [])
+    assert trial.strike_choice(four, (900, 400), 8)[0] is not None   # 8 to 4: go
+    assert trial.strike_choice(four, (900, 400), 7)[0] is None       # 7 to 4: no
+
+
+def test_no_strike_on_battlecruisers_beside_a_turret_or_bunker():
+    """Trial 47, 2:00 and 11:37, the first strikes played: both went for
+    Battlecruisers a few tiles from a German bunker or turret, and the
+    Scouts were lost. On the recorder's picture of the first, the ship is
+    read and nothing else covers it, but a bunker and a turret the
+    minimap still shows stand within reach: the fleet holds off."""
+    m = trial.load_map()
+    pic = picture("foes_strike_bunker_trial47.jpg")
+    cam = live.camera_from_minimap(pic)
+    assert cam is not None
+    seen = foes.read(pic, trial.own_buildings_on_screen(cam))
+    assert seen.ships >= 1
+    body, words = trial.strike_choice(seen, live.CENTRE, 6)
+    assert body is not None and "nothing covers them" in words      # as it went then
+    watch = live.Watch.__new__(live.Watch)
+    guns = trial.strike_guns(watch, pic, m, cam)
+    body, words = trial.strike_choice(seen, live.CENTRE, 6, None, guns)
+    assert body is None and "a turret or bunker beside them, the fleet holds off" in words
+    # a gun farther off than STRIKE_GUNS, or none, lets it go
+    ships = foes.Reading([(600, 300, 1)], [])
+    tile = live.TILE_PX
+    beside = [(600 + 5 * tile, 300)]
+    far = [(600 + 9 * tile, 300), (600, 300 - 9 * tile)]
+    assert trial.strike_choice(ships, (900, 400), 6, None, beside)[0] is None
+    assert trial.strike_choice(ships, (900, 400), 6, None, far)[0] is not None
+    assert trial.strike_choice(ships, (900, 400), 6, None, [])[0] is not None
+
+
+def test_a_gun_the_minimap_no_longer_shows_does_not_hold_the_fleet_off():
+    """The map file lists the guns the enemy starts with; one whose place
+    shows none of his colours any more is taken to be destroyed. With no
+    minimap to tell by, every one is taken to stand."""
+    m = trial.load_map()
+    cam = (100 * 32, 80 * 32)
+    real = trial.axis_guns
+    gun = (102 * 32, 82 * 32)
+    trial.axis_guns = lambda mapdata: [gun]
+    try:
+        class Shows:
+            def __init__(self, pixels):
+                self.pixels = pixels
+
+            def others(self, picture, slots):
+                return set(self.pixels)
+
+            def hidden(self, picture):
+                return set()
+        c, r = live.to_drawn(*gun)
+        standing = Shows({(c + 1, r), (c, r + 1)})
+        gone = Shows({(c + 9, r)})
+        assert trial.strike_guns(standing, "pic", m, cam) == [live.on_screen(*gun, cam)]
+        assert trial.strike_guns(gone, "pic", m, cam) == []
+        assert trial.strike_guns(None, None, m, cam) == [live.on_screen(*gun, cam)]
+    finally:
+        trial.axis_guns = real
+
+
 def test_germany_s_scouts_are_read_as_fighters_and_ours_are_not():
     """Trial 44, 1:31: a pack of Germany's Scouts (gold, with red pods)
     over a beacon and one more below it, seven or eight in all, and three

@@ -259,13 +259,31 @@ def to_drawn(map_x, map_y):
             int(map_y / MAP_PX[1] * DRAWN["height"]))
 
 
+PALE = (190, 150)              # how pale the rectangle's pixels are: white,
+                               # and failing that, white over our own men
+                               # (trial 47: 180 to 200, 255, 180 to 200 where
+                               # it crossed them; the rectangle went unfound
+                               # in one picture in twenty, and its pieces were
+                               # taken for the white player)
+
+
 def view_rect(a):
     """The white rectangle on the drawn minimap that marks the view:
     (left, top, right, bottom) in drawn-minimap pixels, or None. `a` is
     the drawn minimap (_drawn). At the map's edge, where one side of the
     rectangle is cut off, the missing side is worked out and may lie
-    outside the map."""
-    white = a.min(axis=2) >= 190
+    outside the map. Looked for in white first, and if it is not found
+    so, again with the white drawn over our green men taken as well."""
+    least = a.min(axis=2)
+    for pale in PALE:
+        rect = _rect_in(least >= pale)
+        if rect is not None:
+            return rect
+    return None
+
+
+def _rect_in(white):
+    """view_rect in one mask of pale pixels."""
     runs = []
     # (a line of the rectangle is at least 24 long with gaps of at most
     # two pixels closed, so at least 12 of its pixels are white: rows
@@ -333,6 +351,10 @@ def view_outline(a, grow=2, rect=False):
         return out
     h, w = out.shape
     c0, r0, c1, r1 = (int(round(v)) for v in rect)
+    c1 -= 1                     # view_rect's right is one past the last
+                                # column (trial 47: the right side's inner
+                                # pixel was left showing, and counted as
+                                # the white player's)
     cols = slice(max(0, c0 - grow), max(0, c1 + grow + 1))
     rows = slice(max(0, r0 - grow), max(0, r1 + grow + 1))
     for r in (r0, r1):

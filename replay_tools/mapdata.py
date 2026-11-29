@@ -7,7 +7,10 @@ centre, in pixels of the map; one tile is 32 pixels) and where its
 starting units stand. Also every named
 place on the map, and the beacons (one stands in the middle of most
 cities; they belong to the computer player and show in its colour on
-the minimap, but they are scenery, not an enemy).
+the minimap, but they are scenery, not an enemy). The beacons the
+map's triggers make (the "capitals", one in each of fourteen capital
+cities, made for the computer player at the start) are listed after the
+placed ones.
 """
 import json
 import struct
@@ -58,6 +61,18 @@ for i in range(0, len(mrgn), 20):
     if name and r > l and b > t:
         places.append({"name": name, "x": (l + r) // 2, "y": (t + b) // 2,
                        "w": r - l, "h": b - t})
+# beacons made by the triggers: a Create Unit action (44, or 11 with
+# properties) of a beacon, at the middle of its location
+trig = sec["TRIG"][-1]
+for n in range(len(trig) // 2400):
+    t = trig[n * 2400:(n + 1) * 2400]
+    for i in range(64):
+        loc, _, _, _, _, _, uid, act = struct.unpack_from("<IIIIIIHB", t, 320 + i * 32)
+        if act in (11, 44) and uid in BEACONS and loc:
+            l, top, r, b = struct.unpack_from("<4I", mrgn, (loc - 1) * 20)
+            xy = [(l + r) // 2, (top + b) // 2]
+            if xy not in beacons:
+                beacons.append(xy)
 json.dump({"map": "WWII Euro - AF 4.0", "tiles": list(dim),
            "slots": {str(k): v for k, v in sorted(slots.items()) if k < 8},
            "places": places, "beacons": beacons},

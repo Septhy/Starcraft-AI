@@ -1615,6 +1615,32 @@ def test_the_fleet_holds_off_battlecruisers_with_men_under_them(monkeypatch):
     assert st.air.strikes == 0
 
 
+def test_the_fleet_holds_off_battlecruisers_beside_a_standing_gun(monkeypatch):
+    """Trial 47: both strikes went for ships beside a German bunker or
+    turret. A gun of his within STRIKE_GUNS tiles of the ships, that the
+    minimap still shows, keeps the fleet off them; once its place shows
+    none of his colours, the ships are attacked."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 420, fleet[1] - 60, 4)
+    cam = trial.view_centred_on(trial.fleet_spot())
+    gun = trial.screen_to_map(ship[0] - 3 * 72, ship[1] + 72, cam)
+    monkeypatch.setattr(trial, "axis_guns", lambda mapdata: [gun])
+    looks = [Reading([ship], [])] * 30 + [Reading()] * 300
+    st, io = strike_setup(monkeypatch, looks)
+    trial.dogfight(io, CoverWatch(set(), blob_at(gun, 9)), m, st, "Warsaw 200")
+    assert any("a turret or bunker beside them, the fleet holds off" in l for l in io.lines)
+    assert not any(c[2] == "left" and abs(c[0] - ship[0]) < 3 for c in io.clicks)
+    assert st.air.strikes == 0
+    # the same, with the gun gone from the minimap
+    st, io = strike_setup(monkeypatch, looks)
+    monkeypatch.setattr(trial, "ground_cover", lambda w, pic, xy: (0, 60))
+    trial.dogfight(io, CoverWatch(set(), set()), m, st, "Warsaw 200")
+    assert any("nothing covers them, the fleet goes for them" in l for l in io.lines)
+    assert st.air.strikes >= 1
+
+
 def test_a_strike_ends_when_half_the_scouts_are_lost(monkeypatch):
     """The owner's rule stands while striking: with half the Scouts dead
     they go home."""

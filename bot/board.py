@@ -55,8 +55,12 @@ COLOUR_REACH = 45               # how far a minimap pixel may be from a player's
 BEACON = 3                      # minimap pixels round a beacon's middle that are its
                                 # own (it is drawn four wide and five tall, a
                                 # pixel lower than its place in the map file)
-BAR = 8                         # minimap pixels in a straight unbroken line: a
-                                # marker the game drew, not units
+BAR = 28                        # minimap pixels in a straight unbroken line,
+BAR_THIN = 5                    # and at most this thick: a marker the game drew,
+                                # not units (its bright lines are one or two thick,
+                                # its sides 30 to 40 long)
+BAR_GROW = 2                    # pixels round such a line taken with it: its
+                                # corners, and its ends where the line frays
 NAMES = {0: "Germany", 1: "Italy", 2: "Britain", 3: "France", 4: "Norway",
          5: "Russia", 6: "white", 7: "Spain"}
 QUIET = {"ours", "allies", "nobody"}    # a place passing between these (our men
@@ -103,22 +107,36 @@ def _spread(mask, reach):
     return out
 
 
-def _bars(mask, long=BAR):
-    """The pixels of a mask that lie in a straight unbroken run of `long`
-    or more, across or down: the bars and the hollow square the game
-    draws on the minimap for a ping (yellow, as Spain) and for "under
-    attack" (red, as Germany). Units and buildings are dots and blobs
-    with dark edges between them."""
-    out = np.zeros_like(mask)
-    for m, o in ((mask, out), (mask.T, out.T)):
-        n = m.shape[1]
-        if n < long:
+def _runs(m):
+    """For every pixel of a mask, the length of the unbroken run across
+    (along its row) that it is part of; 0 where the mask is not set."""
+    out = np.zeros(m.shape, dtype=np.int32)
+    for r in range(m.shape[0]):
+        row = m[r]
+        if not row.any():
             continue
-        c = np.cumsum(np.pad(m, ((0, 0), (1, 0))).astype(np.int32), axis=1)
-        full = (c[:, long:] - c[:, :-long]) == long      # a run of `long` starts here
-        for k in range(long):
-            o[:, k:k + full.shape[1]] |= full
+        edges = np.diff(np.concatenate(([0], row.astype(np.int8), [0])))
+        starts, ends = np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]
+        for s0, e0 in zip(starts, ends):
+            out[r, s0:e0] = e0 - s0
     return out
+
+
+def _bars(mask, long=BAR, thin=BAR_THIN, grow=BAR_GROW):
+    """The pixels of a mask that lie in a thin straight line: at least
+    `long` unbroken across and at most `thin` thick down, or the other
+    way round, and those of the mask within `grow` of such a line. The
+    game draws such lines on the minimap for a ping (yellow, as Spain)
+    and for "under attack" (red, as Germany): bars that close in from
+    the edges into a hollow square. Units and buildings are blocks, and
+    a mass of them is thick both ways (trial 47: a rule that took any
+    run of eight for a line hid most of Germany's red at Berlin, and
+    Berlin went from Germany to the white player and back)."""
+    across, down = _runs(mask), _runs(mask.T).T
+    lines = ((across >= long) & (down <= thin)) | ((down >= long) & (across <= thin))
+    if grow and lines.any():
+        lines = _spread(lines, grow) & mask
+    return lines
 
 
 class Regions:

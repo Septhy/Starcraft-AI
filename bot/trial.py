@@ -6092,11 +6092,13 @@ def standing_guns(mapdata, hostile, hidden=()):
     place still shows his colour on the minimap. A gun whose place lies
     under the view's rectangle (`hidden`: nothing can be told there) is
     taken to be standing: the fleet keeps off it all the same."""
+    hostile = hostile if isinstance(hostile, (set, frozenset)) else set(hostile)
+    round_ = [(dc, dr) for dc in range(-GUN_STANDS, GUN_STANDS + 1)
+              for dr in range(-GUN_STANDS, GUN_STANDS + 1)]
     out = []
     for gx, gy in axis_guns(mapdata):
         c, r = live.to_drawn(gx, gy)
-        if any(abs(p[0] - c) <= GUN_STANDS and abs(p[1] - r) <= GUN_STANDS
-               for p in hostile) or (c, r) in hidden:
+        if any((c + dc, r + dr) in hostile for dc, dr in round_) or (c, r) in hidden:
             out.append((gx, gy))
     return out
 
@@ -6269,7 +6271,22 @@ FLEET_SEEN = 3                 # gold patches together that make the fleet
 # the front (four in the last, with not a man under them) and the fleet
 # kept back or went home.
 STRIKE_LEAST = 4               # Scouts: fewer do not go for a Battlecruiser
-STRIKE_ODDS = 1.5              # our Scouts to one Battlecruiser, at the least
+# Trial 47, the first strikes played: both went for ships one and two
+# tiles from a bunker or turret, and Scouts were lost. In this map
+# (its unit settings) a Battlecruiser takes 700 and its guns do 50 to an
+# aircraft; a Scout takes 260 and does 30 a volley to it; a Missile
+# Turret does 40, twice for every shot of a Battlecruiser. Counted shot
+# by shot, both sides on one target at a time: below two Scouts to a
+# ship every Scout is lost and the ships live (three on two, six on
+# four, seven on four); at two they win and lose about half (four on
+# two lose three, eight on four lose five); at three they lose one in
+# six. Two is kept, so that eight Scouts still go for the four
+# Battlecruisers of trial 45, as the owner asked.
+STRIKE_ODDS = 2                # our Scouts to one Battlecruiser, at the least
+STRIKE_GUNS = 8                # tiles from the ships within which a standing
+                               # turret or bunker of the enemy's keeps the
+                               # fleet off them (a turret reaches 7, and the
+                               # Scouts fire from 4)
 STRIKE_MEN = 1.0               # enemy men round the ships to one Scout, at most
 STRIKE_MEN_REACH = 5           # tiles round the ships those men are counted in
 STRIKE_FIGHTERS = 0.5          # enemy fighters to one of our Scouts, at most
@@ -6564,16 +6581,18 @@ def hit_gone(watch, picture, mapdata, fleet_xy):
     return len(ours) - len(near(ours, fleet_xy, 3)) < HIT_GONE
 
 
-def strike_choice(seen, fleet, scouts, fighters=None):
+def strike_choice(seen, fleet, scouts, fighters=None, guns=()):
     """What the fleet does about the Battlecruisers a picture shows (the
     owner, trial 45: it should commit when red's Battlecruisers have no
     marines under them and no fighters to protect them). `seen`: the
     enemy read off the picture (eyes/foes.py); `fleet`: where the fleet
     is on the screen; `fighters`: the enemy fighters the model last
     named, None if not known (those read off the picture itself are
-    counted as well). Returns (body, words): the body of ships
-    to attack (screen x, y, how many) or None, and what was seen with
-    the reason, '' when no ship is in view."""
+    counted as well); `guns`: the enemy's turrets and bunkers still
+    standing, as screen points for the same view (off the screen too).
+    Returns (body, words): the body of ships to attack (screen x, y,
+    how many) or None, and what was seen with the reason, '' when no
+    ship is in view."""
     if seen is None or not seen.bodies:
         return None, ""
     body = min(seen.bodies, key=lambda b: (b[0] - fleet[0]) ** 2
@@ -6599,7 +6618,25 @@ def strike_choice(seen, fleet, scouts, fighters=None):
     if fighters is not None and fighters > STRIKE_FIGHTERS * scouts:
         return None, words + (f", {fighters} enemy fighters: too many, the "
                               f"fleet holds off")
+    reach = STRIKE_GUNS * live.TILE_PX
+    if any((g[0] - body[0]) ** 2 + (g[1] - body[1]) ** 2 <= reach ** 2 for g in guns):
+        return None, words + ": a turret or bunker beside them, the fleet holds off"
     return body, words + ": nothing covers them, the fleet goes for them"
+
+
+def strike_guns(watch, picture, mapdata, cam):
+    """The enemy's turrets and bunkers that still stand, as screen points
+    for a camera (most of them off the screen), for strike_choice.
+    Without a minimap to tell by, every one he started with."""
+    guns = axis_guns(mapdata)
+    if watch is not None and picture is not None and hasattr(watch, "others"):
+        try:
+            under = getattr(watch, "hidden", None)
+            guns = standing_guns(mapdata, watch.others(picture, HOSTILE),
+                                 under(picture) if under else ())
+        except Exception:
+            guns = axis_guns(mapdata)
+    return [live.on_screen(gx, gy, cam) for gx, gy in guns]
 
 
 def covered(cover):
@@ -6745,7 +6782,8 @@ def dogfight(io, watch, mapdata, st, target):
         if seen is not None and seen.bodies:
             known = fighters_seen[0] \
                 if io.now() - fighters_seen[1] <= STRIKE_FRESH else None
-            body, words = strike_choice(seen, fleet, last_n or first, known)
+            body, words = strike_choice(seen, fleet, last_n or first, known,
+                                        strike_guns(watch, pic, mapdata, cam))
             said = (body is not None, seen.ships, words.rsplit(":", 1)[-1])
             if said != said_ships:
                 said_ships = said
