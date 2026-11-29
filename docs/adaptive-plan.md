@@ -462,13 +462,13 @@ Each step ends with a test game.
 3. **The map's schedule on the board** (phase 1b), log only. Cheap,
    changes nothing in play, and the jobs after it use it (Finland's
    deadline at 1:07 is the first).
-4. **Norway: jobs that can fail, then the chooser** (phases 2 and 3).
-   Norway first: it is the smaller script, it is the reference for new
-   factions, and the owner's own example (Finland) is there. Needs the
-   answers of phase 0 for Norway.
-5. **Russia on the chooser, with air turns** (phase 4). This is at once
-   the largest open point of the air plan (orders to the fleet between
-   the ground's boxes, all game) and Russia's adaptability. With it:
+4. **Norway's reflexes: jobs that can fail, then the chooser** (phases 2
+   and 3). Norway first: it is the smaller script, it is the reference
+   for new factions, and the owner's own example (Finland) is there.
+   Needs the answers of phase 0 for Norway.
+5. **Russia's reflexes: the chooser, with air turns** (phase 4). This is
+   at once the largest open point of the air plan (orders to the fleet
+   between the ground's boxes, all game) and Russia's adaptability. With it:
    the faster look at the fleet (the selected Scouts' life bars, as
    Norway finds its Dropships) and the Scouts following our own units.
    Needs the owner's rule on air and ground taking turns changed.
@@ -480,9 +480,10 @@ Each step ends with a test game.
    the recordings held (`docs/eyes-notes.md`). Still wanted on a
    recording: Goliaths, Dragoons, Italy's marines and Wraiths, anything
    of Spain's.*
-7. **Russia's ground and money as jobs**: the hit arriving together
-   (formed up short of the front, sent in as one), the tax shuttle (a
-   building in before each tax and out after), depots by SCV.
+7. **Russia's ground and money as jobs** (more reflexes): the hit
+   arriving together (formed up short of the front, sent in as one), the
+   tax shuttle (a building in before each tax and out after), depots by
+   SCV.
 8. **Teamwork** (phase 4b): the allies' lines as information, agreed
    times kept or the allies told, Norway saying what it does.
 9. **The commander** (phase 5): it is only as good as the facts and
