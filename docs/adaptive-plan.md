@@ -45,6 +45,11 @@ It has not been played live.
    facts every few seconds and sets which jobs matter most, for the
    situations no rule was written for.
 
+Beside these, and quicker than any of them: **reflexes** (phase 3c), the
+answers in a fight to what the screen shows, within a fraction of a
+second. Jobs and the chooser change the plan in seconds; reflexes act
+inside a fight between two looks.
+
 The same three first pieces are what Russia's air needs (short turns
 for the air between the ground's work), so they are built once for
 both.
@@ -418,8 +423,51 @@ the next game's log, read with `bench.py hands`, is the measure.
 Still open: the switch to the air is still one find by Ctrl+C (about
 0.7 s) before its first order; the hit's boxes stay at about 0.45 s;
 reading only the part of the screen a step needs is not done (a picture
-costs about 0.08 s with its reading); Norway's hands are left for its
-reflexes (step 6).
+costs about 0.08 s with its reading); Norway's hands are left for the
+reflexes of its drops (phase 3c).
+
+## Phase 3c: reflexes (in fights, on the screen)
+
+Added 29 November 2026. The owner: reflexes are how the bot answers in
+an engagement, on the game screen, within a fraction of a second. What
+this plan had called reflexes (jobs that know when they have failed,
+and the chooser: Finland not taken by 1:07, so the plan changes) is
+changing the plan; it keeps its own phases (2 to 4) and its own name.
+
+- A reflex is a sign read off the screen at a look (the eyes) and an
+  answer given at once (the hands). It is checked at every look of a
+  fight, inside whatever job runs the fight, and waits neither for the
+  chooser nor for the job's next turn.
+- How fast it can be: since the hands (phase 3b) the air fight looks
+  every 0.2 to 0.3 s. From a sign to the order: the look and its
+  reading about 0.15 s, a key and a click about 0.1 s; so about 0.25 to
+  0.3 s, a quick human's time (AlphaStar was held to about 0.35 s).
+- Russia's air first (the dogfight now looks fast enough):
+  - Scouts falling: two or more fewer of our Scouts on the screen (their
+    gold) between looks: a step back at once. (Now they are counted on
+    the keys every 4 s.)
+  - A turret or bunker in reach: the fleet within reach of one that
+    still stands: a hop out of it at once. (Now checked only before a
+    strike and for the waiting spot.)
+  - A Battlecruiser with nothing covering it comes into view: the
+    strike at once.
+  - Enemy fighters in view outnumbering ours: back at once.
+- Norway's drops next: the drop zone read as the Dropships come near;
+  a turret, a bunker or many men there: unloaded short of it, or turned
+  back. Dropships lost on the way: the rest turn back.
+- Later, with new eyes: health bars (a hurt unit pulled back, fire on
+  the weakest enemy), tanks in siege mode (kept out of their reach),
+  Dragoons and Goliaths (they shoot up).
+- Each reflex is written in the log with the time from the look to its
+  order. The test bench reads each sign off the recordings and says
+  when the reflex would have fired, so one that fires on a sign that
+  is not there is found before a game.
+- Done when: in a live fight every sign is answered within 0.3 s of the
+  look that shows it, and on the recordings no reflex fires on a sign
+  that is not there more than once in twenty.
+- From the owner: little. What comes first when two signs disagree (a
+  Battlecruiser uncovered while Scouts are falling), if the order given
+  here is not right.
 
 ## Phase 4: Russia on the same pieces
 
@@ -604,6 +652,7 @@ own Russia games.
 | 2: jobs that can fail (Norway) | 1 to 2 | only when something fails |
 | 3: the chooser (Norway) | 1 to 2 | timing |
 | 3b: hands | 1 to 2 | speed |
+| 3c: reflexes in fights | 1 to 2 | yes: how the fleet and the drops answer in a fight |
 | 4: Russia, with air turns | 3 to 5 | yes |
 | 4b: teamwork | 1 to 2 | in what is said and when |
 | 4c: foresight | 1 to 2 | in when the reflexes act |
@@ -616,15 +665,16 @@ own Russia games.
 
 The owner's aim, 29 November 2026: an AI that adapts and answers
 quickly, and, once that is done, learns from good players' replays
-(phase 6). Six layers, each with its own measure:
+(phase 6). Seven layers, each with its own measure:
 
 | Layer | What it gives | Measure to reach |
 |---|---|---|
 | Eyes | What the bot can know: its own troops, the enemy's ships, men, fighters and tanks, and next his Goliaths, turrets and bunkers | Every fact on the board read in under a tenth of a second, two looks agreeing |
 | Hands | Fast, sure control of the game | A switch between jobs under half a second; bursts of orders as quick as the strongest player's |
+| Reflexes | Answers in a fight, on the screen, within a fraction of a second | From a sign on the screen to the order in under 0.3 s |
 | Board | One up-to-date picture of the game | Brought up to date every one to two seconds; a failure named within 10 s |
 | Foresight | What comes next: the map's schedule, who wins a fight, where an army is heading | Every scripted arrival named before it comes; a fight called right a minute before its end most of the time |
-| Jobs and chooser | The reflexes: the right job gets the next turn | A turn of 1.5 s at most; an urgent job answered within 5 s; the fleet ordered every 2 to 3 s in a fight |
+| Jobs and chooser | Changing the plan: the right job gets the next turn | A turn of 1.5 s at most; an urgent job answered within 5 s; the fleet ordered every 2 to 3 s in a fight |
 | Commander | Judgement where no rule was written | A ranking of the jobs every 5 to 10 s; the bot never waits for it |
 
 How adaptable the bot is at any time is the number of facts it reads
@@ -642,7 +692,8 @@ foresight and a test bench.
 |---|---|---|---|
 | Doing two things at once | Phases 3 and 4 | Short turns between jobs; the fleet ordered every 2 to 3 s in a fight while a hit is sent | True simultaneity: one cursor, one view; every switch costs a key, perhaps a view move and a look. Needs the owner's rule on air and ground changed |
 | Acting on what it knows | Phases 2 to 5 read the board | Every decision from the board's facts, two looks agreeing | Acting on a fact before it has held in live games: the board's rough spots (places flickering, a loss put down to the wrong place) are fixed first |
-| Reflexes | Phase 2 | Every step a job that knows done, failed and what follows | Answers nobody has given: the owner's phase 0 answers, Finland first |
+| Changing the plan | Phase 2 | Every step a job that knows done, failed and what follows | Answers nobody has given: the owner's phase 0 answers, Finland first |
+| Reflexes | Phase 3c | Answers in a fight within about 0.3 s of a sign on the screen: Scouts falling, a turret in reach, a Battlecruiser uncovered, fighters outnumbering, a defended drop zone | Quicker than a look and an order (about 0.25 s); anything the eyes cannot read yet: health bars, shots in the air, tanks in siege mode |
 | Judgement | Phase 5 | A strong model ranks the jobs from the board as text | Instant answers (it takes seconds, and the bot never waits for it); playing without the API key (the fixed urgencies stand then); a cost known before it is measured |
 | Knowing the map's schedule | Phase 1b | Every scripted reinforcement, hero and tax, before it comes | What the players decide; what they build themselves |
 | Teamwork | Phase 4b | Information from the allies' lines; agreed times kept or the allies told | Certainty about a free-form line; any of it without the API key |
@@ -681,36 +732,43 @@ Each step ends with a test game.
 5. **Hands** (phase 3b): faster, surer control. The turns of the next
    two steps cost a switch each, so the switches are made cheap first;
    kept up with every later step.
-6. **Norway's reflexes: jobs that can fail, then the chooser** (phases 2
-   and 3). Norway first: it is the smaller script, it is the reference
-   for new factions, and the owner's own example (Finland) is there.
-   Needs the answers of phase 0 for Norway.
-7. **Russia's reflexes: the chooser, with air turns** (phase 4). This is
+6. **Reflexes in fights** (phase 3c): answers on the screen within
+   about 0.3 s. Russia's air first (since the hands, the dogfight looks
+   every 0.2 to 0.3 s), then Norway's drops. Needs little from the
+   owner; checked on the test bench, then in a Russia game.
+7. **Norway's plan changes: jobs that can fail, then the chooser**
+   (phases 2 and 3). Norway first: it is the smaller script, it is the
+   reference for new factions, and the owner's own example (Finland) is
+   there. The jobs and the chooser are built as one module every
+   country uses (as the eyes are); each country adds only its own jobs
+   and its own table of answers. Needs the answers of phase 0 for
+   Norway.
+8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.
    With it: the faster look at the fleet (the selected Scouts' life
    bars, as Norway finds its Dropships) and the Scouts following our
    own units. Needs the owner's rule on air and ground taking turns
    changed.
-8. **Reading everything that shoots up**: enemy fighters, Goliaths,
+9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
-   screen, and can run beside steps 6 and 7. *Germany's fighters and
+   screen, and can run beside steps 6 to 8. *Germany's fighters and
    Germany's and Italy's tanks are read since 29 November 2026, from
    the recordings held (`docs/eyes-notes.md`). Still wanted on a
    recording: Goliaths, Dragoons, Italy's marines and Wraiths, anything
    of Spain's.*
-9. **Russia's ground and money as jobs** (more reflexes): the hit
+10. **Russia's ground and money as jobs** (more plan changes): the hit
    arriving together (formed up short of the front, sent in as one), the
    tax shuttle (a building in before each tax and out after), depots by
    SCV.
-10. **Foresight** (phase 4c): who wins a fight, where an army is
-    heading. The reflexes then act before it is too late.
-11. **Teamwork** (phase 4b): the allies' lines as information, agreed
+11. **Foresight** (phase 4c): who wins a fight, where an army is
+    heading. The jobs and the reflexes then act before it is too late.
+12. **Teamwork** (phase 4b): the allies' lines as information, agreed
     times kept or the allies told, Norway saying what it does.
-12. **The commander** (phase 5): it is only as good as the facts and
+13. **The commander** (phase 5): it is only as good as the facts and
     jobs under it.
-13. **Learning from good players' replays** (phase 6): numbers, then
+14. **Learning from good players' replays** (phase 6): numbers, then
     tips, then learning by watching. Last of all, once everything above
     it has held in games. Replays of good players can be collected from
     now on.
