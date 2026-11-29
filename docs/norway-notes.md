@@ -1269,3 +1269,68 @@ seem it was nearby."
   looked at while they fly (aimed again if it says so).
 - The count of loaded Dropships ran past their number ("10 of 9
   loaded"): a full one found again was counted again. Capped.
+
+## Trial 71 (build b606d57, 7 min 26 s): no drop ordered, the board's first game
+
+The owner: no drop was ordered, and Russia was a computer, so no
+"gone east" came either: the Dropships were to load and wait, and did.
+The owner stopped the bot at 7:26, as Germany's attack on Norway began.
+The map was "WWII Euro - AF 4.0 Beta": the same places, units,
+triggers and terrain as the map the bot's data was read from; only its
+title, the slots' owners and the price of a Forge differ.
+
+What went as meant:
+
+- Finland: Germany's last building in Helsinki's area went between
+  0:58 and 1:06 by the minimap, "Finland cleared" at 1:09 (countdown
+  3:19). The map gives Germany 24 elite marines at Helsinki if a
+  building of Germany's still stands there at 100 game seconds (1:07):
+  none came. Two seconds sooner than trial 70.
+- The Barracks down by the Heavy Industry at 1:43 (countdown 2:28),
+  the Starport at Murmansk at 2:01, twelve depots ordered by 2:21,
+  Shetland taken at 2:24 (the men put down by its beacon at 1:48),
+  the Vultures on their key at 3:11 and the mines at Oslo at 4:15.
+  Ten Dropships by 6:55; eight of them loaded at the end.
+- Only 6 looks came back black (146 in trial 70).
+- The board's first game (below).
+
+What went wrong:
+
+- **Tanks were sent at a Dropship with no room for them.** From 6:58 to
+  the end a Dropship with seven marines aboard (one seat left) was
+  given the three tanks beside it six times over; a tank takes four
+  seats, and none went in. After six such loads the bot took its
+  clicks for missing the Dropship and aimed them elsewhere, and two
+  clicks then did miss. The card's pictures were counted as seats.
+  Now the passengers on a Dropship's card are named with the same
+  pictures that name a selection's units (tried on every Dropship card
+  of the game: 31 cards, every passenger named but one damaged marine,
+  counted as one seat), seats are counted by kind (a tank four, a
+  Vulture two), a tank is only sent where four seats are free, and a
+  body found to be tanks alone is left for a Dropship with room for
+  30 s. A Dropship full of tanks (two pictures, eight seats) now counts
+  as full. No card with a tank aboard has been seen yet: the test
+  makes one from a real card and a real tank's picture.
+- Every 100 s or so the bot looked again at the four Wraiths and five
+  Vultures the map gives Norway at 2:31 ("none who can board"): about
+  eight looks of a few seconds each. Left as it is; the jobs and the
+  chooser (the adaptive plan) are where waiting work gets its place.
+
+The board, read against the recording: Helsinki from Germany's to
+fought over at 0:38 and to ours at 1:03; Shetland from the computer's
+to fought over at 2:10 and to ours at 2:24 (the bot's own Shetland step
+found the island clear only at 3:13); "in view by Helsinki: 8 men" at
+0:36. No false alarm in the whole game: the camera's rectangle and the
+beacons, which had made "the enemy at our buildings" come and go on the
+recordings, did not show up live. A look cost 15 ms. Two things it
+said were misleading and are changed: "the enemy where we are" listed
+Romania and Berlin, which Norway watches because it drops there (now
+"the enemy at the places we watch"), and "buildings showing: 80% of the
+start's" fell as Norway lifted its buildings and flew them off (now
+left out).
+
+From the map's triggers, for the next games: Norway gets 4 marines and
+4 Rifle Soldiers at 1:32 (by Trondheim), 4 Wraiths, 10 Vultures, 48
+marines and 2 elite soldiers at 2:31 (Norwegian Military, by Kiruna),
+and 12 elite marines, 4 Firebat heroes and 4 elite soldiers at 7:17
+(by Narvik). Germany's attack on Norway is announced at 7:17.

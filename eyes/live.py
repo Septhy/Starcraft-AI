@@ -529,6 +529,23 @@ CARGO_STEP = (80, 84)
 CARGO_LIT = 600                # lit pixels in a 70 by 70 place: a passenger
 
 
+def _cargo_places(a):
+    """The boxes on a selected transport's card that hold a passenger's
+    picture (four places to a row, two rows; the game fills them half to
+    each row, the top one taking the odd one: five aboard are three and
+    two). None of them when the first place is empty (an empty transport
+    shows its armour in the lower row)."""
+    places = []
+    for row in range(2):
+        for col in range(4):
+            x0 = CARGO_ORIGIN[0] + CARGO_STEP[0] * col
+            y0 = CARGO_ORIGIN[1] + CARGO_STEP[1] * row
+            if int((a[y0:y0 + 70, x0:x0 + 70].max(axis=2) > 90).sum()) >= CARGO_LIT:
+                places.append((x0, y0, x0 + SLOT_SIZE, y0 + SLOT_SIZE))
+    first = (CARGO_ORIGIN[0], CARGO_ORIGIN[1])
+    return places if places and places[0][:2] == first else []
+
+
 def cargo_count(screen):
     """How many units a selected transport carries, by their pictures on
     its card (four across, two rows). An empty one shows its armour in the
@@ -536,15 +553,31 @@ def cargo_count(screen):
     own games: 1, 3 and 4 aboard, and empty."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
         return 0
+    return len(_cargo_places(np.asarray(screen.convert("RGB")).astype(int)))
+
+
+# A transport holds eight seats. A man takes one; a Vulture two; a tank
+# four (Norway's trial 71: a Dropship with seven marines aboard was given
+# three tanks six times over, and none could go in).
+SEATS = {"tank": 4, "vulture": 2}
+
+
+def cargo_kinds(screen):
+    """What each passenger on a selected transport's card is, named as the
+    pictures of a selection are (frame_kinds): the same small pictures.
+    Tried on trial 71's Dropships: every marine and Elite Soldier aboard
+    named rightly, with five, six, seven and eight aboard."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return []
     a = np.asarray(screen.convert("RGB")).astype(int)
-    lit = []
-    for row in range(2):
-        for col in range(4):
-            x0 = CARGO_ORIGIN[0] + CARGO_STEP[0] * col
-            y0 = CARGO_ORIGIN[1] + CARGO_STEP[1] * row
-            lit.append(int((a[y0:y0 + 70, x0:x0 + 70].max(axis=2) > 90).sum())
-                       >= CARGO_LIT)
-    return sum(lit) if lit[0] else 0
+    return [_kind_of(a, box) for box in _cargo_places(a)]
+
+
+def cargo_seats(screen):
+    """How many of a transport's eight seats are taken: one for each
+    passenger, and the more a tank or a Vulture takes; one for any that
+    cannot be named."""
+    return cargo_count(screen) + sum(SEATS.get(k, 1) - 1 for k in cargo_kinds(screen))
 
 
 HURT_GREEN = 100               # green pixels in a small picture: fewer, and the
@@ -815,6 +848,29 @@ def _frame_shape(a, box):
     return (warm > max(45, 0.5 * top)) & (warm > c[..., 2] + 20)
 
 
+def _kind_of(a, box):
+    """The kind a small framed picture shows (see frame_kinds), or None."""
+    if not _kinds:
+        for k in KINDS:
+            _kinds[k] = _fat(np.asarray(
+                Image.open(data_path(f"kind_{k}.png")).convert("L")) > 127)
+    m = _frame_shape(a, box)
+    if m.sum() < 60:
+        return None
+    m = _fat(m)
+    scores = []
+    for k, t in _kinds.items():
+        best = 0.0
+        for dy in (-2, -1, 0, 1, 2):
+            for dx in (-2, -1, 0, 1, 2):
+                r = np.roll(np.roll(t, dy, 0), dx, 1)
+                best = max(best, (m & r).sum() / max(1, (m | r).sum()))
+        scores.append((best, k))
+    scores.sort(reverse=True)
+    return scores[0][1] if scores[0][0] >= KIND_SURE and \
+        scores[0][0] - scores[1][0] >= KIND_CLEAR else None
+
+
 def frame_kinds(screen, n):
     """What each of the n small pictures of a selection shows: "marine",
     "ghost" (the Rifle Soldier), "kerrigan" (the Elite Soldier), "tank",
@@ -824,30 +880,8 @@ def frame_kinds(screen, n):
     whole unit named rightly, damaged ones (thin red lines) too."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
         return [None] * n
-    if not _kinds:
-        for k in KINDS:
-            _kinds[k] = _fat(np.asarray(
-                Image.open(data_path(f"kind_{k}.png")).convert("L")) > 127)
     a = np.asarray(screen.convert("RGB")).astype(int)
-    out = []
-    for i in range(n):
-        m = _frame_shape(a, frame_box(i, n))
-        if m.sum() < 60:
-            out.append(None)
-            continue
-        m = _fat(m)
-        scores = []
-        for k, t in _kinds.items():
-            best = 0.0
-            for dy in (-2, -1, 0, 1, 2):
-                for dx in (-2, -1, 0, 1, 2):
-                    r = np.roll(np.roll(t, dy, 0), dx, 1)
-                    best = max(best, (m & r).sum() / max(1, (m | r).sum()))
-            scores.append((best, k))
-        scores.sort(reverse=True)
-        out.append(scores[0][1] if scores[0][0] >= KIND_SURE and
-                   scores[0][0] - scores[1][0] >= KIND_CLEAR else None)
-    return out
+    return [_kind_of(a, frame_box(i, n)) for i in range(n)]
 
 
 # ------------------------------------------------------ our men on the screen

@@ -261,6 +261,9 @@ class State:
         self.field_tried, self.field_target, self.field_ahead = [], None, None
         self.load_memory, self.sent_full, self.call_at = [], 0, -1e9
         self.not_men = []               # tile points found to hold no men
+        self.tanks_only = []            # (tile x, y, until): a box there held
+                                        # tanks alone, for a Dropship without room
+        self.tanks_skipped = 0
         self.called = {}                # places looked at for men -> not before
         self.load_aim = self.load_orders = self.load_misses = 0
         self.load_said, self.load_next, self.load_idle = -1e9, None, 0
@@ -971,7 +974,7 @@ def shetland_step(io, mapdata, st):
         # twelve men were told to board, one was in after 6 s, and it left
         # with him alone): it waits until it is full, or nobody more has
         # come in for a while
-        aboard = live.cargo_count(io.shot("ship", keep=False))
+        aboard = live.cargo_seats(io.shot("ship", keep=False))   # seats taken
         st.ship_polls += 1
         more = 0
         if aboard < DROP_SEATS and st.ship_polls < SHIP_POLLS and \
@@ -1643,7 +1646,8 @@ FIELD_FLIGHT = 4               # seconds a Dropship needs from there to the fiel
 FIELD_BOX = (5.0, 3.5)         # tiles round the Dropship boxed for its men
 FIELD_TRIES = 4                # boardings tried for one Dropship
 DROP_BOX = 3.0                 # tiles round it boxed to take them
-DROP_SEATS = 8                 # marines a Dropship holds
+DROP_SEATS = 8                 # seats in a Dropship: a marine takes one, a
+                               # tank four (live.SEATS)
 LOAD_STEP = 4                  # seconds between two boardings (the men of the
                                # last one must be in, or they turn round)
 VULTURES = 5
@@ -2012,6 +2016,8 @@ BOX_REACH = 170                # screen pixels: men this near one another may
 NOT_MEN_REACH = 2.0            # tiles round a place found to hold no men
 LOAD_STUCK = 6                 # orders in a row with no Dropship filled: the
                                # click is aimed at another point of it
+TANKS_ONLY_TIME = 30           # seconds a body found to be tanks alone is left
+                               # out for a Dropship with no room for one
 LOAD_PAUSE = 0.4               # seconds before the next step while there is loading to do
 LOAD_IDLE = 2.0                # and when there was none (more each time)
 LOAD_IDLE_MOST = 8.0
@@ -2205,12 +2211,14 @@ def group_for(ship, free, used, per=BOX_MEN, want=None):
     return best
 
 
-def take_boarders(io, alone=True, pic=None):
+def take_boarders(io, alone=True, pic=None, room=None):
     """What a box took, cut down to those who can go aboard a Dropship:
     every small picture is named, and fighters, Dropships, SCVs, Vultures
     and anything unknown are dropped (one or two by Shift+click each;
     more by one Ctrl+click on a boarder's picture, which keeps his
-    kind). How many are left selected, and what the box held. `pic`: the
+    kind). With `room` (the seats left in the Dropship), a kind that
+    needs more seats than that is dropped too: a tank takes four (trial
+    71). How many are left selected, and what the box held. `pic`: the
     screen after the box, once it has settled."""
     if pic is None:
         pic = io.shot("box", keep=False)
@@ -2225,10 +2233,14 @@ def take_boarders(io, alone=True, pic=None):
             return 0, "an SCV"
         return (1 if alone else 0), "one unit"
     kinds = live.frame_kinds(pic, n)
-    good = [i for i, k in enumerate(kinds) if k in BOARDERS]
+    good = [i for i, k in enumerate(kinds) if k in BOARDERS and
+            (room is None or live.SEATS.get(k, 1) <= room)]
     bad = [i for i in range(n) if i not in good]
     held = ", ".join(f"{sum(k == name for k in kinds)} {name or 'unknown'}"
                      for name in sorted(set(kinds), key=str))
+    if room is not None and any(k in BOARDERS and live.SEATS.get(k, 1) > room
+                                for k in kinds):
+        held += f" (no room for a tank: {room} seat{'' if room == 1 else 's'} left)"
     if not good:
         return 0, held
     if not bad:
@@ -2350,7 +2362,7 @@ def load_step(io, st, watch=None, picture=None):
                 not panel_differs(whole, panel_of(card))
             continue
         served += 1
-        aboard = live.cargo_count(card)
+        aboard = live.cargo_seats(card)     # seats taken: a tank takes four
         if aboard:
             st.men_aboard = True        # (seen aboard: an order can be obeyed)
         if aboard >= DROP_SEATS:
@@ -2363,21 +2375,31 @@ def load_step(io, st, watch=None, picture=None):
             acted = True
             off += 1
             continue
+        need = DROP_SEATS - aboard
+        if need < live.SEATS["tank"]:
+            # too little room for a tank: the men where only tanks were
+            # found for such a Dropship are left for one with room
+            free = [q for q in free if not any(
+                abs(tile_at(q[0], q[1], view)[0] - a) <= NOT_MEN_REACH and
+                abs(tile_at(q[0], q[1], view)[1] - b) <= NOT_MEN_REACH
+                for a, b, until in st.tanks_only if now < until)]
         if not free:
             continue                    # no men seen for it just now
-        need = DROP_SEATS - aboard
         body = group_for(p, free, used, max(4, min(BOX_MEN, need + 2)), need)
         if not body:
             continue
         box = box_round(body)
         got = boxed(io, box, panel_of(card))
         used.append(box)
-        count, held = take_boarders(io, pic=got)
+        count, held = take_boarders(io, pic=got, room=need)
         if not count:
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             if held == "nothing that moves":
                 # a building's lamps, not men: not boxed again
-                cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
                 st.not_men.append(tile_at(cx, cy, view))
+            elif "no room for a tank" in held:
+                st.tanks_only.append((*tile_at(cx, cy, view), now + TANKS_ONLY_TIME))
+                st.tanks_skipped += 1
             continue
         for _ in range(2):              # (the owner: two quick right-clicks)
             io.click(p[0] + dx, p[1] + dy, button="right")
@@ -2388,6 +2410,7 @@ def load_step(io, st, watch=None, picture=None):
         st.men_aboard = True
         given += count
         acted = True
+    st.tanks_only = [t for t in st.tanks_only if now < t[2]]
     if acted or missed or now - st.load_said >= 10:
         st.load_said = now
         io.log(f"norway: field: {len(ships)} Dropships and {len(men)} men seen"
@@ -2470,7 +2493,7 @@ def muster(io, st):
         clear_modes(io)
         if not one_dropship(io, st, i):
             break
-        aboard = live.cargo_count(io.shot("ship", keep=False))
+        aboard = live.cargo_seats(io.shot("ship", keep=False))
         if aboard >= DROP_SEATS:
             if i not in st.drop_full:
                 io.click(*live.mm_point(*FULL_SPOT), button="right")

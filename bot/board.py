@@ -458,7 +458,8 @@ class Board:
         if self.ours is None:
             return "board: " + "; ".join(parts) + "; nothing read yet"
         parts.append("our men: " + self._top(self.ours))
-        # the enemy where we are: by the places we watch, the fullest first
+        # the enemy at the places we watch (where we are, and where we are
+        # to go), the fullest first
         near = []
         for name in self.watched:
             i = self.regions.index[name]
@@ -467,7 +468,7 @@ class Board:
                     near.append((int(self.theirs[s][i]), f"{_plain(name)} {NAMES[s]} "
                                                          f"{int(self.theirs[s][i])}"))
         if near:
-            parts.append("the enemy where we are: " +
+            parts.append("the enemy at the places we watch: " +
                          ", ".join(t for _, t in sorted(near, reverse=True)[:TOP]))
         held = {}
         for name, fact in sorted(self.holders.items()):
@@ -479,9 +480,9 @@ class Board:
         hit = [_plain(n) for n, f in sorted(self.attacked.items()) if f.value]
         if hit:
             parts.append("enemy at our buildings: " + ", ".join(hit))
-        if self.start_buildings and self.standing < 0.9 * self.start_buildings:
-            parts.append(f"buildings showing: {self.standing / self.start_buildings:.0%} "
-                         f"of the start's")
+        # (the share of the start's buildings still showing is not written:
+        # trial 71, it fell to 80% as Norway lifted its buildings and flew
+        # them off, with nothing lost. An attack on them is named above.)
         for place, (when, reading) in sorted(self.seen.items()):
             if now - when <= SEEN_FRESH and (reading.ships or reading.men
                                              or reading.fighters or reading.tanks):

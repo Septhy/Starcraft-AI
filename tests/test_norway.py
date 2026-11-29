@@ -2,6 +2,7 @@
 from bot import norway, trial
 from eyes import live
 from tests.test_trial import blob
+import numpy as np
 from PIL import Image
 import pytest
 
@@ -1057,13 +1058,16 @@ class World:
                 tx, ty = self.units[i]["x"], self.units[i]["y"]
                 ship = self.units[i]
                 self.boardings.append((tuple(self.sel), (tx, ty)))
-                for j in list(self.sel):    # the men beside it walk in
-                    u = self.units[j]
+                for j in list(self.sel):    # the men beside it walk in, while
+                    u = self.units[j]          # there are seats (a tank takes four)
+                    size = live.SEATS.get(u["kind"], 1)
                     if u["kind"] in ("marine", "ghost", "kerrigan", "tank") and not u["inside"] and \
-                            ship.get("cargo", 0) < 8 and \
+                            ship.get("seats", ship.get("cargo", 0)) + size <= 8 and \
                             abs(u["x"] - tx) <= 20 and abs(u["y"] - ty) <= 20:
                         u["inside"] = True
+                        ship["seats"] = ship.get("seats", ship.get("cargo", 0)) + size
                         ship["cargo"] = ship.get("cargo", 0) + 1
+                        ship.setdefault("aboard", []).append(u["kind"])
                         self.loaded += 1
                 return
             self.orders.append(("move", tuple(self.sel), self._tile(x, y)))
@@ -1250,6 +1254,10 @@ def eyes_on(monkeypatch):
                         lambda s: s.world.units[s.sel[0]].get("cargo", 0)
                         if len(s.sel) == 1 and
                         s.world.units[s.sel[0]]["kind"] == "dropship" else 0)
+    monkeypatch.setattr(live, "cargo_kinds",
+                        lambda s: list(s.world.units[s.sel[0]].get("aboard", []))
+                        if len(s.sel) == 1 and
+                        s.world.units[s.sel[0]]["kind"] == "dropship" else [])
     monkeypatch.setattr(live, "selected_rings", lambda s: sorted(
         (int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72) - 4)
         for i in s.sel for u in [s.world.units[i]]
@@ -1954,6 +1962,67 @@ def test_a_transports_passengers_are_counted_on_its_card():
                                       f"cargo_{n}.jpg"))
         assert live.cargo_count(pic) == n
     assert live.cargo_count(None) == 0
+
+
+def test_who_is_aboard_is_named_and_a_tank_takes_four_seats():
+    """Trial 71: a Dropship with seven marines aboard was given three
+    tanks six times over; a tank takes four seats, and none went in. The
+    passengers on a Dropship's card are the same small pictures as a
+    selection's, so they are named the same way (here on three of the
+    game's own cards, five aboard laid out three and two), and the seats
+    are counted by kind."""
+    import os
+    data = os.path.join(os.path.dirname(__file__), "data")
+    card = lambda name: Image.open(os.path.join(data, name)).convert("RGB")
+    eight = card("cargo_8_elite_trial71.png")
+    assert live.cargo_kinds(eight) == ["marine", "kerrigan"] + ["marine"] * 6
+    assert live.cargo_seats(eight) == 8
+    five = card("cargo_5_trial71.png")
+    assert live.cargo_kinds(five) == ["marine"] * 5 and live.cargo_seats(five) == 5
+    seven = card("cargo_7_trial71.png")
+    assert live.cargo_count(seven) == 7 and live.cargo_seats(seven) == 7
+    # no Dropship card with a tank aboard has been seen yet: one is made
+    # from a real one, a tank's small picture (from the same game's
+    # selection) put in the first place of the five-man card
+    tank = card("tank_picture_trial71.png")
+    made = five.copy()
+    made.paste(tank, live._cargo_places(np.asarray(five).astype(int))[0][:2])
+    assert live.cargo_kinds(made) == ["tank"] + ["marine"] * 4
+    assert live.cargo_seats(made) == 8                  # full, with five aboard
+    assert live.cargo_kinds(None) == [] and live.cargo_seats(None) == 0
+
+
+def test_a_dropship_with_no_room_for_a_tank_is_not_given_one(monkeypatch):
+    """Trial 71: the tanks by a Dropship with seven aboard were boxed and
+    sent at it again and again. Now a tank is only sent where four seats
+    are free; the body that was tanks alone is left for a Dropship with
+    room for a while, and the loading is not taken for missed clicks."""
+    eyes_on(monkeypatch)
+    fx, fy = norway.HOME_FIELD
+    w, st = field_world(ships=2, men=0,
+                        extra=[("tank", fx - 1.5 + 0.7 * i, fy - 0.5) for i in range(3)])
+    ships = [i for i, u in enumerate(w.units) if u["kind"] == "dropship"]
+    w.units[ships[0]].update(cargo=7, aboard=["marine"] * 7)
+    load_until_done(w, st, seconds=20)
+    first, second = (w.units[i] for i in ships)
+    assert first.get("aboard") == ["marine"] * 7                    # no tank tried in
+    assert not any(who and w.units[who[0]]["kind"] == "tank" and
+                   abs(where[0] - first["x"]) < 0.5 and abs(where[1] - first["y"]) < 0.5
+                   for who, where in w.boardings)
+    assert second.get("aboard") == ["tank", "tank"] and second["seats"] == 8
+    assert st.load_aim == 0 and not any("filled no Dropship" in l for l in w.lines)
+    assert st.tanks_skipped >= 1
+
+
+def test_a_dropship_full_of_tanks_is_sent_to_the_full_ones(monkeypatch):
+    """Two tanks aboard fill a Dropship though its card shows only two
+    pictures."""
+    eyes_on(monkeypatch)
+    w, st = field_world(ships=1, men=6)
+    ship = next(u for u in w.units if u["kind"] == "dropship")
+    ship.update(cargo=2, aboard=["tank", "tank"], seats=8)
+    load_until_done(w, st, seconds=10, full=1)
+    assert st.sent_full == 1 and ship["cargo"] == 2              # nobody more was put in
 
 
 def test_the_shetland_dropship_waits_until_it_is_full(monkeypatch):

@@ -217,7 +217,7 @@ def test_the_line_says_what_we_have_where_the_enemy_is_and_what_the_bot_knows(mo
     assert line.startswith("board: 5:12 (round ")
     assert "minerals 0, supply 87/200" in line
     assert "our men: Smolensk 45" in line
-    assert "the enemy where we are: Warsaw Germany 18" in line
+    assert "the enemy at the places we watch: Warsaw Germany 18" in line
     assert "Madrid" not in line                 # far from anything of ours: not on the line
     assert "Germany: Warsaw" in line
     assert "no money: 0 minerals" in line
