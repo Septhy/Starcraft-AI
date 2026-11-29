@@ -280,6 +280,45 @@ was missing.
 - Done when: a change to the eyes, the board or a decision can be run
   over every recording held in minutes, and what it changes is listed.
 
+### As built (29 November 2026)
+
+`replay_tools/bench.py`. A recording is a folder with the recorder's
+`info.json` and pictures, and where there is one the bot's own log
+(`log.txt`) and the game's replay (`*.rep`).
+
+- `bench.py run RECORDINGS`: every recording through the eyes, the board
+  (with the map's schedule) and the fleet's strike decision, a look
+  every 1.5 seconds as in a game, four recordings at a time. A trace
+  each, by the game clock read off the pictures, with lines of six
+  kinds: board (what the bot came to believe), map (the schedule), line
+  (the board's own line), eyes (the game screen where the board read
+  it), strike (what the fleet would do about Battlecruisers in view,
+  with the Scouts the log counted at the time) and did (what the log
+  says the bot did then; never a chat line). Its head says whose game
+  it was (from the log, else from our green at the start buildings) and,
+  from the replay, how long it ran and which slots were human or a
+  computer (never a name).
+- `bench.py compare RECORDINGS --base REV`: the same with the code at a
+  git revision (in a worktree of its own) and with the code as it is
+  now, then what changed, recording by recording and kind by kind.
+- `bench.py diff OLD NEW`: the same for two runs already made.
+- The traces are written beside the recordings, never into the
+  repository. The same code over the same recordings gives the same
+  traces, line for line.
+
+Measured: the 31 recordings held (24,248 pictures: Russia's trials 40
+to 47, Norway's last twelve and some short ones), 7,878 looks, in 53
+seconds (five minutes the first time, while the pictures were read
+from the disk). Compared with the code before trial 47's fixes, trial
+47 lists the three strikes that now hold off ("a turret or bunker
+beside them"), the false attacks at Leningrad and Smolensk gone, and the
+schedule's lines new.
+
+Not yet: the replay gives only who played and for how long; what the
+enemy was ordered to do (his commands, with places) is for foresight
+(phase 4c). The bot's jobs and chooser join the bench as they are built
+(phases 2 to 4): each is a decision made from what is seen.
+
 ## Phase 2: jobs that know when they have failed (Norway first)
 
 - Each block of Norway's loop becomes a job with four parts: applies

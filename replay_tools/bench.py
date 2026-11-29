@@ -1,0 +1,413 @@
+"""The test bench (phase 1c of docs/adaptive-plan.md): the bot's eyes, its
+board (with the map's schedule) and the decisions it makes from what it
+sees, run over the pictures of recorded games. It writes, for every
+recording, what the bot would have believed and decided, by the game
+clock; and it lists what a change to the code alters, against an
+earlier version, over every recording held.
+
+Usage:
+  bench.py run RECORDINGS [--out DIR] [--only NAME ...] [--jobs N]
+  bench.py compare RECORDINGS --base REV [--out DIR] [--only NAME ...]
+  bench.py diff OLD_DIR NEW_DIR
+
+RECORDINGS is a folder of recordings, each a folder holding the
+recorder's info.json and pictures, and where there is one the bot's own
+log (log.txt) and the game's replay (*.rep, read with screp if it is
+found: the SCREP setting, or on the path). The recordings stay out of
+the repository (the owner's rule); nothing here copies them.
+
+The lines of a trace, each with the game clock:
+  board   what changed on the board (holders, attacks, losses): the
+          bot's beliefs
+  map     the map's schedule as the board says it
+  line    the board's own line, every 15 seconds
+  eyes    what the game screen showed where the board read it
+  strike  what the fleet would do about Battlecruisers in view (Russia)
+  did     what the bot's own log says it did then (no chat)
+"""
+import argparse
+import collections
+import difflib
+import inspect
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+SIDES = {"Russia": "5", "Norway": "4"}
+NAMES = {"5": "Russia", "4": "Norway"}
+HOSTILE = [0, 1, 7, 6]
+ALLIES = {"5": [2, 3, 4], "4": [2, 3, 5]}
+DID = {"5": ("dogfight:", "air:", "hit at ", "hit:", "last hit at", "fleet:",
+             "tax:", "flight:"),
+       "4": ("norway:",)}
+FRAME_RATE = 23.81             # game frames to a second of the clock (Fastest)
+GREEN = (41, 235, 51)          # how the game draws our own side on the minimap
+KINDS = ("board", "map", "line", "eyes", "strike", "did")
+MAP = ("the map ", "from now the map ", "the round's gifts")
+
+
+# ------------------------------------------------------------ the recordings
+def recordings(root, only=()):
+    """(name, folder) of every recording under `root`, the largest first
+    (so the work is shared out evenly)."""
+    out = []
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        if os.path.isfile(os.path.join(path, "info.json")) and \
+                (not only or name in only):
+            out.append((name, path))
+    size = lambda p: len(os.listdir(p[1]))
+    return sorted(out, key=size, reverse=True)
+
+
+def side_of(path, first, mapdata):
+    """Which country the bot played: its log says so; else the country
+    whose starting buildings show our green on the first picture."""
+    log = os.path.join(path, "log.txt")
+    if os.path.isfile(log):
+        with open(log, errors="replace") as f:
+            for _, line in zip(range(20), f):
+                for name, slot in SIDES.items():
+                    if f"playing {name}" in line:
+                        return slot
+    from eyes import live
+    import numpy as np
+    mm = live._drawn(first)
+    best, share = None, 0.0
+    for slot in SIDES.values():
+        points = mapdata["slots"][slot]["structures"]
+        hit = 0
+        for x, y in points:
+            c, r = live.to_drawn(x, y)
+            if np.abs(mm[r, c] - np.array(GREEN)).max() < 70:
+                hit += 1
+        if points and hit / len(points) > share:
+            best, share = slot, hit / len(points)
+    return best
+
+
+def read_log(path, slot):
+    """The bot's own lines worth setting beside the bench's, and the
+    offset from the log's seconds to the game clock (from the board's
+    lines, "board: 1:59 (round ..."; none: the log starts with the game)."""
+    log = os.path.join(path, "log.txt")
+    if not os.path.isfile(log):
+        return [], 0.0, []
+    did, offsets, fleet = [], [], []
+    stamp = re.compile(r"^\s*(\d+\.\d+)\s{2}(.*)$")
+    clock = re.compile(r"^board: (\d+):(\d\d) \(round")
+    scouts = re.compile(r"fleet: (\d+) Scouts on")
+    with open(log, errors="replace") as f:
+        for raw in f:
+            m = stamp.match(raw.rstrip("\n"))
+            if not m:
+                continue
+            t, text = float(m.group(1)), m.group(2)
+            c = clock.match(text)
+            if c:
+                offsets.append(t - (int(c.group(1)) * 60 + int(c.group(2))))
+            s = scouts.search(text)
+            if s:
+                fleet.append((t, int(s.group(1))))
+            if text.startswith(DID.get(slot, ())) and not text.startswith("chat"):
+                did.append((t, text))
+    offset = sorted(offsets)[len(offsets) // 2] if offsets else 0.0
+    return ([(t - offset, text) for t, text in did], offset,
+            [(t - offset, n) for t, n in fleet])
+
+
+def replay_header(path):
+    """Who played which slot (human or computer, never a name) and how
+    long the game ran, from the replay, if one is there and screp is
+    found."""
+    reps = [f for f in os.listdir(path) if f.lower().endswith(".rep")]
+    screp = os.environ.get("SCREP") or shutil.which("screp")
+    if not reps or not screp:
+        return []
+    try:
+        out = subprocess.run([screp, os.path.join(path, reps[0])], capture_output=True,
+                             timeout=60, check=True).stdout
+        h = json.loads(out)["Header"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return ["# replay: not read"]
+    long_ = h.get("Frames", 0) / FRAME_RATE
+    kinds = collections.defaultdict(list)
+    for p in h.get("Players", []):
+        kinds[p.get("Type", {}).get("Name", "?").lower()].append(str(p.get("SlotID")))
+    who = "; ".join(f"{k}: slots {', '.join(sorted(v))}" for k, v in sorted(kinds.items()))
+    return [f"# replay: {int(long_) // 60}:{int(long_) % 60:02d} long; {who}"]
+
+
+# ------------------------------------------------------------ one recording
+def clock_words(seconds):
+    if seconds is None:
+        return "  -:--.-"
+    return f"{int(seconds) // 60:3d}:{seconds % 60:04.1f}"
+
+
+def bench_one(name, path, keep_log=True):
+    """What the bot would have believed and decided over one recording:
+    (lines, stats). Every line: (clock or None, kind, text)."""
+    from PIL import Image
+    from bot import board, trial
+    from eyes import live
+    from eyes.clock import read_clock
+    try:
+        from bot import schedule
+    except ImportError:                 # an older version of the code
+        schedule = None
+    began = time.time()
+    m = trial.load_map()
+    with open(os.path.join(path, "info.json")) as f:
+        info = json.load(f)
+    frames = [(f["files"][0], f["seconds"]) for f in info["frames"]]
+    stats = collections.Counter(pictures=len(frames))
+    header = [f"# {name}"]
+
+    def picture(file):
+        try:
+            with Image.open(os.path.join(path, file)) as im:
+                return im.convert("RGB")
+        except OSError:
+            return None
+
+    first = picture(frames[0][0]) if frames else None
+    if first is None:
+        return header + ["# no first picture"], stats
+    slot = side_of(path, first, m)
+    if slot is None:
+        return header + ["# not a game of Russia or Norway"], stats
+    side = m["slots"][slot]
+    watch = live.Watch(first, side["structures"], side["units"])
+    if not watch.ok:
+        return header + [f"# {NAMES[slot]}: our side not found on the first picture"], stats
+    header[0] += f": {NAMES[slot]} (slot {slot}), {len(frames)} pictures"
+    header += replay_header(path)
+    params = inspect.signature(board.Board.__init__).parameters
+    kw = {"round_of": trial.round_timer}
+    if "schedule" in params and schedule is not None:
+        kw["schedule"] = schedule.load()
+    b = board.Board(m, watch, first, slot, HOSTILE, ALLIES[slot], **kw)
+    did, offset, fleet = read_log(path, slot) if keep_log else ([], 0.0, [])
+    lines = [(t, "did", text) for t, text in did]
+    clock, clock_at = None, None
+    said_eyes, said_strike = {}, None
+    for file, secs in frames:
+        if secs - b.looked < board.EVERY:
+            continue                    # as the bot: a look every EVERY seconds
+        pic = picture(file)
+        if pic is None:
+            stats["unreadable"] += 1
+            continue
+        c = read_clock(pic)
+        if c is not None:
+            clock, clock_at = float(c), secs
+        now_clock = clock + (secs - clock_at) if clock is not None else None
+        before = b.looks
+        said = b.look(pic, secs, now_clock)
+        if b.looks == before:
+            continue
+        for k, text in enumerate(said):
+            text = text[len("board: "):]
+            # (the board's own line comes last, when one is due)
+            kind = "line" if b.line_at == secs and k == len(said) - 1 else \
+                "map" if text.startswith(MAP) else "board"
+            lines.append((now_clock, kind, text))
+        if getattr(b, "outline", None) is not None and not b.outline.any():
+            stats["rectangle not found"] += 1
+        # the game screen where the board read it, when it changed
+        for place, (when, reading) in sorted(b.seen.items()):
+            if when != secs:
+                continue
+            text = reading.text()
+            if said_eyes.get(place) != text:
+                said_eyes[place] = text
+                lines.append((now_clock, "eyes", f"in view by {board._plain(place)}: {text}"))
+            if slot == "5" and reading.ships:
+                words = strike(trial, live, watch, m, pic, reading, fleet, now_clock)
+                if words and words != said_strike:
+                    said_strike = words
+                    lines.append((now_clock, "strike", words))
+    stats["looks"] = b.looks
+    stats["passed over"] = b.skipped
+    stats["seconds"] = round(time.time() - began, 1)
+    stats["ms a look"] = round(b.cost / b.looks * 1000, 1) if b.looks else 0.0
+    lines.sort(key=lambda x: (x[0] if x[0] is not None else -1, KINDS.index(x[1])))
+    out = header + [f"{clock_words(t)}  {kind:6s} {text}" for t, kind, text in lines]
+    out.append(f"# {b.looks} looks; {b.skipped} pictures without the minimap; "
+               f"the view's rectangle not found in {stats['rectangle not found']}")
+    return out, stats
+
+
+def strike(trial, live, watch, mapdata, pic, reading, fleet, clock):
+    """The fleet's choice about the ships in view, as the dogfight makes
+    it: the fleet where its gold shows on the screen, its Scouts from the
+    log (else counted on the screen), the guns still standing."""
+    cam = live.camera_from_minimap(pic)
+    if cam is None:
+        return None
+    lamps = trial.own_buildings_on_screen(cam)
+    found, _ = trial.sense_fight(pic, trial.CENTRED_AT, lamps)
+    if found is None:
+        return None                     # no fleet in view: no dogfight
+    known = [n for t, n in fleet if clock is not None and t <= clock]
+    if known:
+        scouts, how = known[-1], "the log's count"
+    else:
+        gold = [p for p in trial.gold_on_screen(pic, found[0], found[1], 250)]
+        scouts, how = len(gold), "counted on the screen"
+    args = (reading, found, scouts, None)
+    if hasattr(trial, "strike_guns"):
+        args += (trial.strike_guns(watch, pic, mapdata, cam),)
+    try:
+        body, words = trial.strike_choice(*args)
+    except TypeError:
+        body, words = trial.strike_choice(*args[:4])
+    return f"{words} (Scouts: {how})" if words else None
+
+
+def _work(job):
+    code, name, path, keep_log = job
+    if code not in sys.path:
+        sys.path.insert(0, code)
+    try:
+        return name, bench_one(name, path, keep_log)
+    except Exception as e:              # one bad recording stops nothing
+        return name, ([f"# {name}: the bench failed ({type(e).__name__}: {e})"],
+                      collections.Counter(failed=1))
+
+
+# ------------------------------------------------------------ run, diff, compare
+def run(root, out, only=(), jobs=None, code=REPO, keep_log=True):
+    """Every recording through the bench; a trace file each in `out`."""
+    from multiprocessing import get_context
+    os.makedirs(out, exist_ok=True)
+    work = [(code, name, path, keep_log) for name, path in recordings(root, only)]
+    began = time.time()
+    totals = collections.Counter()
+    with get_context("spawn").Pool(jobs or os.cpu_count()) as pool:
+        for name, (lines, stats) in pool.imap_unordered(_work, work):
+            with open(os.path.join(out, name + ".txt"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            totals.update({k: v for k, v in stats.items() if isinstance(v, int)})
+            print(f"{name:10s} {stats.get('looks', 0):5d} looks, "
+                  f"{stats.get('ms a look', 0):5.1f} ms a look, {stats.get('seconds', 0):6.1f} s"
+                  + ("  FAILED" if stats.get("failed") else ""), flush=True)
+    print(f"{len(work)} recordings, {totals['pictures']} pictures, {totals['looks']} looks "
+          f"in {time.time() - began:.0f} s")
+    return out
+
+
+def _only_in(a, b):
+    """The lines of `a` that `b` does not have (as many times as `a`
+    has them more), in `a`'s order."""
+    spare = collections.Counter(a) - collections.Counter(b)
+    out = []
+    for line in a:
+        if spare[line] > 0:
+            spare[line] -= 1
+            out.append(line)
+    return out
+
+
+def _lines(path):
+    with open(path) as f:
+        return [l.rstrip("\n") for l in f if not l.startswith("#")]
+
+
+def kind_of(line):
+    parts = line.split()
+    return parts[1] if len(parts) > 1 and parts[1] in KINDS else "?"
+
+
+def diff(old, new, show=8, write=True):
+    """What changed between two runs of the bench, recording by
+    recording: the lines gone and the lines new, by kind. Returns
+    {name: (gone, new)}."""
+    out = {}
+    names = sorted({f[:-4] for f in os.listdir(old) if f.endswith(".txt")} &
+                   {f[:-4] for f in os.listdir(new) if f.endswith(".txt")})
+    for name in names:
+        a, b = _lines(os.path.join(old, name + ".txt")), _lines(os.path.join(new, name + ".txt"))
+        out[name] = (_only_in(a, b), _only_in(b, a))
+        gone, came = out[name]
+        if write and (gone or came):
+            with open(os.path.join(new, name + ".diff"), "w") as f:
+                f.writelines(difflib.unified_diff([l + "\n" for l in a], [l + "\n" for l in b],
+                                                  f"{name} (old)", f"{name} (new)", n=1))
+    changed = {k: v for k, v in out.items() if v[0] or v[1]}
+    print(f"{len(names)} recordings compared; {len(changed)} changed")
+    for name, (gone, came) in sorted(changed.items()):
+        print(f"\n{name}: {len(gone)} lines gone, {len(came)} new")
+        for kind in KINDS:
+            g = [l for l in gone if kind_of(l) == kind]
+            c = [l for l in came if kind_of(l) == kind]
+            if not g and not c:
+                continue
+            print(f"  {kind}: {len(g)} gone, {len(c)} new")
+            if kind == "line":
+                continue                # (the board's counts: in the .diff file)
+            for label, group in (("-", g), ("+", c)):
+                for l in group[:show]:
+                    print(f"    {label} {l[:160]}")
+                if len(group) > show:
+                    print(f"    {label} ... and {len(group) - show} more")
+    return out
+
+
+def compare(root, base, out, only=(), jobs=None, keep_log=True):
+    """The recordings through the code at `base` (a git revision) and
+    through the code as it is now, and what changed."""
+    tmp = tempfile.mkdtemp(prefix="bench-")
+    tree = os.path.join(tmp, "base")
+    subprocess.run(["git", "-C", REPO, "worktree", "add", "--detach", tree, base],
+                   check=True, capture_output=True)
+    try:
+        print(f"the code at {base}:")
+        run(root, os.path.join(out, "old"), only, jobs, tree, keep_log)
+        print("the code as it is now:")
+        run(root, os.path.join(out, "new"), only, jobs, REPO, keep_log)
+    finally:
+        subprocess.run(["git", "-C", REPO, "worktree", "remove", "--force", tree],
+                       capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+    return diff(os.path.join(out, "old"), os.path.join(out, "new"))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="what", required=True)
+    for what in ("run", "compare"):
+        s = sub.add_parser(what)
+        s.add_argument("recordings")
+        s.add_argument("--out", default=None)
+        s.add_argument("--only", nargs="*", default=())
+        s.add_argument("--jobs", type=int, default=None)
+        s.add_argument("--no-log", action="store_true")
+        if what == "compare":
+            s.add_argument("--base", required=True)
+    d = sub.add_parser("diff")
+    d.add_argument("old")
+    d.add_argument("new")
+    a = p.parse_args(argv)
+    if a.what == "diff":
+        diff(a.old, a.new)
+        return
+    out = a.out or os.path.join(a.recordings, "bench", time.strftime("%Y%m%d-%H%M%S"))
+    if a.what == "run":
+        run(a.recordings, out, a.only, a.jobs, REPO, not a.no_log)
+        print(f"traces in {out}")
+    else:
+        compare(a.recordings, a.base, out, a.only, a.jobs, not a.no_log)
+        print(f"traces and differences in {out}")
+
+
+if __name__ == "__main__":
+    main()

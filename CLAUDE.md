@@ -5,7 +5,10 @@ each country are in `docs/` (`norway-notes.md`, `air-overhaul-plan.md`,
 `improvement-plan.md`); the plan for making the bots adapt to how a
 game goes is `docs/adaptive-plan.md`; what the bots can read off the
 screen, how well, and what they cannot yet, is `docs/eyes-notes.md`.
-Tests: `python3 -m pytest -q tests`.
+Tests: `python3 -m pytest -q tests`. A change to the eyes, the board or a
+decision made from what is seen is also run over the recordings held,
+before a live game: `python3 replay_tools/bench.py compare RECORDINGS
+--base REV` lists what it changes (the test bench).
 
 Both countries keep a situation board (`bot/board.py`): what the bot
 believes of the game, written to the log every 15 seconds and at every
