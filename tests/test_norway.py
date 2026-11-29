@@ -2715,3 +2715,97 @@ def test_a_window_that_will_not_close_does_not_hold_the_bot_up():
     assert len(io.keys) == norway.WINDOW_TRIES and "carrying on" in io.lines[-1]
     io.t += norway.WINDOW_REST + 1
     assert norway.window_closed(io, opened, st)         # tried again later
+
+
+def test_the_drop_is_never_aimed_at_the_sea():
+    """Trial 70: on "gone east" the nine loaded Dropships were sent to
+    unload at tile (115, 67), in the Baltic north of Konigsberg. The ten
+    of Russia's pixels nearest Berlin were its planes over the sea, and
+    "just behind" them was more sea. Men cannot be put down on water:
+    the Dropships hovered there twenty seconds and came home full. Now
+    only what of Russia's stands on land is its front, and a point in
+    the sea is moved toward the city until it is ashore."""
+    m = trial.load_map()
+    assert not norway.on_land(115, 67) and not norway.on_land(112, 72)
+    assert norway.on_land(117, 92) and norway.on_land(118.5, 80)
+    # Russia's planes over the Baltic, nearer Berlin than its men at Warsaw
+    planes = [(111 + 0.6 * (i % 6), 70 + 0.6 * (i // 6)) for i in range(18)]
+    men = [(128 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
+    (x, y), seen = norway.drop_point(Allies(planes + men), "pic", m, "Berlin 1000")
+    assert norway.on_land(x, y), (x, y)
+    assert seen == len({live.to_drawn(a * 32, b * 32) for a, b in men})   # the planes do not count
+    assert 124 <= x <= 136 and 86 <= y <= 96                             # by the men at Warsaw
+    # nothing of Russia's ashore: the city itself
+    assert norway.drop_point(Allies(planes), "pic", m, "Berlin 1000")[1] == 0
+    # a point in the sea comes ashore on the way to the city
+    berlin = trial.place(m, "Berlin 1000")
+    (x, y), moved = norway.to_land((115, 67), (berlin["x"] / 32, berlin["y"] / 32))
+    assert norway.on_land(x, y) and moved >= 3
+    assert norway.to_land((117, 92), (100, 89)) == ((117, 92), 0)
+
+
+def test_the_dropships_leave_before_the_zone_is_looked_at_and_are_aimed_again(monkeypatch):
+    """Trial 70: an ordered drop left 24 s after the order: every Dropship
+    was looked through first (13.5 s), then the drop zone was looked at
+    and counted (6.5 s). Now the loaded ones are sent at once; the zone is
+    looked at while they fly, and they are aimed again if it says so."""
+    m = trial.load_map()
+    eyes_on(monkeypatch)
+    fx, fy = norway.FULL_SPOT
+    front = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+    w = World([("dropship", fx + 0.8 * i, fy) for i in range(3)] +
+              [("marine", 100.0, 100.0) for _ in range(24)])
+    for i in range(3):
+        w.units[i]["cargo"] = 8
+    for u in w.units[3:]:
+        u["inside"] = True
+    w.groups["5"] = [0, 1, 2]
+    st = norway.State()
+    st.drop_key, st.drop_count, st.sent_full = "5", 3, 3
+    st.go = ("Berlin 1000", w.t, "order")
+    assert norway.go_ready(w, st)                      # it comes before all else
+    sent_when = []
+    st.ears = Ears()
+
+    def count(pic):
+        sent_when.append(len([o for o in w.orders if o[0] == "unload"]))
+        for i in range(3):                  # (in the game they are still flying,
+            w.units[i]["cargo"] = 8         # loaded: the fake puts men down at once)
+        return dict(firebats=5, infantry=6, vehicles=0, fighters=0, allies=0,
+                    battlecruisers=[])
+    st.ears.count_scene = count
+    norway.cycle_step(w, front, m, st, "pic")
+    unloads = [o for o in w.orders if o[0] == "unload"]
+    assert sent_when == [1]                            # already on their way
+    assert len(unloads) == 2 and set(unloads[1][1]) == {0, 1, 2}
+    (ax, ay), (bx, by) = unloads[0][2], unloads[1][2]
+    assert ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 >= norway.DROP_SHIFT - 1.5
+    assert norway.on_land(bx, by)
+    assert any("aimed again" in l for l in w.lines) and st.cycle == "out"
+    # a word that cannot be obeyed yet does not hold the loading up
+    st2 = norway.State()
+    st2.drop_key, st2.drop_count = "5", 3
+    st2.go = ("Berlin 1000", w.t, "gone east")
+    assert not norway.go_ready(w, st2)                 # nobody aboard, and too soon
+
+
+def test_a_drop_that_comes_home_full_goes_again(monkeypatch):
+    """Trial 70: the nine came home from the sea with every man aboard
+    and were simply loaded "again". Now Dropships found full just after
+    a drop say the drop did not unload, and they go again, once."""
+    m = trial.load_map()
+    st = norway.State()
+    st.drop_key, st.drop_count = "5", 9
+    w = World([])
+    st.cycle, st.cycle_at, st.cycle_far = "back", w.t, 10.0
+    st.last_go = ("Berlin 1000", w.t - 60, "gone east")
+    norway.cycle_step(w, None, m, st, "pic")
+    assert st.cycle == "home" and st.came_full == 0 and st.go is None
+    st.came_full = norway.CAME_FULL                    # the loader found them full
+    monkeypatch.setattr(norway, "launch", lambda *a: False)
+    norway.cycle_step(w, None, m, st, "pic")
+    assert st.go and st.go[0] == "Berlin 1000" and st.go[2] == "order"
+    assert any("came home still loaded" in l for l in w.lines)
+    st.go = None
+    norway.cycle_step(w, None, m, st, "pic")
+    assert st.go is None                               # once only

@@ -275,6 +275,8 @@ class State:
         self.army_called_home = False
         self.ears, self.heard_at, self.go = None, -1e9, None
         self.ally_names = set()         # names read in an ally's colour
+        self.last_go, self.redrop = None, False   # the last word obeyed; tried again
+        self.home_at, self.came_full = -1e9, 0    # home from a drop; found full after
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
@@ -2352,7 +2354,9 @@ def load_step(io, st, watch=None, picture=None):
         if aboard >= DROP_SEATS:
             io.click(*live.mm_point(*FULL_SPOT), button="right")
             io.sleep(0.05)
-            st.sent_full += 1
+            st.sent_full = min(st.sent_full + 1, st.drop_count)
+            if io.now() - st.home_at <= CAME_FULL_WITHIN:
+                st.came_full += 1
             st.load_orders = 0
             acted = True
             off += 1
@@ -2883,11 +2887,46 @@ def heard_go(mapdata, said):
     return None
 
 
+_LAND = None
+
+
+def on_land(x, y, reach=2, need=0.6):
+    """True if a tile point is on land, with land round it (the map's
+    land picture, data/land.png). Men cannot be put down on the sea."""
+    global _LAND
+    if _LAND is None:
+        _LAND = trial._land()
+    c, r = (int(v) for v in live.to_drawn(x * T, y * T))
+    h, w = _LAND.shape
+    if not (0 <= r < h and 0 <= c < w):
+        return False
+    part = _LAND[max(0, r - reach):r + reach + 1, max(0, c - reach):c + reach + 1]
+    return float(part.mean()) >= need
+
+
+def to_land(point, toward):
+    """A tile point moved toward another, a tile at a time, until it is
+    on land. (the point, tiles moved)"""
+    x, y = point
+    d = ((toward[0] - x) ** 2 + (toward[1] - y) ** 2) ** 0.5
+    for k in range(int(d) + 2):
+        f = min(1.0, k / max(d, 1e-6))
+        px, py = x + (toward[0] - x) * f, y + (toward[1] - y) * f
+        if on_land(px, py):
+            return (px, py), k
+    return tuple(toward), int(d) + 1
+
+
 def drop_point(watch, picture, mapdata, city):
     """Where the Dropships unload for an attack on `city` (tile point):
     just behind the foremost of Russia's troops on the way to it, beside
     the enemy but among our allies; the city itself if none of Russia's
-    are anywhere near."""
+    are anywhere near. Always on land: trial 70's drop for "gone east"
+    was aimed at tile (115, 67), in the sea north of Konigsberg (the ten
+    of Russia's pixels nearest Berlin were its planes over the Baltic);
+    the nine Dropships hovered there and came home full. Only what of
+    Russia's stands on land is its front, and a point that falls in the
+    sea is moved toward the city until it is ashore."""
     c = trial.place(mapdata, city)
     cx, cy = c["x"] / T, c["y"] / T
     theirs = []
@@ -2898,7 +2937,7 @@ def drop_point(watch, picture, mapdata, city):
                   else watch.others(picture, RUSSIA)):
             x, y = live.from_drawn(*p)
             d = ((x / T - cx) ** 2 + (y / T - cy) ** 2) ** 0.5
-            if d <= FRONT_REACH:
+            if d <= FRONT_REACH and on_land(x / T, y / T, reach=1, need=0.5):
                 theirs.append((d, x / T, y / T))
     if len(theirs) < FRONT_MEN:
         return (cx, cy), 0
@@ -2907,7 +2946,9 @@ def drop_point(watch, picture, mapdata, city):
     fy = sum(p[2] for p in front) / len(front)
     d = ((fx - cx) ** 2 + (fy - cy) ** 2) ** 0.5 or 1.0
     back = min(FRONT_BACK, d)
-    return (fx + (fx - cx) / d * back, fy + (fy - cy) / d * back), len(theirs)
+    point, _ = to_land((fx + (fx - cx) / d * back, fy + (fy - cy) / d * back),
+                       (cx, cy))
+    return point, len(theirs)
 
 
 DROP_FIREBATS = 3              # enemy Firebats in view of the drop zone: too many
@@ -2954,14 +2995,10 @@ GO_RETRY = 6                   # seconds before a word that could not be acted
                                # on (nobody aboard yet) is tried again
 
 
-def launch(io, watch, mapdata, st, picture):
-    """The loaded Dropships fly to the front and unload there: those at
+def unload_at(io, st, px, py):
+    """The loaded Dropships ordered to unload at a tile point: those at
     the full ones' place, taken by one box (nothing else stands there);
-    if none are there, every Dropship on the key that has anyone aboard.
-    False if nobody could be sent (nobody is aboard yet)."""
-    city = st.go[0]
-    (px, py), seen = drop_point(watch, picture, mapdata, city)
-    (px, py), zone = judge_drop(io, mapdata, st, (px, py), city)
+    if none are there, every Dropship on the key. (sent, how many)"""
     clear_modes(io)
     sent, n = False, 0
     if st.sent_full or st.drop_full:
@@ -2989,7 +3026,7 @@ def launch(io, watch, mapdata, st, picture):
         io.key(st.drop_key)
         io.sleep(0.2)
         if not live.move_shown(io.card()):
-            return False
+            return False, 0
         io.key("u")
         io.sleep(0.15)
         sent = live.placing_shown(io.card())
@@ -3011,12 +3048,42 @@ def launch(io, watch, mapdata, st, picture):
                     sent = True
                     n += 1
                 clear_modes(io)
+    return sent, n
+
+
+REAIM = 1.5                    # tiles the judged point must differ to be ordered again
+
+
+def launch(io, watch, mapdata, st, picture):
+    """The loaded Dropships fly to the front and unload there. They are
+    sent at once; the drop zone is looked at while they fly, and they are
+    aimed again if it says so (trial 70: the look came first and held an
+    ordered drop 6.5 s). False if nobody could be sent (nobody is aboard
+    yet)."""
+    city = st.go[0]
+    c = trial.place(mapdata, city)
+    home = (c["x"] / T, c["y"] / T)
+    (px, py), seen = drop_point(watch, picture, mapdata, city)
+    sent, n = unload_at(io, st, px, py)
     if not sent:
         return False
+    (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city)
+    (qx, qy), moved = to_land((qx, qy), home)
+    if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 >= REAIM:
+        # (those sent are still selected: the look moved the view only)
+        io.key("u")
+        io.sleep(0.15)
+        if live.placing_shown(io.card()):
+            io.click(*live.mm_point(qx, qy))
+            io.sleep(0.05)
+            px, py = qx, qy
+            zone += "; aimed again"
+        clear_modes(io)
     far = ((px - DROP_RALLY[0]) ** 2 + (py - DROP_RALLY[1]) ** 2) ** 0.5
     st.cycle, st.cycle_at = "out", io.now() + far / DROP_SPEED + UNLOAD_TIME
     st.cycle_far = far
     st.drops += 1
+    st.last_go, st.redrop = st.go, False
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
            + (f"just behind Russia's front, {seen} of its pixels near"
@@ -3026,6 +3093,25 @@ def launch(io, watch, mapdata, st, picture):
     return True
 
 
+CAME_FULL = 2                  # Dropships found full just after a drop: it did not unload
+CAME_FULL_WITHIN = 40          # seconds after they are home in which that is judged
+
+
+def go_ready(io, st):
+    """True when a word to go can be obeyed now: it comes before any
+    other work on the Dropships (trial 70: an ordered drop left 24 s
+    after the order; 13.5 s of that went on looking through every
+    Dropship first)."""
+    if st.cycle != "home" or st.go is None:
+        return False
+    city, when, why = st.go
+    now = io.now()
+    return now - when <= GO_STALE and \
+        now - when >= (0 if why == "order" else GO_DELAY) and \
+        now - st.go_tried >= GO_RETRY and \
+        bool(st.sent_full or st.drop_full or st.men_aboard)
+
+
 def cycle_step(io, watch, mapdata, st, picture):
     """One step of the cycle's flying: out on the word, home after the
     unload, then loading again."""
@@ -3033,6 +3119,13 @@ def cycle_step(io, watch, mapdata, st, picture):
     if st.drop_key is None or not st.drop_count:
         return
     if st.cycle == "home":
+        if st.go is None and st.came_full >= CAME_FULL and st.last_go and \
+                not st.redrop:
+            # (trial 70: the nine came home with every man still aboard)
+            st.redrop = True
+            st.go = (st.last_go[0], now, "order")
+            io.log(f"norway: the Dropships came home still loaded: the last "
+                   f"drop did not unload; they go again for {st.last_go[0]}")
         if st.go is None:
             return
         city, when, why = st.go
@@ -3072,6 +3165,7 @@ def cycle_step(io, watch, mapdata, st, picture):
         st.drop_boardable, st.drop_stage = True, "making"
         st.drop_next = now
         st.repair_i = 0
+        st.home_at, st.came_full = now, 0
         io.log("norway: the Dropships are home: repairs, and loading again")
 
 
@@ -3884,7 +3978,7 @@ def opening(io, watch, mapdata, st, first):
         if st.extras:
             hear(io, mapdata, st, picture)
             st.watch, st.picture = watch, picture
-            if st.cycle == "home":
+            if st.cycle == "home" and not go_ready(io, st):
                 dropships_step(io, mapdata, st, t0)
                 repair_dropships(io, st)
             vultures_step(io, mapdata, st, t0)

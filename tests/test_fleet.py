@@ -471,13 +471,16 @@ def test_the_fleet_goes_once_most_of_the_hit_is_sent(monkeypatch):
     assert all(c[1] is False for c in calls if c[0] == "sweep")   # no steering
 
 
-def test_the_fleet_waits_short_of_the_front_and_fights_after_the_first_pass(monkeypatch):
+def test_the_fleet_waits_beside_the_mass_and_fights_after_the_first_pass(monkeypatch):
     """The owner, after trial 45: the air was not there during the battle
-    (it set off when the last box had gone and arrived with the supply at
-    1). Now one order at the start of a hit sends it round the massing
-    place to wait short of the front; it is not steered while the boxes
+    (it set off from its far parking spot when the last box had gone and
+    arrived with the supply at 1). Now one order at the start of a hit
+    brings it beside the massing place, on the side toward the target
+    and clear of the men being boxed; it is not steered while the boxes
     go; once most of the hit is out (the first pass) the air has its
-    turn; the men the first pass left go after it."""
+    turn; the men the first pass left go after it. (Trial 46: sent to
+    wait 20 tiles ahead instead, six Scouts stood there alone for 50 s
+    and five were lost.)"""
     m = trial.load_map()
     st, io = trial.State(), StubIO()
     st.air_keys = ["9"]
@@ -494,18 +497,104 @@ def test_the_fleet_waits_short_of_the_front_and_fights_after_the_first_pass(monk
     trial.hit(io, None, m, st, "Berlin 1000", use_keys=False)
     assert [c[0] for c in calls] == ["sweep", "air", "sweep"]
     assert all(c[1] is False for c in calls if c[0] == "sweep")   # no steering
-    # the one order: a move beside the massing place, then on, queued, to a
-    # point between the mass and the target; both given before any box
-    moves = [c for c in io.clicks[:2]]
-    assert moves[0][2] == "right" and moves[1][2] == "shift" and "m" in io.keys
-    (bx, by), (sx, sy) = moves[0][:2], moves[1][:2]
+    # the one order, given before any box: a plain move to a point beside
+    # the massing place, a little toward the target, never far ahead
+    assert io.clicks[0][2] == "right" and io.keys[0] == "9"
+    assert calls[1] == ("air", 1)                    # no other click before the air's turn
+    bx, by = io.clicks[0][:2]
     mx, my = live.minimap_point(*trial.MASS)
     w = trial.place(m, "Berlin 1000")
     tx, ty = live.minimap_point(w["x"], w["y"])
-    assert abs(sx - mx) > 15 and (sx - mx) * (tx - mx) > 0     # ahead, toward Berlin
-    assert abs(by - my) >= 10                                # round, not over, the mass
+    far = ((bx - mx) ** 2 + (by - my) ** 2) ** 0.5
+    assert 12 <= far <= 20                           # 15 tiles off, on the minimap
+    assert abs(by - my) >= 10                        # beside it, not over it
+    assert (bx - mx) * (tx - mx) > 0                 # on the side toward Berlin
     assert st.air.state == "with the hit"
-    assert any("round the massing place" in line for line in io.lines)
+    assert any("beside the massing place" in line for line in io.lines)
+
+
+def test_the_fleet_does_not_wait_where_the_enemy_is(monkeypatch):
+    from tests.test_trial import StubWatch, blob
+    m = trial.load_map()
+    st, io = trial.State(), StubIO()
+    st.air_keys = ["9"]
+    io.shot = lambda label, keep=True: "pic"
+    w = trial.place(m, "Berlin 1000")
+    dx, dy = w["x"] - trial.MASS[0], w["y"] - trial.MASS[1]
+    d = (dx * dx + dy * dy) ** 0.5
+    # the enemy stands on both sides of the massing place, toward the target
+    spots = [(trial.MASS[0] + (s * -dy / d * 14 + dx / d * 6) * 32,
+              trial.MASS[1] + (s * dx / d * 14 + dy / d * 6) * 32) for s in (1, -1)]
+    axis = blob(spots[0], 6) | blob(spots[1], 6)
+    assert trial.stage_fleet(io, StubWatch(set(), axis), m, st, "Berlin 1000") == 0
+    assert not io.clicks and any("the enemy is by the massing place" in l for l in io.lines)
+    assert trial.stage_fleet(io, StubWatch(set(), set()), m, st, "Berlin 1000") == 1
+
+
+def test_the_scouts_out_with_the_army_are_counted_and_fall_back(monkeypatch):
+    """Trial 46: 22 Scouts were lost between the fights, over Serbia and
+    over Germany, following the troops; nothing counted them there. Now
+    they are counted every ten seconds while they are out: two lost
+    since the last count, they fall back toward the massing place and
+    stay a while; half of the most they had out lost, they go home."""
+    from tests.test_trial import StubWatch, blob
+    m = trial.load_map()
+    w = trial.place(m, "Factory 7")
+    front = (w["x"], w["y"])
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": "9", "scouts": 12, "ha": None}]
+    st.air_keys = ["9"]
+    st.battle = trial.Battle("Factory 7", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    watch = StubWatch(blob(front, 8), set())
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (0, None))
+    counts = iter([12, 12, 9, 9, 5])
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: next(counts))
+    d = lambda p, q: ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5
+    assert trial.steer_fleet(io, watch, m, st, None) is not None      # with the army
+    assert st.air.state == "with the army"
+    assert not any(k == "a" for k in io.keys)       # a plain move, no attack-move
+    for _ in range(2):                              # two counts: all twelve there
+        io.t += trial.AIR_COUNT_EVERY
+        trial.steer_fleet(io, watch, m, st, None)
+    assert not any("lost" in l for l in io.lines)
+    io.t += trial.AIR_COUNT_EVERY                   # three gone since the last count
+    spot = trial.steer_fleet(io, watch, m, st, None)
+    assert any("3 Scouts lost with the army" in l for l in io.lines)
+    assert d(spot, trial.MASS) < d(front, trial.MASS) - 5 * 32
+    clicks = len(io.clicks)
+    io.t += 5
+    assert trial.steer_fleet(io, watch, m, st, None) == spot and len(io.clicks) == clicks   # left there
+    io.t += trial.AIR_HOLD                          # (9 again), then 5 of the 12
+    trial.steer_fleet(io, watch, m, st, None)
+    io.t += trial.AIR_COUNT_EVERY
+    assert trial.steer_fleet(io, watch, m, st, None) == "parked"
+    assert any("half the Scouts lost with the army (5 of 12 left)" in l for l in io.lines)
+    assert st.air.state == "parked" and st.air_guard_most is None
+
+
+def test_the_fleet_does_not_wait_beside_a_bunker_or_turret():
+    """Trial 46: "the fleet is near Bunker 3" over Serbia, and seven
+    Scouts gone. The spot it is sent to is pushed out of reach of every
+    turret and bunker the enemy and the white player started with."""
+    m = trial.load_map()
+    guns = trial.axis_guns(m)
+    assert len(guns) > 50
+    assert any(b["type"] == "Bunker" for b in m["slots"]["6"]["buildings"])
+    gx, gy = guns[0]
+    x, y = trial.off_guns((gx + 40, gy + 30), m)
+    assert all((x - a) ** 2 + (y - b) ** 2 >= (trial.AA_KEEP * 32) ** 2 for a, b in guns
+               if abs(a - gx) < 400 and abs(b - gy) < 400) or \
+        ((x - gx) ** 2 + (y - gy) ** 2) ** 0.5 >= trial.AA_KEEP * 32
+    assert trial.off_guns(trial.MASS, m) == trial.MASS      # nothing near the mass
+    # only those still standing count where the minimap can be seen: a
+    # bunker long destroyed does not keep the fleet off our own army
+    from tests.test_trial import blob
+    assert trial.standing_guns(m, blob((gx, gy), 3)) and \
+        (gx, gy) in trial.standing_guns(m, blob((gx, gy), 3))
+    assert trial.standing_guns(m, set()) == []
+    assert trial.off_guns((gx + 40, gy + 30), m, guns=[]) == (gx + 40, gy + 30)
 
 
 def test_back_first_version_sends_seven_groups_from_the_back_before_the_keys(monkeypatch):

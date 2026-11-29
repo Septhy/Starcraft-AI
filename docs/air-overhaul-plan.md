@@ -690,3 +690,56 @@ general's east (the general may still send a hit south).
    dies as it arrives; the air cannot save a hit that is already dead.
 6. Scouts lost from the keys (hit 2 flew with 7 of 15), and the fleet's
    first sortie with the first wave.
+
+## Trial 46 (build 44e5a25, 14.3 min): the tax pays; the Scouts die between the fights
+
+Tax and plan (the first game with the new spots):
+
+- Warsaw's building landed at 281 s and "Warsaw 200" stands in the tax
+  list at 326, 528 and 731 s. Krakow's line was read once, and a depot
+  stood there from 648 s. At the last tax the minerals rose by 3,950:
+  800 more than Russia's own cities pay (Warsaw, Krakow, Romania,
+  Serbia). Belgrade's factory was taken ("Factory 7 --> Soldiers +
+  Artillery" in the list at 731 s).
+- The turn south came at 282 s (the plan against the general's
+  "Berlin"): Romania cleared, on into Serbia, Factory 7 reached and
+  held, then on toward Amsterdam, where it was lost at 646 s.
+- The tax ledger wrote nothing: it wanted two readings alike within
+  twelve seconds and the readings came further apart. Rewritten: a
+  rise from one reading to the next, written down when it stops.
+- The minerals never ran out; the supply limit (200) was what held the
+  army.
+
+Air: 27 of 28 Scouts lost, none of them in a strike.
+
+- First hit: the fleet waited ahead of the mass for 20 s and fought for
+  45 s; no Battlecruiser came into its view; six Scouts in, six out.
+- Over Serbia, "with the army" beside the white bunkers ("the fleet is
+  near Bunker 3"): 7 of 19 lost by 458 s. No dogfight was running, and
+  nothing counted the Scouts outside one.
+- Over Germany, following the troops sent on toward Amsterdam (Munich,
+  Prague): all 15 lost between 549 and 664 s, the same way.
+- Third hit: six new Scouts on the key at 756 s (seen in the panel),
+  sent to wait 20 tiles ahead of the massing place while the boxes went
+  (50 s); one left at 808 s.
+- In that last fight the new reading saw Battlecruisers in 30 pictures
+  (two or three, with 0 to 11 men round them) and said each time "too
+  few Scouts to go for them": one was left.
+
+Built:
+
+- The fleet waits beside the massing place (14 tiles across, 6 along
+  the way to the target), by our own men, not far ahead; not at all if
+  the enemy stands there.
+- Out with the army, the Scouts are counted every ten seconds
+  (`fleet_guard`): two lost since the last count, the fleet falls back
+  ten tiles toward the massing place and stays 30 s; half of the most
+  it had out lost, it goes home (the owner's rule, now also between
+  the fights).
+- It follows the army by a plain move, not an attack-move, and its spot
+  is pushed out of reach (eight tiles) of every turret and bunker the
+  Axis and the white player started with whose place still shows his
+  colour on the minimap.
+
+Still open from this game: the strike on Battlecruisers has not yet
+had a fleet to strike with.

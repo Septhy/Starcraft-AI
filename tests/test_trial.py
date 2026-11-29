@@ -771,6 +771,7 @@ class StubIO:
         self.combos = []
     def combo(self, held, name): self.combos.append((held, name))
     def click_with(self, held, x, y): self.clicks.append((x, y, held))
+    def shot(self, label, keep=True): return None    # (no screen unless a test gives one)
     def now(self): return self.t
     def sleep(self, s): pass
     def key(self, name): self.keys.append(name)
@@ -810,10 +811,15 @@ def test_a_losing_hit_is_broken_off_and_the_fleet_stays_over_our_army(monkeypatc
     enemy = (front[0] - 5 * 32, front[1])
     watch = StubWatch(blob(front), blob(enemy))
     assert trial.fight(io, watch, m, st, None) == 0
-    assert io.keys == ["9", "a", "0", "a"]
+    assert io.keys == ["9", "0"]                 # a plain move (trial 46)
     ox, oy = live.minimap_point(*trial.middle(blob(front)))
-    assert all(abs(x - ox) <= 1 and abs(y - oy) <= 1 and b == "left"
+    # (by our troops, but out of reach of Warsaw's bunker, which the enemy
+    # still stands at: on our side of it)
+    assert all(b == "right" and ox <= x <= ox + 10 and abs(y - oy) <= 8
                for x, y, b in io.clicks), io.clicks
+    gun = min(trial.axis_guns(m), key=lambda g: (g[0] - front[0]) ** 2 + (g[1] - front[1]) ** 2)
+    gx, gy = live.minimap_point(*gun)
+    assert all(((x - gx) ** 2 + (y - gy) ** 2) ** 0.5 >= trial.AA_KEEP for x, y, b in io.clicks)
     assert not st.battle.retreated
 
     # losing (under a third of its peak left): everyone walks home, once
@@ -1208,7 +1214,7 @@ def test_the_fleet_stays_over_a_shrinking_hit_and_parks_when_it_is_over(monkeypa
     trial.fight(io, StubWatch(blob(front), set()), m, st, None)
     park = live.minimap_point(*trial.fleet_spot())
     assert not st.air_home and (*park, "right") not in io.clicks
-    assert "9" in io.keys and "a" in io.keys            # steered over the army
+    assert "9" in io.keys and any(c[2] == "right" for c in io.clicks)   # steered over the army
     # no troops of ours left at the front: parked
     io2 = StubIO()
     io2.t = io.t + 10

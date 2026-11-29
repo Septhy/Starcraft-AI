@@ -663,18 +663,22 @@ class Money:
 def test_the_log_says_what_each_tax_brought_in(monkeypatch):
     """Trial 45: 3,150 minerals came in at all four taxes, Russia's own
     cities and no other, with a Factory standing by Krakow for two of
-    them. Nothing in the log said so."""
+    them. Nothing in the log said so. (Trial 46: the first version
+    wanted two readings alike within twelve seconds; the readings came
+    further apart than that and it wrote nothing.)"""
     monkeypatch.setattr(trial.numbers, "read_minerals", lambda pic: pic.minerals)
     st, io = trial.State(), StubIO()
-    for t, m in ((0, 40), (2, 40), (4, 1200), (5, 2800), (6, 3190), (7, 3190)):
+    # readings a few seconds apart, the number still counting up at one
+    for t, m in ((0, 40), (9, 40), (17, 2800), (24, 3190), (33, 3190)):
         io.t = t
         trial.tax_ledger(io, st, Money(m))
     assert [l for l in io.lines if l.startswith("tax:")] == [
         "tax: 3150 minerals came in at the tax, what Russia's own cities "
         "pay: no taken city paid"]
-    assert st.tax_income == [(7, 3150)]
-    # the next round, with Warsaw and Krakow paying
-    for t, m in ((200, 0), (203, 0), (205, 3550), (206, 3550), (208, 3400)):
+    assert st.tax_income == [(33, 3150)]
+    # the next round, with Warsaw and Krakow paying, and marines bought
+    # straight after: the most it reached is what came in
+    for t, m in ((200, 0), (215, 3550), (226, 2900)):
         io.t = t
         trial.tax_ledger(io, st, Money(m))
     assert io.lines[-1] == ("tax: 3550 minerals came in at the tax, 400 more "

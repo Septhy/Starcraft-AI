@@ -218,12 +218,17 @@ class State:
         self.landed = {}           # tax city -> its building is on the ground
         self.land_tried = {}       # tax city -> landings tried
         self.land_checked = {}     # tax city -> when its building was last looked at
-        self.money_seen = []       # (time, minerals) read in the last seconds
+        self.money_seen = []       # the last (time, minerals) read
+        self.tax_rise = None       # a tax coming in: [before, most since, when]
         self.tax_logged = -1e9     # when a tax was last written in the log
         self.tax_income = []       # (time, minerals a tax brought in)
         self.flights_waiting = {}  # city -> since when its building waits
                                    # for the city to be clear
         self.fleet_spot = None     # where the fleet was last ordered to stay
+        self.air_guard_at = None   # when the Scouts out with the army were last counted
+        self.air_guard_most = None # the most of them counted since they went out
+        self.air_guard_last = None # and the last count
+        self.air_hold_until = -1e9 # fallen back: left there until then
         self.fleet_looked = -1e9   # when the enemy round it was last counted
         self.spread_next = 0       # the next spot the mass is spread to
         self.spawn_next = 0        # the next spot a group brought in goes to
@@ -2237,22 +2242,22 @@ def send_fleet_with_hit(io, mapdata, st, target):
     return orders
 
 
-AIR_STAGE = 20                 # tiles ahead of the mass where the fleet waits
+AIR_ASIDE = (14, 6)            # tiles across and along the way to the target,
+                               # from the massing place: where the fleet waits
                                # for the hit it flies with
-AIR_ASIDE = (12, 6)            # tiles across and along the way to the target:
-                               # the fleet's way round the massing place
-AIR_STAGE_CLEAR = 8            # tiles short of the nearest enemy on that way
-AIR_STAGE_LANE = 6             # tiles to either side of the way that count
+AIR_STAGE_CLEAR = 8            # tiles: no enemy this near that place
 
 
 def stage_fleet(io, watch, mapdata, st, target):
     """One order at the start of a hit (the owner, trial 45: the fleet
-    was not there "during the battle"; it set off when the last box had
-    gone, 45 s after the first, and arrived with the supply at 1): the
-    fleet flies round the massing place, not over the men being boxed
-    (the owner, trial 43), to wait a little short of where the army will
-    meet the enemy. It is not steered while the hit is sent; the dogfight
-    takes it up from there. Returns the orders given."""
+    was not there "during the battle"; it set off from its far parking
+    spot when the last box had gone): the fleet comes to wait beside the
+    massing place, on the side toward the target and clear of the men
+    being boxed (the owner, trial 43). It is not steered while the hit
+    is sent; the dogfight takes it up from there, once most of the hit
+    is out. (Trial 46: sent to wait 20 tiles ahead of the massing place,
+    six Scouts stood there alone for 50 s and five were lost. It waits
+    by our own men now.) Returns the orders given."""
     keys = own_fleet_keys(st)
     if not keys:
         return 0
@@ -2261,41 +2266,30 @@ def stage_fleet(io, watch, mapdata, st, target):
     dx, dy = goal[0] - MASS[0], goal[1] - MASS[1]
     d = max((dx * dx + dy * dy) ** 0.5, 1.0)
     ux, uy = dx / d, dy / d
-    ahead = AIR_STAGE
-    if watch is not None:
-        # short of the nearest enemy on the way, wherever the front stands
-        pic = io.shot("stage", keep=False)
-        for c, r in (watch.others(pic, HOSTILE) if pic is not None else ()):
-            x, y = live.from_drawn(c, r)
-            along = ((x - MASS[0]) * ux + (y - MASS[1]) * uy) / 32
-            across = abs((x - MASS[0]) * uy - (y - MASS[1]) * ux) / 32
-            if along > 0 and across <= AIR_STAGE_LANE:
-                ahead = min(ahead, along - AIR_STAGE_CLEAR)
-    if ahead < AIR_ASIDE[1] + 2:
-        return 0                        # the enemy is at the mass: no room
-    stage = toward(MASS, goal, ahead)
     park = fleet_spot()
     px, py = -uy, ux                    # across the way to the target
     side = 1 if (park[0] - MASS[0]) * px + (park[1] - MASS[1]) * py >= 0 else -1
     by = (MASS[0] + (side * px * AIR_ASIDE[0] + ux * AIR_ASIDE[1]) * 32,
           MASS[1] + (side * py * AIR_ASIDE[0] + uy * AIR_ASIDE[1]) * 32)
-    set_air_state(io, st, "with the hit", f"{target}: to wait short of the front",
-                  target=stage)
+    if watch is not None:
+        pic = io.shot("stage", keep=False)
+        if pic is not None and len(near(watch.others(pic, HOSTILE), by,
+                                        AIR_STAGE_CLEAR)) >= TAX_ENEMY_LEAST:
+            io.log("air: the enemy is by the massing place: the fleet stays "
+                   "at its spot until the hit is out")
+            return 0
+    set_air_state(io, st, "with the hit", f"{target}: to wait beside the mass",
+                  target=by)
     for key in keys:
         io.key(key)
         io.sleep(0.035)
         io.click(*live.minimap_point(*by), button="right")
         io.sleep(0.03)
-        io.key("m")                     # then on, queued (Move, Shift + click)
-        io.sleep(0.03)
-        io.click_with("shift", *live.minimap_point(*stage))
-        io.sleep(0.03)
     st.air_moved = io.now()
     st.air_home = False
-    st.fleet_spot = stage
-    io.log(f"air: the fleet flies round the massing place to wait at "
-           f"{stage[0] / 32:.0f}, {stage[1] / 32:.0f}, {ahead:.0f} tiles ahead "
-           f"of it, while the hit is sent")
+    st.fleet_spot = by
+    io.log(f"air: the fleet comes to wait beside the massing place, at "
+           f"{by[0] / 32:.0f}, {by[1] / 32:.0f}, while the hit is sent")
     return len(keys)
 
 
@@ -2380,7 +2374,7 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
             break
         if staged and not fought:
             # most of the hit is out (the first pass): now the air, which
-            # waits short of the front already (the owner: the fleet goes
+            # waits beside the massing place already (the owner: the fleet goes
             # once most of the hit has gone; no ground orders while it
             # fights). The men the first pass left go after it.
             fought = True
@@ -3149,8 +3143,12 @@ def tax_ledger(io, st, picture):
     """What a tax brought in, said in the log. Trial 45: 3,150 came in at
     every tax, Russia's own cities and nothing else, with a Factory
     standing by Krakow for two of them; nobody could see it from the
-    log. The minerals are read off the pictures the bot takes anyway;
-    a rise of well over a thousand within a few seconds is the tax."""
+    log. The minerals are read off the pictures the bot takes anyway. A
+    rise of well over a thousand from one reading to the next is the
+    tax; it is written down once the number stops rising (the game
+    counts it up over two seconds), or after a while. (Trial 46: the
+    readings came many seconds apart, and the first version, which
+    wanted two alike within twelve seconds, wrote nothing all game.)"""
     if picture is None or tuple(getattr(picture, "size", ())) != tuple(live.SCREEN):
         return
     try:
@@ -3160,14 +3158,18 @@ def tax_ledger(io, st, picture):
     if m is None:
         return
     now = io.now()
-    st.money_seen = [(t, v) for t, v in st.money_seen
-                     if now - t <= TAX_WINDOW] + [(now, m)]
-    low = min(v for _, v in st.money_seen)
-    settled = len(st.money_seen) >= 2 and st.money_seen[-2][1] == m
-    if m - low < TAX_RISE or not settled or now - st.tax_logged < 100:
+    last, st.money_seen = (st.money_seen[-1] if st.money_seen else None), [(now, m)]
+    rise = st.tax_rise
+    if rise is None:
+        if last is not None and m - last[1] >= TAX_RISE and \
+                now - st.tax_logged >= 100:
+            st.tax_rise = [last[1], m, now]      # before, the most since, when
         return
-    st.tax_logged = now
-    got = m - low
+    if m > rise[1] and now - rise[2] < TAX_WINDOW:
+        rise[1] = m                      # still counting up
+        return
+    st.tax_rise, st.tax_logged = None, now
+    got = rise[1] - rise[0]
     if got >= HOME_TAX + 100:
         said = f"{got - HOME_TAX} more than Russia's own cities pay"
     elif got >= HOME_TAX - 50:
@@ -4428,7 +4430,55 @@ def park_fleet(io, st, why):
         io.sleep(0.04)
     st.air_home = True
     st.fleet_spot = None
+    st.air_guard_at = st.air_guard_most = st.air_guard_last = None
+    st.air_hold_until = -1e9
     io.log(f"{why}: the fleet pulled back to wait for the next hit")
+
+
+AIR_COUNT_EVERY = 10           # seconds between counts of the Scouts while
+                               # they are out with the army
+AIR_LOSS_STEP = 2              # Scouts lost since the last count: it falls back
+AIR_FALL_BACK = 10             # tiles toward the massing place
+AIR_HOLD = 30                  # seconds it then stays there
+
+
+def fleet_guard(io, mapdata, st):
+    """The Scouts counted while they are out with the army, between the
+    fights (trial 46: 7 were lost over Serbia beside the white bunkers
+    and 15 over Germany, following the troops sent on toward Amsterdam;
+    nothing looked at their number outside a dogfight, and the fleet's
+    keys were empty when the next hit went). Two or more lost since the
+    last count: the fleet falls back toward the massing place and stays
+    there a while. Half of the most it had out lost: it goes home (the
+    owner's rule, now also outside a fight). "parked", "back" or None."""
+    now = io.now()
+    if st.air_guard_at is None:
+        st.air_guard_at = now           # (the first count a little later)
+        return None
+    if now - st.air_guard_at < AIR_COUNT_EVERY:
+        return None
+    st.air_guard_at = now
+    n = fleet_left(io, st)
+    if n is None:
+        return None
+    most = st.air_guard_most = max(st.air_guard_most or 0, n)
+    last, st.air_guard_last = st.air_guard_last, n
+    if most >= 2 and n <= most * LOSING_HALF:
+        park_fleet(io, st, f"half the Scouts lost with the army ({n} of "
+                           f"{most} left)")
+        return "parked"
+    if last is not None and last - n >= AIR_LOSS_STEP:
+        back = off_guns(toward(st.fleet_spot or MASS, MASS, AIR_FALL_BACK), mapdata)
+        for key in st.air_keys:
+            io.key(key)
+            io.sleep(0.05)
+            io.click(*live.minimap_point(*back), button="right")
+        st.fleet_spot, st.air_hold_until = back, now + AIR_HOLD
+        io.log(f"fleet: {last - n} Scouts lost with the army since the last "
+               f"count ({n} left): it falls back {AIR_FALL_BACK} tiles toward "
+               f"the massing place")
+        return "back"
+    return None
 
 
 def steer_fleet(io, watch, mapdata, st, picture):
@@ -4441,6 +4491,11 @@ def steer_fleet(io, watch, mapdata, st, picture):
     is pulled back to its spot to wait for the next hit."""
     if st.fleet_task is not None:
         return None                     # with an ally: "@R bring air" has it
+    guard = fleet_guard(io, mapdata, st)
+    if guard == "parked":
+        return "parked"
+    if guard == "back" or io.now() < st.air_hold_until:
+        return st.fleet_spot
     battle = st.battle
     army = near(forward_units(watch.units(picture), mapdata), battle.front, 14)
     if len(army) < 4:
@@ -4476,12 +4531,17 @@ def steer_fleet(io, watch, mapdata, st, picture):
             max(abs(spot[0] - last[0]), abs(spot[1] - last[1])) < AIR_MOVE_LEAST * 32:
         return spot                     # already there: no new order (each
                                         # one costs clicks; trial 29)
+    # (not beside a turret or bunker the enemy started with: trial 46, the
+    # fleet waited "near Bunker 3" over Serbia; and by a plain move, so
+    # that the Scouts do not stop on the way to shoot at what shoots back)
+    there = off_guns(spot, mapdata, guns=standing_guns(
+        mapdata, watch.others(picture, HOSTILE)))
     st.fleet_spot = spot
-    set_air_state(io, st, "with the army", "over our troops", target=spot)
+    set_air_state(io, st, "with the army", "over our troops", target=there)
     for key in st.air_keys:             # one stack, over our own troops
         io.key(key)
         io.sleep(0.05)
-        attack_move(io, *spot)
+        io.click(*live.minimap_point(*there), button="right")
     return spot
 
 
@@ -6004,6 +6064,55 @@ LOITER_NEAR = 2                # tiles from that spot: near enough, no order
 _turrets = None
 
 
+_guns = None
+
+
+def axis_guns(mapdata):
+    """The Missile Turrets and Bunkers the Axis and the white player start
+    with (map points): the fleet does not wait beside them. Some may be
+    destroyed by now: then it is only more careful than it need be."""
+    global _guns
+    if _guns is None:
+        _guns = [(b["x"], b["y"]) for slot in HOSTILE
+                 for b in mapdata["slots"].get(str(slot), {}).get("buildings", [])
+                 if b["type"] in ("Missile Turret", "Bunker")]
+    return _guns
+
+
+GUN_STANDS = 2                 # minimap pixels from a gun's place where the
+                               # enemy's colour must show for it to be standing
+
+
+def standing_guns(mapdata, hostile):
+    """Of the turrets and bunkers the enemy started with, those whose
+    place still shows his colour on the minimap."""
+    out = []
+    for gx, gy in axis_guns(mapdata):
+        c, r = live.to_drawn(gx, gy)
+        if any(abs(p[0] - c) <= GUN_STANDS and abs(p[1] - r) <= GUN_STANDS
+               for p in hostile):
+            out.append((gx, gy))
+    return out
+
+
+def off_guns(spot, mapdata, keep=None, guns=None):
+    """A map point moved out of reach of the enemy's turrets and bunkers
+    (those given, else every one he started with): pushed straight out
+    from the nearest, a few times over."""
+    x, y = spot
+    r = (AA_KEEP if keep is None else keep) * 32
+    guns = axis_guns(mapdata) if guns is None else guns
+    for _ in range(4):
+        near_ = [(tx, ty) for tx, ty in guns
+                 if (x - tx) ** 2 + (y - ty) ** 2 < r * r]
+        if not near_:
+            break
+        tx, ty = min(near_, key=lambda t: (x - t[0]) ** 2 + (y - t[1]) ** 2)
+        d = ((x - tx) ** 2 + (y - ty) ** 2) ** 0.5 or 1.0
+        x, y = tx + (x - tx) / d * (r + 16), ty + (y - ty) / d * (r + 16)
+    return (x, y)
+
+
 def axis_turrets(mapdata):
     """The Missile Turrets the Axis starts with (map points). Some may be
     destroyed by now: then the fleet is only more careful than it need be."""
@@ -6116,8 +6225,8 @@ def air_upkeep(io, watch, mapdata, st):
 # every few seconds: losing them fast, the fleet steps back; losing half,
 # it goes home.
 DOGFIGHT = True                # the dogfight after each hit
-AIR_STAGED = True              # the fleet waits short of the front from the
-                               # start of a hit, and fights once most of it is out
+AIR_STAGED = True              # the fleet waits beside the massing place from
+                               # the start of a hit, and fights once most of it is out
 DOGFIGHT_TIME = 60             # seconds the bot works the air at most
 LOITER_LOOK = 1.5              # seconds between looks while there is nothing near
 TICK = 0.12                    # seconds between orders within a burst

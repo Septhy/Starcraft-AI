@@ -1231,3 +1231,41 @@ get out of the spawn. What the recording showed:
   sent off in about 30 s of the bot's time, with the screen answering
   0.25 s late and no click taken for a miss. On the real screen this is
   untried.
+
+## Trial 70 (build 44e5a25, 9 min 50 s): the first whole cycle, and a drop into the sea
+
+What went as meant: Finland cleared at 71 s (countdown 3:18). Shetland:
+ten men seen by the Dropship boarded it, eight were put down, the
+island was clear at 195 s. The Vultures were on their key at 193 s and
+the mines ordered by 261 s. Loading from 214 s: each Dropship was
+filled as it came out of the Starport and sent to the full ones' place
+(nine loaded by 422 s, twelve out at 480 s). No box was dragged over a
+panel corner and no window opened. 146 looks came back black and were
+taken again (one recorded picture in ten is black).
+
+The owner: "I'm not sure Norway dropped when I hit east, but it did
+seem it was nearby."
+
+- **The first drop went into the sea.** "gone east" was heard at 404 s.
+  Nine loaded Dropships left at 436 s to unload at tile (115, 67): the
+  Baltic north of Konigsberg. The drop goes "just behind the foremost
+  of Russia's troops as seen from Berlin"; the ten of Russia's minimap
+  pixels nearest Berlin were its planes over the sea, and behind them
+  was more sea. Men cannot be put down on water. On the minimap
+  Norway's colour stands at that point from 450 to 469 s and at no
+  point on land; the Dropships were called home at 464 s and ten were
+  found full afterwards. Now only what of Russia's stands on land is
+  its front, a point in the sea is moved toward the city until it is
+  ashore (`on_land`, `to_land`, the map's land picture), and Dropships
+  found full just after a drop go again, once.
+- **The ordered drop worked, late.** "@N drop Berlin" was heard at
+  489 s (read once in red and once in an ally's colour; the name was
+  known by then). The Dropships left at 513 s: 13.5 s had gone on a
+  look through every Dropship, set off by clicks that had missed, and
+  6.5 s on the look at the drop zone. All twelve unloaded at (117, 92),
+  on land between Warsaw and Berlin; Norway's colour stands there from
+  532 s to the end. Now a word that can be obeyed comes before any
+  other work on the Dropships, and they are sent first and the zone
+  looked at while they fly (aimed again if it says so).
+- The count of loaded Dropships ran past their number ("10 of 9
+  loaded"): a full one found again was counted again. Capped.
