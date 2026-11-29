@@ -291,11 +291,74 @@ a free-form line is never certain, so it informs and never commands.
   owner judges most of its choices sensible, and it has made none that
   breaks a rule.
 
-## Phase 6: a playbook that grows (set aside)
+## Phase 6: learning from good players' replays (last)
 
-The owner, 29 November 2026: the bot is not expected to learn; it is to
-be adaptable and responsive. So this phase is set aside. The lessons
-the bot already writes after a game stay as they are.
+The owner, 29 November 2026 (earlier that day this phase was set
+aside): the bot is to learn from replays of good players by itself, in
+three steps, once the fundamentals are done (the eyes, the board, the
+jobs, the chooser, the judgement). It comes last because it learns into
+the jobs and from the board: learned before they exist, it would have
+to be learned again.
+
+From the owner: replays of good players on this map (AF 4.0), which can
+be collected from now on, and whose play to learn from. The names stay
+in a file on the owner's PC, never in the repository. Never the owner's
+own Russia games.
+
+### 6a: numbers (the playbook)
+
+- The bot reads the replays in a folder by itself (a replay reader goes
+  into the app), finds the chosen players, and writes down what they
+  did: when and where they hit, how big the mass was, when buildings
+  went in for the tax and where, how often the air was given orders,
+  when the upgrades started.
+- The numbers go into a playbook the jobs read. New replays update it
+  without new code.
+- Done when: a test game shows the bot playing by the learned numbers,
+  and the log says which replays each number came from.
+
+### 6b: tips for the judgement
+
+- The adviser model reads a short account of each chosen game (minute
+  by minute, as the replay tools give it, with the map's schedule) and
+  writes tips. They are folded into the lessons the bot already keeps
+  between games.
+- The commander (phase 5) reads them at the start of every game.
+- Done when: the tips name real situations of the map and the owner
+  judges them sound.
+
+### 6c: learning by watching
+
+- A replay holds the players' clicks, not their screens. So the bot
+  plays the replays inside StarCraft, faster than normal, and watches
+  with its own eyes: its board records what could be seen, and the
+  replay's commands say what the good player did next. Each pair of
+  "what was seen" and "what was done" is kept.
+- The judgement uses them as examples ("in a situation like this, the
+  good player did that"). Where enough of them agree, a job's numbers
+  are set from them.
+- It runs on the owner's PC with the game open, for example overnight.
+- Done when: on situations kept back from the examples, the bot's
+  choice matches the good player's most of the time.
+
+### Safety, for all three
+
+- Every learned number stays inside limits set in the code; a number
+  outside them is not used, and the log says so.
+- Every change is written to the log, with the replay it came from.
+- The playbook before each change is kept, so a bad replay can be
+  undone.
+- The owner's standing rules always win over anything learned.
+
+### What it cannot learn
+
+- New skills. It gets better at what it has jobs for; a new manoeuvre
+  needs new code.
+- Learning by playing itself, as AlphaStar did: there is no way to play
+  this map thousands of times faster than real time, and about sixty
+  replays are far too few to train a network.
+- Who plays well. Replays of this map do not reliably say who won, so
+  the owner chooses.
 
 ## Rules kept
 
@@ -310,6 +373,9 @@ the bot already writes after a game stay as they are.
 
 ## Risks
 
+- Learning from a bad game. A replay of a weak player, or of an odd
+  game, could teach wrong numbers. Hence the owner chooses the players,
+  every learned number has limits, and every change can be undone.
 - False alarms. A wrong reading that sets off a reaction is worse than
   no reaction. Hence two looks for every fact, phase 1 before anything
   acts on the board, and a calm default.
@@ -334,12 +400,15 @@ the bot already writes after a game stay as they are.
 | 4: Russia, with air turns | 3 to 5 | yes |
 | 4b: teamwork | 1 to 2 | in what is said and when |
 | 5: the commander | 2 to 4 | in unlisted situations |
-| 6: the playbook | set aside | - |
+| 6a: numbers from replays | 1 to 2 | yes: the numbers the jobs use |
+| 6b: tips for the judgement | 1 | in the judgement |
+| 6c: learning by watching | 3 or more | yes |
 
 ## Adaptable and responsive: what the whole is to reach
 
-The owner's aim, 29 November 2026: not learning, but an AI that adapts
-and answers quickly. Four layers, each with its own measure:
+The owner's aim, 29 November 2026: an AI that adapts and answers
+quickly, and, once that is done, learns from good players' replays
+(phase 6). Four layers, each with its own measure:
 
 | Layer | What it gives | Measure to reach |
 |---|---|---|
@@ -366,10 +435,11 @@ besides its eyes fits this plan. It does:
 | Teamwork | Phase 4b | Information from the allies' lines; agreed times kept or the allies told | Certainty about a free-form line; any of it without the API key |
 | Games | Every step ends with one | Logs that say what the bot believed and why, so each game teaches more | Playing the real game here (no StarCraft in the cloud machine; the simulated games test the logic only) |
 
-Also out of reach, whatever the plan: learning between games (set aside
-by the owner, and there is no way to play this map thousands of times
-faster than real time), and any way into the game but the screen,
-mouse and keyboard (Remastered has no interface for programs in online
+Also out of reach, whatever the plan: learning by playing itself, as
+AlphaStar did (there is no way to play this map thousands of times
+faster than real time; the narrower learning from good players'
+replays is phase 6), and any way into the game but the screen, mouse
+and keyboard (Remastered has no interface for programs in online
 games, and the owner's rules keep the bot to private games, without
 tricks).
 
@@ -415,8 +485,12 @@ Each step ends with a test game.
    building in before each tax and out after), depots by SCV.
 8. **Teamwork** (phase 4b): the allies' lines as information, agreed
    times kept or the allies told, Norway saying what it does.
-9. **The commander** (phase 5), last: it is only as good as the facts
-   and jobs under it.
+9. **The commander** (phase 5): it is only as good as the facts and
+   jobs under it.
+10. **Learning from good players' replays** (phase 6): numbers, then
+    tips, then learning by watching. Last of all, once everything above
+    it has held in games. Replays of good players can be collected from
+    now on.
 
 Along the way, as every round so far: what each test game shows is
 fixed before the next step (Norway: Finland cleared sooner, the drop
