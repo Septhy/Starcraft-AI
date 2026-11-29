@@ -29,6 +29,24 @@ How many Scouts a body holds is judged by its gold (170 pixels a
 Scout); on eight pictures counted by eye it was right five times and
 one or two too many three times.
 
+Our own Scouts are counted on the panel, never by their gold on the
+screen (trial 47: three Scouts showed 3 to 17 gold patches, and the
+count fell by two or more between pictures half a second apart 27 times
+in 125). On the panel:
+
+- `live.frames_shown` counts the framed pictures whether the units move
+  or not. `live.selected_count` wants a yellow Move button, and units
+  carrying out a move show it white: in trial 47's dogfight it read 0
+  on one picture in five.
+- The Scout's picture (`frames_like(..., "scout")`) cannot vouch for a
+  selection: on trial 47 it missed the first picture of most small
+  groups and took some of a hit's marines for Scouts.
+- The mouse resting on a picture brings up a tooltip over the panel
+  that hides some pictures (a key of twelve read as six, trial 45).
+  After a find the mouse is moved off the panel.
+- The count is only the selected group's, so the bot keeps track of
+  which key it selected last.
+
 What this does not show:
 
 - **Nothing here has been played live.** The pictures are the

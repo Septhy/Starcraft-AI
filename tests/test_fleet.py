@@ -8,6 +8,7 @@ from bot import trial
 from eyes import live
 from tests.test_trial import StubIO, blob
 import math
+import types
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
 
@@ -1341,6 +1342,22 @@ def test_the_fleet_is_found_by_a_scout_s_picture_and_ctrl_c(monkeypatch):
     assert trial.where_is_fleet(io, st) is None and not io.combos
 
 
+def test_after_a_find_the_mouse_is_off_the_panel(monkeypatch):
+    """A picture's tooltip, with the mouse left on it, hides some of the
+    pictures from the counts that follow (a key of twelve read as six):
+    the mouse is moved off the panel once the Scout is centred."""
+    io, st = find_setup(monkeypatch, {"9": ["artillery"] + ["scout"] * 6})
+    moves = []
+    io.hover = lambda x, y: moves.append(("hover", x, y))
+    real = io.combo
+    io.combo = lambda *keys: (moves.append(keys), real(*keys))
+    assert trial.where_is_fleet(io, st) is not None
+    after = moves[moves.index(("ctrl", "c")) + 1:]
+    assert after and after[-1][0] == "hover"
+    l, t, r, b = trial.live.GAME_AREA
+    assert l < after[-1][1] < r and t < after[-1][2] < b
+
+
 def test_a_single_fleet_key_is_not_pressed_twice_running(monkeypatch):
     """The key of what is selected already makes the game jump the view
     to it. One fleet key alone: pressed for the first order after the
@@ -1749,3 +1766,231 @@ def test_a_fleet_key_found_empty_twice_is_left_out_of_the_orders_and_said():
     io = StubIO()
     trial.order_fleet(io, st, (900, 400))
     assert io.keys == ["9", "0"]
+
+
+# ------------------------------------------------------------ reflexes (phase 3c)
+def reflex_fight(monkeypatch, panel=(), counts=None, reading=None, looks=None):
+    """A simulated fight with quick looks on whole-screen pictures: the
+    panel's count of the selected key's Scouts and the enemy read off
+    the picture are scripted."""
+    from PIL import Image
+    from eyes.foes import Reading
+    fleet = trial.live.CENTRE
+    enemy = (fleet[0] + 9 * 72 // 2, fleet[1])
+    # (a minute of quick looks: the fight runs to its time with the enemy near)
+    st, io = fight_setup(monkeypatch, looks or [(fleet, [enemy])] * 3000, counts)
+    monkeypatch.setattr(trial, "HOP_EVERY", 1.2)
+    screen = Image.new("RGB", tuple(trial.live.SCREEN))
+    io.shot = lambda label, keep=True: screen
+    monkeypatch.setattr(trial, "same_view", lambda pic, view: True)
+    monkeypatch.setattr(trial.live, "camera_from_minimap", lambda pic: (4000, 2000))
+    seq = iter(panel)
+    monkeypatch.setattr(trial.live, "frames_shown", lambda pic: next(seq, 5))
+    monkeypatch.setattr(trial.live, "move_shown", lambda pic: True)
+    # (the enemy near the fleet is read off the picture: a man 4.5 tiles off)
+    near = Reading([], [(enemy[0], enemy[1], 1)])
+    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(): reading or near)
+    return st, io
+
+
+def test_scouts_falling_on_the_panel_step_the_fleet_back_at_once(monkeypatch):
+    """Two Scouts of the selected key's group gone from the panel within
+    two seconds: a step back at the look that shows it, said with the
+    time from the look to the order."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch, panel=[5, 5, 5, 5, 5, 4, 3, 3, 3] + [3] * 400)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    fired = [l for l in io.lines if l.startswith("reflex: Scouts falling")]
+    assert fired and fired[0].startswith(
+        "reflex: Scouts falling: 2 Scouts of key 0 gone within 2 s (5 to 3 on the panel); "
+        "a step back to ")
+    assert fired[0].endswith("s after the look)")
+    assert len(fired) == 1                          # the count holds at 3 after
+    assert st.air_reflexes.fired["Scouts falling"] == 1
+    trial.air_report(io, st)
+    assert any("* Reflexes: Scouts falling 1; from the look to the order" in l
+               for l in io.lines)
+
+
+def test_one_look_that_counts_fewer_is_no_fall(monkeypatch):
+    """Two looks in a row must agree: a single picture that shows two
+    Scouts fewer (a misread) is no reason to step back."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch, panel=[5, 5, 5, 3, 5, 5, 5, 3, 5] + [5] * 400)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert not any(l.startswith("reflex: Scouts falling") for l in io.lines)
+
+
+def test_a_count_from_another_selection_is_no_fall(monkeypatch):
+    """A find by Ctrl+C leaves one Scout selected, an order the key's
+    group of five: the panel's count changes with what is selected,
+    which is no fall. Only counts of one group, selected all along, are
+    compared."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch)
+    finds = []
+
+    def find(io_, st_, quiet=False):
+        finds.append(io_.now())
+        st_.panel_key = None            # (as the real find: one Scout selected)
+        return trial.fleet_spot()
+    monkeypatch.setattr(trial, "where_is_fleet", find)
+    # (the key's five framed pictures; one Scout alone shows none)
+    monkeypatch.setattr(trial.live, "frames_shown",
+                        lambda pic: 5 if getattr(st, "panel_key", None) == "0" else 0)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert len(finds) >= 10                         # many changes of selection
+    assert not any(l.startswith("reflex: Scouts falling") for l in io.lines)
+
+
+def test_a_standing_gun_in_reach_sends_the_fleet_out_of_it(monkeypatch):
+    """A turret or bunker that still stands, within seven tiles: the fleet
+    is moved out of its reach at once, and the hops keep out of it."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch)
+    fleet_xy = trial.fleet_spot()
+    gun = (fleet_xy[0] + 4 * 32, fleet_xy[1])
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([gun], [gun]))
+    sent = []
+    real = trial.order_fleet
+    monkeypatch.setattr(trial, "order_fleet", lambda io_, st_, point, hold=False:
+                        (sent.append(point), real(io_, st_, point, hold)))
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    fired = [l for l in io.lines if l.startswith("reflex: a turret or bunker in reach")]
+    # (a gun not among the map's turrets is a bunker; the fleet's place is
+    # read off the screen, a tile or so from where it was sent)
+    assert fired and "a bunker seen standing " in fired[0] and \
+        "; out of its reach to " in fired[0]
+    cam = trial.view_centred_on(fleet_xy)
+    first = trial.screen_to_map(sent[0][0], sent[0][1], cam)
+    assert ((first[0] - gun[0]) ** 2 + (first[1] - gun[1]) ** 2) ** 0.5 >= trial.AA_KEEP * 32
+
+
+def test_a_gun_only_hidden_under_the_view_s_rectangle_is_no_sign(monkeypatch):
+    """A gun whose place lies under the view's rectangle cannot be told
+    standing or not: the hops keep off it, but no reflex fires on it."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch)
+    fleet_xy = trial.fleet_spot()
+    gun = (fleet_xy[0] + 4 * 32, fleet_xy[1])
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([gun], []))
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert not any(l.startswith("reflex: a turret or bunker") for l in io.lines)
+
+
+def test_a_bunker_the_fleet_was_sent_to_attack_is_no_sign(monkeypatch):
+    """The owner's targets include bunkers and SCVs by them: while the
+    fleet shoots one, that bunker does not pull it back; a turret beside
+    it does."""
+    m = trial.load_map()
+    fleet_xy = trial.fleet_spot()
+    bunker = (fleet_xy[0] + 3 * 32, fleet_xy[1])
+    st, io = reflex_fight(monkeypatch)
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([bunker], [bunker]))
+    look = types.SimpleNamespace(fleet_xy=fleet_xy, guns_seen=[bunker], focus=bunker)
+    refl = trial.air_reflexes(io, st, m, None)
+    gun = [r for r in refl.reflexes if r.name == "a turret or bunker in reach"][0]
+    assert gun.sign(look) is None
+    look.focus = None
+    assert gun.sign(look).startswith("a bunker seen standing 3 tiles off")
+    turret = trial.axis_turrets(m)[0]
+    look = types.SimpleNamespace(fleet_xy=(turret[0] - 7 * 32, turret[1]),
+                                 guns_seen=[bunker, turret], focus=bunker)
+    assert gun.sign(look) == "a turret seen standing 7 tiles off"
+
+
+def test_a_large_enemy_air_by_the_fleet_pulls_it_back(monkeypatch):
+    """A large enemy air by the fleet (the owner's: two fighters to one of
+    our Scouts), on two looks running: back at once, without waiting for
+    the model's look. Fewer than that is fought as the owner said (over
+    our army they are attacked first)."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    many = Reading([], [(fleet[0] + 324, fleet[1], 1)],
+                   [(fleet[0] + 150, fleet[1], 3), (fleet[0] + 200, fleet[1] + 60, 3)])
+    st, io = reflex_fight(monkeypatch, counts=[3] * 40, reading=many)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    fired = [l for l in io.lines if l.startswith("reflex: a large enemy air")]
+    assert fired and "6 enemy fighters by the fleet to our 3 Scouts; back to " in fired[0]
+    # more than ours, but not two to one, is no reason to go back
+    for scouts in (4, 6):
+        st, io = reflex_fight(monkeypatch, counts=[scouts] * 40, reading=many)
+        trial.dogfight(io, None, m, st, "Warsaw 200")
+        assert not any(l.startswith("reflex: a large enemy air") for l in io.lines)
+
+
+def test_a_large_air_seen_on_one_look_only_is_no_reason(monkeypatch):
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    many = Reading([], [(fleet[0] + 324, fleet[1], 1)], [(fleet[0] + 150, fleet[1], 6)])
+    few = Reading([], [(fleet[0] + 324, fleet[1], 1)])
+    st, io = reflex_fight(monkeypatch, counts=[3] * 40, reading=few)
+    looks = iter([many, few] * 400)
+    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(): next(looks))
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert not any(l.startswith("reflex: a large enemy air") for l in io.lines)
+
+
+def test_a_battlecruiser_uncovered_comes_before_a_large_enemy_air(monkeypatch):
+    """The plan's order: the strike on a Battlecruiser that nothing covers
+    comes before the step back from enemy fighters that outnumber ours
+    (here they are by the fleet, too far from the ship to cover it)."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    both = Reading([(fleet[0] - 600, fleet[1], 1)], [], [(fleet[0] + 300, fleet[1], 9)])
+    st, io = reflex_fight(monkeypatch, counts=[4] * 40, reading=both)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert st.air_reflexes.fired["a Battlecruiser uncovered"] >= 1
+    assert not st.air_reflexes.fired["a large enemy air"]
+    # with no ship in view the fighters are answered
+    alone = Reading([], [], [(fleet[0] + 300, fleet[1], 9)])
+    st, io = reflex_fight(monkeypatch, counts=[4] * 40, reading=alone)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert st.air_reflexes.fired["a large enemy air"] >= 1
+
+
+def test_after_scouts_falling_in_a_strike_none_is_ordered_for_a_while(monkeypatch):
+    """Scouts falling while they strike a Battlecruiser: a step back, and
+    no new attack order on it for four seconds (REFLEX_HOLD; not straight
+    back into what was killing them); then it is judged afresh."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 600, fleet[1], 1)
+    st, io = reflex_fight(monkeypatch, panel=[8] * 12 + [6] * 3000, counts=[8] * 60,
+                          reading=Reading([ship], []))
+    clicks, said = [], []
+
+    def click(x, y, button="left"):
+        clicks.append((io.t, x, y, button))
+        io.clicks.append((x, y, button))
+
+    def log(text):
+        said.append((io.t, text))
+        io.lines.append(text)
+    io.click, io.log = click, log
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    fell = [t for t, l in said if l.startswith("reflex: Scouts falling")]
+    assert fell
+    attacks = [t for t, x, y, b in clicks
+               if b == "left" and abs(x - ship[0]) < 3 and abs(y - ship[1]) < 3]
+    assert [t for t in attacks if t < fell[0]]                  # it was striking
+    assert not [t for t in attacks if fell[0] < t < fell[0] + trial.REFLEX_HOLD["Scouts falling"] - 0.01]
+    assert [t for t in attacks if t >= fell[0] + trial.REFLEX_HOLD["Scouts falling"] - 0.01]   # and again
+
+
+def test_a_strike_on_a_battlecruiser_is_said_as_a_reflex(monkeypatch):
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    ship = (fleet[0] - 420, fleet[1] - 60, 4)
+    looks = [Reading([ship], []), Reading(), Reading([ship], [])] * 30 + [Reading()] * 300
+    st, io = strike_setup(monkeypatch, looks)
+    monkeypatch.setattr(trial, "ground_cover", lambda w, pic, xy: (0, 60))
+    trial.dogfight(io, CoverWatch(set(), set()), m, st, "Warsaw 200")
+    noted = [l for l in io.lines if l.startswith("reflex: a Battlecruiser uncovered")]
+    assert noted and "the fleet goes for it" in noted[0]
+    assert st.air_reflexes.fired["a Battlecruiser uncovered"] >= 1

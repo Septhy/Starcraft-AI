@@ -2878,3 +2878,123 @@ def test_a_drop_that_comes_home_full_goes_again(monkeypatch):
     st.go = None
     norway.cycle_step(w, None, m, st, "pic")
     assert st.go is None                               # once only
+
+
+# ------------------------------------------------------------ the drop's reflexes (phase 3c)
+def flying_drop(monkeypatch):
+    """A drop on its way, as the word "gone east" sends it."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    front = [(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
+    allies = Allies(front)
+    st.go = ("Berlin 1000", w.t, "gone east")
+    w.sleep(norway.GO_DELAY + 1)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.drop_sent == 3
+    # (the World unloads the moment the order is given; in the game the
+    # men stay aboard until the Dropships are over the drop point)
+    for i in (0, 1):
+        w.units[i]["cargo"] = 8
+    for u in w.units[3:19]:
+        u["inside"] = True
+    return m, w, st, allies
+
+
+def test_dropships_lost_on_the_way_turn_the_rest_back(monkeypatch):
+    """Reflex: Dropships counted on their key every two seconds while they
+    fly out (the first count in flight is what flew). One of three lost:
+    the drop goes on; two: the last turns back home, at once, and the log
+    says so."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    w.sleep(0.5)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # 3 on the key
+    assert st.drop_most == 3
+    w.groups["5"] = [0, 1]                         # one shot down
+    w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    assert st.cycle == "out"
+    w.groups["5"] = [0]                            # two
+    w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "Dropships lost on the way"
+    assert st.cycle == "back"
+    what, who, (x, y) = w.orders[-1]
+    rx, ry = norway.DROP_RALLY
+    assert what == "move" and list(who) == [0] and abs(x - rx) <= 2 and abs(y - ry) <= 2
+    said = [l for l in w.lines if l.startswith("reflex: Dropships lost on the way")]
+    assert said and said[0].startswith(
+        "reflex: Dropships lost on the way: 2 of the 3 Dropships that flew lost on the "
+        "way (3 to 1 on their key); the rest turn back home (")
+    # home: none of it again
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+
+
+def test_the_count_in_flight_waits_for_the_panel_and_counts_only_dropships(monkeypatch):
+    """The panel shows a new selection a little late (the owner's rule:
+    read only once it shows it). The SCVs selected before the count, the
+    panel still showing them for a moment, are no Dropships lost; nor is
+    a key that holds nothing any more (the panel stays on the SCVs)."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    w.lag = 0.3
+    w.sleep(0.5)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    assert st.drop_most == 3
+    for _ in range(3):
+        w.key("9")                                 # the two SCVs
+        w.sleep(norway.DROP_COUNT_EVERY)
+        assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+        assert st.cycle == "out" and st.drop_most == 3
+    assert not [l for l in w.lines if l.startswith("reflex:")]
+    w.groups["5"] = []                             # nothing left on the key
+    w.key("9")
+    w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    assert st.cycle == "out"
+
+
+def test_a_drop_zone_with_a_standing_gun_is_unloaded_short_of_it(monkeypatch):
+    """Reflex: a turret or bunker that still stands within eight tiles of
+    the unload point: the Dropships unload short of its reach, on land,
+    once."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    gun = ((px + 5) * 32, py * 32)
+    monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: ([gun], [gun]))
+    w.sleep(0.5)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "the drop zone defended"
+    what, who, (x, y) = w.orders[-1]
+    assert what == "unload" and set(who) == {0, 1, 2}
+    qx, qy = st.drop_at                         # the new point, out of reach, on land
+    assert ((qx - gun[0] / 32) ** 2 + (qy - gun[1] / 32) ** 2) ** 0.5 >= norway.DROP_GUN_REACH - 0.5
+    assert norway.on_land(qx, qy)
+    assert abs(x - qx) <= 3 and abs(y - qy) <= 3   # (the minimap's tiles are coarse)
+    assert any(l.startswith("reflex: the drop zone defended: a standing turret or bunker 5 "
+                            "tiles from the drop point; unloaded short of it, ")
+               for l in w.lines)
+    w.sleep(6)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None    # once
+    # and none of it once they are over the drop point
+    m, w, st, allies = flying_drop(monkeypatch)
+    w.sleep(st.cycle_at - norway.UNLOAD_TIME - w.t + 1)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+
+
+def test_a_drop_zone_whose_way_is_covered_by_guns_turns_back(monkeypatch):
+    """No land out of every gun's reach within twenty tiles back along the
+    way: the Dropships turn back home instead."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    rx, ry = norway.DROP_RALLY
+    d = ((rx - px) ** 2 + (ry - py) ** 2) ** 0.5
+    guns = [((px + (rx - px) * k / d) * 32, (py + (ry - py) * k / d) * 32)
+            for k in range(0, 40, 4)]
+    monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: (guns, guns))
+    w.sleep(0.5)
+    w.key("9")                                     # (something else selected)
+    w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "the drop zone defended"
+    assert st.cycle == "back"
+    what, who, (x, y) = w.orders[-1]
+    assert what == "move" and set(who) == {0, 1, 2} and abs(x - rx) <= 2 and abs(y - ry) <= 2
+    assert any("no land out of its reach within 20 tiles back: they turn back home" in l
+               for l in w.lines)
+    assert not [o for o in w.orders if o[0] == "unload"][1:]      # no second unload

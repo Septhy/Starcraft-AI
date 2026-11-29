@@ -469,6 +469,94 @@ changing the plan; it keeps its own phases (2 to 4) and its own name.
   Battlecruiser uncovered while Scouts are falling), if the order given
   here is not right.
 
+### As built (29 November 2026)
+
+One runner for every country (`bot/reflexes.py`): a reflex is a sign
+read off a look and an answer. At every look of a fight they are tried
+in their order; the first whose sign shows, and whose answer could be
+given, fires, then rests a moment. Each is written in the log with what
+it saw, what it did and the time from the look to its order ("reflex:
+Scouts falling: 2 Scouts of key 0 gone within 2 s (5 to 3 on the
+panel); a step back to 176, 67 (0.12 s after the look)"), and the air
+report sums them up.
+
+Russia's air, at every look of the dogfight, in this order:
+
+1. **Scouts falling.** Two fewer of the selected fleet key's Scouts on
+   the panel within 2 s, on two looks running: a step back toward our
+   army, out of the guns' reach. They are counted by the panel's
+   framed pictures while the bot knows which key it last selected (a
+   find by Ctrl+C leaves one Scout selected, and nothing is compared
+   until the next order). Not by their gold (trial 47: three Scouts
+   showed 3 to 17 gold patches, Germany's fighters being gold too, and
+   the count fell by two or more between pictures half a second apart
+   27 times in 125); not by `selected_count`, which wants a yellow
+   Move button, when Scouts on the move show it white (one picture in
+   five of trial 47's dogfight); not by the Scout's picture, which
+   missed the first of a small group's pictures and took some of a
+   hit's marines for Scouts. The count on the keys every 4 s stays, and
+   no longer steps back a second time for the same losses.
+2. **A turret or bunker in reach.** One whose place shows the enemy's
+   colour on the minimap, within 8 tiles of the fleet for a turret
+   (it reaches 7) or 6 for a bunker (its men reach 5): out of its reach
+   at once. A gun that only lies under the view's rectangle, where
+   nothing can be told, is kept off by the hops but fires nothing; nor
+   does a bunker the fleet was sent to attack, or one beside the SCV it
+   was sent at (the owner's targets).
+3. **A Battlecruiser uncovered**: the strike as built after trial 45,
+   said as a reflex when it begins.
+4. **A large enemy air.** At least three enemy fighters read off the
+   picture within 9 tiles of the fleet, two to one of our Scouts, on
+   two looks running: back. Two to one is the owner's rule for a large
+   air (`air_first`), which until now waited for the model's look;
+   fewer are fought as before (attacked first over our army). This
+   plan had said "outnumbering ours"; the owner's rule is kept.
+
+After any of these steps back, no hop toward the enemy, no target and
+no new strike order for a few seconds (4 after Scouts falling, 2 after
+a gun, 3 after the fighters): before, the next look's hop or attack
+undid it. Also: after a find the mouse is moved off the panel. Resting
+on a picture, its tooltip had hidden some of the pictures from the
+counts that followed (a key of twelve read as six), which could pass
+for half the Scouts lost and send the fleet home.
+
+Norway's drops, at every turn of the main loop while the Dropships fly
+out (about every half second, with the loop's other work: about a
+second from the sign, not 0.3 s):
+
+1. **Dropships lost on the way.** The drop key counted every 2 s, read
+   once the panel shows it (never after a fixed wait) and every picture
+   named a Dropship; the first count in flight is what flew. A third of
+   those that flew (two at the least) gone: the rest turn back home.
+2. **The drop zone defended.** A turret or bunker seen standing within
+   8 tiles of the unload point: unloaded short of it, at the first land
+   out of every gun's reach back along the way (20 tiles back at most),
+   once a drop; with no such land they turn back home.
+
+In the simulated fight and the simulated game, each reflex fires at the
+look that shows its sign and not on a count from another selection, one
+misread look, a panel shown late, a gun only under the rectangle, the
+bunker under attack or a large air on one look only; the strike comes
+before the fighters, and Scouts falling in a strike hold the next
+strike order 4 s. Not yet played live: the next game's log says every
+reflex with its time.
+
+Still open:
+
+- Norway's drop zone is read for many men only once, by the model, at
+  the launch; a second look as they come near would move the view.
+- The strike comes up to 0.3 s late when the count of the keys (every
+  4 s) falls on its look; while the fleet rests (nothing near), looks
+  are 1.5 s apart, so a ship coming into view can be seen that late;
+  when enemy fighters mix into our fleet every look is a find (0.76 s).
+- New eyes are needed for the rest: health bars, tanks in siege mode,
+  Goliaths and Dragoons.
+
+From the owner: whether Scouts falling should step back from a strike
+(built so; the strike before 3c did not step back for losses), whether
+the large air stays at two to one, and whether a drop whose way is
+covered should turn back (built so) or land further back.
+
 ## Phase 4: Russia on the same pieces
 
 - Massing, the hit, the air, tax, defending home and the upgrades as
@@ -735,7 +823,8 @@ Each step ends with a test game.
 6. **Reflexes in fights** (phase 3c): answers on the screen within
    about 0.3 s. Russia's air first (since the hands, the dogfight looks
    every 0.2 to 0.3 s), then Norway's drops. Needs little from the
-   owner; checked on the test bench, then in a Russia game.
+   owner; checked on the test bench, then in a Russia game. *Built 29
+   November 2026 (phase 3c, "As built"); not yet played live.*
 7. **Norway's plan changes: jobs that can fail, then the chooser**
    (phases 2 and 3). Norway first: it is the smaller script, it is the
    reference for new factions, and the owner's own example (Finland) is

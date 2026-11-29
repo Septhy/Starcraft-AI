@@ -39,9 +39,11 @@ API key, Claude is shown the fight every few seconds and advises
 import json
 import math
 import re
+import types
 
 from eyes import foes, live, numbers
 from bot import board as situation
+from bot import reflexes as reflex_rules
 from bot import schedule as timetable
 from bot import team as team_rules
 
@@ -5751,6 +5753,7 @@ def fleet_left(io, st):
             max(0, units - on_key(entries.get(key, {})))
         left += n
         st.key_empty[key] = st.key_empty.get(key, 0) + 1 if n == 0 else 0
+        st.panel_key = key
     if read:
         air_stats(io, st).count(left, io.now())
     return left if read else None
@@ -5945,6 +5948,9 @@ def air_report(io, st):
                 if a.blind else "")
              + (f"; {a.find_misses} times no Scout was seen where the view "
                 f"landed" if a.find_misses else ""),
+             "* Reflexes: " + (st.air_reflexes.summary()
+                               if getattr(st, "air_reflexes", None) is not None
+                               else "no fight yet"),
              "* Scouts on the keys: " + (
                  ", ".join(f"{(t - a.t0) / 60:.0f} min: {n}"
                            for t, n in a.counts[-8:]) or "not counted yet")
@@ -5999,6 +6005,7 @@ def where_is_fleet(io, st, quiet=False):
     a = air_stats(io, st)
     a.find_pic = None
     st.air_selected = False             # (one Scout is selected after this)
+    st.panel_key = None
     t0 = io.now()
     for key in st.air_keys:
         mid = pic = None
@@ -6029,6 +6036,11 @@ def where_is_fleet(io, st, quiet=False):
             io.click(x, y)
             io.sleep(0.05)
             io.combo("ctrl", "c")
+            if getattr(io, "hover", None) is not None:
+                # the mouse off the panel: resting on a picture, its tooltip
+                # hides some of the pictures from the counts after it (a key
+                # of twelve read as six on a picture of trial 45)
+                io.hover(*CENTRED_AT)
             io.sleep(0.1)
             pic = io.shot("fleet-found", keep=False)
             at = live.camera_from_minimap(pic) if pic is not None else None
@@ -6429,6 +6441,7 @@ def order_fleet(io, st, screen_point, hold=False):
             io.sleep(0.12)
             io.key("h")
     st.air_selected = keys[0] if single else False
+    st.panel_key = keys[-1]             # (the group the panel shows now)
     io.sleep(0.02)
 
 
@@ -6615,13 +6628,15 @@ def attack_target(io, st, target, cam):
     if not (l + 10 < x < r - 10 and t + 10 < y < b - 10):
         return False
     st.air_selected = False
-    for key in fighting_keys(io, st):
+    keys = fighting_keys(io, st)
+    for key in keys:
         io.key(key)
         io.sleep(0.02)
         io.key("a")
         io.sleep(0.02)
         io.click(x, y)
         io.sleep(0.02)
+    st.panel_key = keys[-1] if keys else None
     return True
 
 
@@ -6718,6 +6733,144 @@ def covered(cover):
     return ours >= COVER_LEAST and ours >= COVER_ODDS * theirs
 
 
+# Reflexes of the air fight (phase 3c of docs/adaptive-plan.md): answered
+# at the look that shows the sign, ahead of the hops and their pace. Our
+# Scouts cannot be counted by their gold on the screen (trial 47: three
+# Scouts on the keys showed 3 to 17 gold patches round the fleet, as
+# Germany's fighters are gold too, and the count dropped by two or more
+# between pictures half a second apart 27 times in 125); the panel shows
+# the selected fleet key's group, counted at every look while the bot
+# knows that group is the one selected. By its framed pictures, which
+# show whether the Scouts move or not (selected_count asks for a yellow
+# Move button, and Scouts on the move show it white: trial 47's dogfight,
+# one picture in five); not by the Scout's picture, which in trial 47
+# missed the first of a small group's pictures and took some of a hit's
+# marines for Scouts.
+REFLEX_FALL = 2                # the selected key's Scouts down by this many...
+REFLEX_FALL_WINDOW = 2.0       # ...within this many seconds...
+REFLEX_FALL_LOOKS = 2          # ...on this many looks in a row: they are falling
+REFLEX_TURRET_REACH = 8        # tiles from a turret seen standing: in its reach
+                               # (it reaches 7, from its edge; the fleet spreads)
+REFLEX_BUNKER_REACH = 6        # and from a bunker (its men reach 5)
+REFLEX_FOCUS_NEAR = 3          # tiles: a gun by what the fleet was sent to
+                               # attack (a bunker, an SCV by one) is no sign
+REFLEX_FIGHTERS = 3            # enemy fighters by the fleet, at least, and
+                               # AIR_TOO_MANY to one of our Scouts (the owner's
+                               # large air), on two looks running: back
+REFLEX_FIGHTERS_LOOKS = 2
+# seconds after each step back with no hop toward the enemy, no target
+# and no new strike order (before, the next look's hop or attack undid it)
+REFLEX_HOLD = {"Scouts falling": 4.0, "a turret or bunker in reach": 2.0,
+               "a large enemy air": 3.0}
+# In the plan's order: the Scouts falling, a turret or bunker in reach,
+# a Battlecruiser uncovered (the strike's own branch), a large enemy air.
+# So two of them are tried before the strike and one after it.
+REFLEXES_BEFORE_STRIKE = ("Scouts falling", "a turret or bunker in reach")
+REFLEXES_AFTER_STRIKE = ("a large enemy air",)
+
+
+def full_screen(pic):
+    """A whole screen picture (not a stand-in, not a part of one)."""
+    return hasattr(pic, "crop") and tuple(getattr(pic, "size", ())) == tuple(live.SCREEN)
+
+
+def guns_standing(watch, pic, mapdata):
+    """(standing, seen): the enemy's turrets and bunkers that still stand
+    (map points), with those under the view's rectangle, where nothing
+    can be told (kept off all the same); and of them those whose place
+    shows his colour on the minimap, the only ones a reflex fires on.
+    Every one he started with, none of them seen, when it cannot be told."""
+    if watch is not None and pic is not None and hasattr(watch, "others"):
+        try:
+            hostile = watch.others(pic, HOSTILE)
+            under = getattr(watch, "hidden", None)
+            return (standing_guns(mapdata, hostile, under(pic) if under else ()),
+                    standing_guns(mapdata, hostile))
+        except Exception:
+            pass
+    return axis_guns(mapdata), []
+
+
+def air_reflexes(io, st, mapdata, watch):
+    """The air fight's reflexes, most important first: the Scouts falling,
+    a turret or bunker in reach, a large enemy air. (A Battlecruiser
+    uncovered keeps its own branch, the strike, and is noted with them.)
+    One set a game: what fired is in the air report."""
+    if getattr(st, "air_reflexes", None) is not None:
+        return st.air_reflexes
+    panel = {"key": None, "seen": [], "low": 0, "air": 0}
+
+    def back(look, words):
+        to = look.anchor if look.anchor != look.fleet_xy else MASS
+        spot = off_guns(off_turrets(toward(look.fleet_xy, to, HOP * 2), mapdata),
+                        mapdata, guns=look.guns)
+        order_fleet(io, st, live.on_screen(spot[0], spot[1], look.cam))
+        return f"{words} to {int(spot[0] // 32)}, {int(spot[1] // 32)}"
+
+    def falling(look):
+        key = getattr(st, "panel_key", None)
+        if key != panel["key"]:
+            panel["key"], panel["seen"], panel["low"] = key, [], 0
+        if key is None or not full_screen(look.pic):
+            return None
+        n = live.frames_shown(look.pic)
+        if n < 2:                       # one alone shows no frames
+            n = 1 if live.move_shown(look.pic) else 0
+        if n < 1:
+            return None                 # (nothing selected: not a count)
+        seen = panel["seen"]
+        seen.append((look.at, n))
+        while seen and look.at - seen[0][0] > REFLEX_FALL_WINDOW:
+            seen.pop(0)
+        most = max(c for _, c in seen)
+        panel["low"] = panel["low"] + 1 if most - n >= REFLEX_FALL else 0
+        if panel["low"] < REFLEX_FALL_LOOKS:
+            return None
+        panel["seen"], panel["low"] = [(look.at, n)], 0
+        return (f"{most - n} Scouts of key {key} gone within "
+                f"{REFLEX_FALL_WINDOW:.0f} s ({most} to {n} on the panel)")
+
+    def gun_in_reach(look):
+        x, y = look.fleet_xy
+        turrets = set(axis_turrets(mapdata))
+        near_ = []
+        for g in look.guns_seen:
+            reach = (REFLEX_TURRET_REACH if tuple(g) in turrets else REFLEX_BUNKER_REACH) * 32
+            d = ((g[0] - x) ** 2 + (g[1] - y) ** 2) ** 0.5
+            if d > reach:
+                continue
+            f = look.focus
+            if f is not None and (g[0] - f[0]) ** 2 + (g[1] - f[1]) ** 2 <= \
+                    (REFLEX_FOCUS_NEAR * 32) ** 2:
+                continue                # (what it was sent at: the owner's targets)
+            near_.append((d, "turret" if tuple(g) in turrets else "bunker"))
+        if not near_:
+            return None
+        d, kind = min(near_)
+        return f"a {kind} seen standing {d / 32:.0f} tiles off"
+
+    def outnumbered(look):
+        seen = look.seen
+        n = seen.fighters_near(look.fleet[0], look.fleet[1], ENGAGE * live.TILE_PX) \
+            if seen is not None and look.scouts else 0
+        many = n >= REFLEX_FIGHTERS and n >= AIR_TOO_MANY * look.scouts
+        panel["air"] = panel["air"] + 1 if many else 0
+        if panel["air"] < REFLEX_FIGHTERS_LOOKS:
+            return None
+        panel["air"] = 0
+        return f"{n} enemy fighters by the fleet to our {look.scouts} Scouts"
+
+    st.air_reflexes = reflex_rules.Reflexes(io, [
+        reflex_rules.Reflex("Scouts falling", falling,
+                            lambda lk: back(lk, "a step back"), rest=2.0),
+        reflex_rules.Reflex("a turret or bunker in reach", gun_in_reach,
+                            lambda lk: back(lk, "out of its reach"), rest=2.0),
+        reflex_rules.Reflex("a large enemy air", outnumbered,
+                            lambda lk: back(lk, "back"), rest=3.0),
+    ])
+    return st.air_reflexes
+
+
 def dogfight(io, watch, mapdata, st, target):
     """Work the air alone, once most of the hit has been sent: the
     camera on the fleet, short bursts of hops round the edge of the
@@ -6747,6 +6900,7 @@ def dogfight(io, watch, mapdata, st, target):
     fought = False
     seen_at = io.now()                    # when the fleet was last seen
     last_scan, focus_until = -1e9, -1e9   # the scans for targets
+    focus_xy, held_until = None, -1e9     # what was attacked; a reflex's hold
     to_shoot, hop_back = [], False        # targets left from the last scan
     scanner = Scanner(st.ears)
     thin = 0                              # counts in a row without cover
@@ -6763,13 +6917,15 @@ def dogfight(io, watch, mapdata, st, target):
     view_read = None                      # the view as the minimap showed it then
     last_hop, looked_at = -1e9, io.now()  # the last hop; the last look
     resting = False                       # the last look found nothing near
-    cam = None
+    cam, shot_at = None, io.now()
+    refl = air_reflexes(io, st, mapdata, watch)
     while io.now() - start < DOGFIGHT_TIME:
         # Between finds (REFIND_EVERY), one picture: the view has not
         # moved, and the fleet's gold is followed from where it was.
         quick, read_now = False, None
         if last_seen is not None and io.now() - found_at < REFIND_EVERY:
             pic = io.shot("dogfight", keep=False)
+            shot_at = io.now()
             if pic is None:
                 break
             if hasattr(pic, "crop") and same_view(pic, view_read):
@@ -6802,6 +6958,7 @@ def dogfight(io, watch, mapdata, st, target):
             fleet_xy = found
             cam = view_centred_on(fleet_xy)
             pic = a.find_pic or io.shot("dogfight", keep=False)
+            shot_at = io.now()
             if pic is None:
                 break
             lamps = own_buildings_on_screen(cam)
@@ -6835,6 +6992,23 @@ def dogfight(io, watch, mapdata, st, target):
         origin = fleet_xy                   # a later search starts here
         a.seen = (fleet_xy, io.now())
         anchor = army_anchor(watch, pic, goal) or fleet_xy
+        # the reflexes (phase 3c): at every look, before anything else
+        guns, guns_seen = guns_standing(watch, pic, mapdata)
+        look = types.SimpleNamespace(
+            at=shot_at, pic=pic, cam=cam, fleet=fleet, fleet_xy=fleet_xy,
+            seen=seen, anchor=anchor, scouts=last_n or first,
+            guns=guns, guns_seen=guns_seen,
+            focus=focus_xy if io.now() < focus_until else None)
+        fired = refl.check(look, REFLEXES_BEFORE_STRIKE)
+        if fired:
+            held_until = io.now() + REFLEX_HOLD.get(fired, 0)
+            focus_until = 0
+            last_hop = io.now()             # (no hop on top of it)
+            orders += 1
+            fought, busy_at = True, io.now()
+            to_shoot, hop_back = [], False
+            io.sleep(TICK)
+            continue
         # the Scouts counted every few seconds
         if io.now() - last_count >= COUNT_EVERY:
             # our ground under the Scouts: enough to protect them?
@@ -6877,9 +7051,12 @@ def dogfight(io, watch, mapdata, st, target):
                     io.log(f"dogfight: {why}: the fleet goes home")
                     scanner.close()
                     return orders
-                if last_n - n >= LOSING_FAST and not striking:
-                    back = toward(fleet_xy, MASS, HOP * 2)
+                if last_n - n >= LOSING_FAST and not striking and \
+                        io.now() - refl.fired_at.get("Scouts falling", -1e9) > COUNT_EVERY:
+                    back = off_guns(off_turrets(toward(fleet_xy, MASS, HOP * 2), mapdata),
+                                    mapdata, guns=look.guns)
                     order_fleet(io, st, live.on_screen(back[0], back[1], cam))
+                    last_hop = io.now()
                     orders += 1
                     io.log(f"dogfight: {last_n - n} Scouts lost in "
                            f"{COUNT_EVERY} s: a step back")
@@ -6899,12 +7076,15 @@ def dogfight(io, watch, mapdata, st, target):
                 last_scan = io.now()    # the model looks for his fighters
                 scanner.start(pic, fleet, cam)
             if body is not None:
-                if io.now() - struck_at >= STRIKE_AGAIN:
+                if io.now() - struck_at >= STRIKE_AGAIN and io.now() >= held_until:
                     aim = {"kind": "battlecruiser",
                            "xy": screen_to_map(body[0], body[1], cam)}
                     if attack_target(io, st, aim, cam):
                         orders += 1
                         a.strikes += 1
+                        if io.now() >= strike_until:    # a strike begins
+                            refl.note("a Battlecruiser uncovered",
+                                      words.split(":")[0], "the fleet goes for it", look)
                     struck_at = io.now()
                 fought, quiet = True, 0
                 busy_at = io.now()
@@ -6916,6 +7096,21 @@ def dogfight(io, watch, mapdata, st, target):
             # the ships were read a moment ago and are not just now (two
             # in three looks find them): the Scouts are left on them
             io.sleep(TICK)
+            continue
+        fired = refl.check(look, REFLEXES_AFTER_STRIKE)
+        if fired:
+            held_until = io.now() + REFLEX_HOLD.get(fired, 0)
+            focus_until = 0
+            last_hop = io.now()
+            orders += 1
+            fought, busy_at = True, io.now()
+            to_shoot, hop_back = [], False
+            io.sleep(TICK)
+            continue
+        if io.now() < held_until:
+            # (a step back just now: it is not undone by a hop toward the
+            # enemy, a target or a strike; looks and reflexes go on)
+            io.sleep(LOOK_EVERY)
             continue
         reach = ENGAGE * 32 * live.ZOOM
         close = sorted((e for e in enemies
@@ -7037,6 +7232,7 @@ def dogfight(io, watch, mapdata, st, target):
             if attack_target(io, st, aim, cam):
                 orders += 1
                 focus_until, hop_back = io.now() + FOCUS_HOLD, True
+                focus_xy = aim["xy"]
                 io.log(f"dogfight: focus fire on a {aim['kind']}")
                 break
         if hop_back:
@@ -7055,7 +7251,8 @@ def dogfight(io, watch, mapdata, st, target):
                               HOP)
             else:                           # to the edge of the enemy
                 spot = toward(fleet_xy, e_xy, min(HOP, dist - STANDOFF))
-            spot = off_turrets(clamp_to(spot, anchor, ANCHOR_REACH), mapdata)
+            spot = off_guns(off_turrets(clamp_to(spot, anchor, ANCHOR_REACH), mapdata),
+                            mapdata, guns=look.guns)
             hops += 1
             order_fleet(io, st, live.on_screen(spot[0], spot[1], cam),
                         hold=hops % HOLD_EVERY == 0)

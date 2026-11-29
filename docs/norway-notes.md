@@ -1334,3 +1334,27 @@ From the map's triggers, for the next games: Norway gets 4 marines and
 marines and 2 elite soldiers at 2:31 (Norwegian Military, by Kiruna),
 and 12 elite marines, 4 Firebat heroes and 4 elite soldiers at 7:17
 (by Narvik). Germany's attack on Norway is announced at 7:17.
+
+## 29 November 2026: the drop's reflexes (step 6 of docs/adaptive-plan.md)
+
+Until now nothing looked at the Dropships between the launch and the
+time to fly home: the model counted the drop zone once, and losses were
+first known when the key was counted at home, 30 to 60 s after them.
+Now, at every turn of the main loop while they fly out:
+
+- The drop key is counted every 2 s, read once the panel shows it and
+  every picture named a Dropship (a panel shown late, or another
+  selection, is no count). A third of those that flew, two at the
+  least, gone: the rest turn back home. The key also holds those left
+  at home, so the first count in flight is taken as what flew.
+- A turret or bunker whose place shows the enemy's colour on the
+  minimap, within 8 tiles of the unload point: the Dropships unload
+  short of it, at the first land out of every gun's reach back along
+  their way (20 tiles back at most), once a drop; with no such land
+  they turn back home.
+
+Each is said in the log ("reflex: ...") with its time from the look.
+The loop turns about every half second with its other work, so these
+answer within about a second, not the 0.3 s of Russia's air. Tested in
+the simulated game only; whether a covered drop should turn back or
+land further back is asked of the owner.

@@ -840,3 +840,19 @@ pace (1.2 s at least; each new move stops the Scouts firing) with looks
 in between, the first find is not made twice, and a key found empty
 twice is left out of the orders with a line in the log. The details and
 what is still open are under phase 3b of the adaptive plan.
+
+## 29 November 2026: reflexes in the dogfight (step 6 of docs/adaptive-plan.md)
+
+At every look of the dogfight, ahead of the hops: Scouts falling (two
+fewer of the selected key's on the panel within 2 s, on two looks
+running: a step back), a turret or bunker seen standing in reach (out
+of it), a Battlecruiser uncovered (the strike, as before), and a large
+enemy air read off the picture (two fighters to one Scout, the owner's
+rule, on two looks running: back, without waiting for the model). A
+step back is held a few seconds against hops, targets and strikes, so
+the next look does not undo it; Scouts falling in a strike now step it
+back, which the strike before did not (asked of the owner). After a
+find the mouse leaves the panel, whose tooltip had hidden pictures from
+the key counts. Every reflex is in the log with its time from the look,
+and the air report sums them up. The details are under phase 3c of the
+adaptive plan.
