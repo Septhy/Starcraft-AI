@@ -149,13 +149,11 @@ is how the board would know; the third is a proposal only.
   owner judges most of its choices sensible, and it has made none that
   breaks a rule.
 
-## Phase 6: a playbook that grows
+## Phase 6: a playbook that grows (set aside)
 
-- After every game the board's history and the outcome go into the
-  lessons the bot already keeps: which answer was tried in which
-  situation and how it ended.
-- New situations found this way are added to the table of phase 0
-  with the owner's answer.
+The owner, 29 November 2026: the bot is not expected to learn; it is to
+be adaptable and responsive. So this phase is set aside. The lessons
+the bot already writes after a game stay as they are.
 
 ## Rules kept
 
@@ -192,4 +190,57 @@ is how the board would know; the third is a proposal only.
 | 3: the chooser (Norway) | 1 to 2 | timing |
 | 4: Russia, with air turns | 3 to 5 | yes |
 | 5: the commander | 2 to 4 | in unlisted situations |
-| 6: the playbook | ongoing | no |
+| 6: the playbook | set aside | - |
+
+## Adaptable and responsive: what the whole is to reach
+
+The owner's aim, 29 November 2026: not learning, but an AI that adapts
+and answers quickly. Four layers, each with its own measure:
+
+| Layer | What it gives | Measure to reach |
+|---|---|---|
+| Eyes | What the bot can know: its own troops, the enemy's ships and men, and next his fighters, turrets and bunkers | Every fact on the board read in under a tenth of a second, two looks agreeing |
+| Board | One up-to-date picture of the game | Brought up to date every one to two seconds; a failure named within 10 s |
+| Jobs and chooser | The reflexes: the right job gets the next turn | A turn of 1.5 s at most; an urgent job answered within 5 s; the fleet ordered every 2 to 3 s in a fight |
+| Commander | Judgement where no rule was written | A ranking of the jobs every 5 to 10 s; the bot never waits for it |
+
+How adaptable the bot is at any time is the number of facts it reads
+times the number of jobs it has. Both grow a piece at a time.
+
+## The order of all the work (with the Norway and Russia plans)
+
+One list for everything open, in the order recommended to the owner.
+Each step ends with a test game.
+
+1. **Prove what is built.** A game of Norway and a game of Russia on
+   build 44e5a25, and what they show is fixed first: Norway's loading
+   and orders, Russia's strike on Battlecruisers and the tax spots have
+   not been played live. Nothing is built on parts that have not held
+   in a game.
+2. **The board, in the log only** (phase 1), for both countries. It
+   changes nothing in play, and every later game is then easier to
+   read: what the bot believed, second by second.
+3. **Norway: jobs that can fail, then the chooser** (phases 2 and 3).
+   Norway first: it is the smaller script, it is the reference for new
+   factions, and the owner's own example (Finland) is there. Needs the
+   answers of phase 0 for Norway.
+4. **Russia on the chooser, with air turns** (phase 4). This is at once
+   the largest open point of the air plan (orders to the fleet between
+   the ground's boxes, all game) and Russia's adaptability. With it:
+   the faster look at the fleet (the selected Scouts' life bars, as
+   Norway finds its Dropships) and the Scouts following our own units.
+   Needs the owner's rule on air and ground taking turns changed.
+5. **Reading everything that shoots up**: enemy fighters, Goliaths,
+   turrets and bunkers that still stand. Independent of the rest: it
+   starts whenever the owner sends a short recording with each on
+   screen, and can run beside steps 3 and 4.
+6. **Russia's ground and money as jobs**: the hit arriving together
+   (formed up short of the front, sent in as one), the tax shuttle (a
+   building in before each tax and out after), depots by SCV.
+7. **The commander** (phase 5), last: it is only as good as the facts
+   and jobs under it.
+
+Along the way, as every round so far: what each test game shows is
+fixed before the next step (Norway: Finland cleared sooner, the drop
+zone taking our own men for Firebats; Russia: Scouts dropping off the
+keys, the first sortie with the first wave).
