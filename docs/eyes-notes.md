@@ -1,0 +1,116 @@
+# The eyes: what the bots read off the screen
+
+Kept up to date as readings are added. The plan this serves is
+`docs/adaptive-plan.md` (the first of its four layers). Times are the
+recorder's (minutes:seconds into the game).
+
+## What is read, and how well
+
+| Thing | Told by | Measured | Used by |
+|---|---|---|---|
+| Our own units on the minimap | our colour, less the buildings of the start (`live.Watch`) | in use since the first trials | everything |
+| Other players on the minimap | each player's colour (`Watch.others`) | exact colours; see "Three things that are not the enemy" | targets, tax, the board |
+| Our men on the screen | orange shoulder pads (`live.men_seen`) | trial 68: 56 of about 60 | Norway's boxes |
+| What a selection holds | the small pictures on the panel (`live.frame_kinds`) | eight kinds | Norway's loading, Russia's fleet |
+| Germany's Battlecruisers | solid blocks of red paint, a row of pods (`foes.ships`) | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46 | the fleet's strike |
+| Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike |
+| Germany's fighters (gold Scouts) | red paint with gold on its rim (`foes.craft`) | fitted: 68 of 78 bodies read, none of 145 other red things. Held out: 61 read, 60 of them Scouts, one a Dragoon | the fleet's strike; the board |
+| Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board only |
+| Italy's tanks | the same in blue | fitted: 33 of 45, none of 36 other blue things. Held out: 30 read, 28 tanks and two a building with blue panels | the board only |
+| Minerals, supply, the game clock | the digits (`eyes/numbers.py`, `eyes/clock.py`) | in use since the first trials | everything |
+
+"Fitted" is every fourth picture of five games' recordings (1,921
+pictures; trials 43 to 46 of Russia and trial 70 of Norway), with every
+body of paint near either rule sorted by eye, 304 in all. "Held out" is
+the pictures in between (1,920), which the numbers were not fitted to:
+there every reading was looked at, but what was missed was not counted.
+
+How many Scouts a body holds is judged by its gold (170 pixels a
+Scout); on eight pictures counted by eye it was right five times and
+one or two too many three times.
+
+What this does not show:
+
+- **Nothing here has been played live.** The pictures are the
+  recorder's (JPEG, quality 70). The bot's own screenshots are lossless,
+  so colours are cleaner there, and the thresholds may sit differently.
+  The Battlecruiser reading, built the same way, did work live.
+- About one Scout body in eight is not read, half of Germany's tanks
+  and a quarter of Italy's: tanks under text, on fire, at the edge of
+  the screen or standing in a row.
+- The top left of the game view (400 by 240 pixels, where the kills
+  list is) is not read at all.
+
+## Seen in the recordings, not yet read
+
+Each of these needs more pictures before a rule can be trusted. A short
+recording with them on screen would do it.
+
+| Thing | Where it was seen | Why it is not read |
+|---|---|---|
+| Italy's marines (blue pads) | trial 43, 9:04 (six of them); trial 46, 13:23 and 14:00 | Tried by their pads and dropped: of 65 readings most were plasma shots, the blue pips of our own Scouts' shield bars, and a wreck with blue lamps |
+| Italy's Goliath | trial 43, 18:17: one | one picture |
+| Italy's Wraith (grey, blue stripes) | trial 45, 2:14: one | one picture; it has no gold, so the Scout rule does not fit it |
+| Germany's Dragoon (a gold walker, red body; it shoots at aircraft) | trial 45, 2:08 to 2:14 and 4:28; trial 46, 12:04 | about nine bodies; mostly read as nothing, once as a fighter |
+| Germany's Photon Cannon | trial 46, 13:23: one | one picture |
+| Bunkers, turrets, other buildings | many | They are in the map file by place; what still stands is judged on the minimap (`standing_guns`) |
+
+## Never seen in any recording
+
+- Anything of Spain's on the game screen. On the minimap its yellow is
+  exact. On the screen its yellow paint would lie close to the gold of
+  our own Scouts and to the yellow grilles and stripes on machines and
+  buildings; no rule is guessed without a picture.
+- Germany's Goliaths, and tanks in siege mode of any side.
+- Italy's Battlecruisers or Carriers, if it gets any.
+
+## Three things that are not the enemy
+
+Found while the board was first read off recordings. All three pass for
+an enemy's colour on the minimap.
+
+1. **The view's own rectangle.** It is white, as pale as the computer
+   player's colour, and it sits wherever the bot is looking. In a
+   dogfight the camera follows the fleet, so pieces of the rectangle
+   fell inside the fleet's reach and were counted as enemy by the rule
+   that sends the fleet home for want of cover. On the recorder's
+   pictures of trial 46, 11:40 to 12:40: 3 to 23 such pixels, with no
+   Axis near. On the lossless first pictures of four games 12 to 33 of
+   the rectangle's 98 pixels pass for white, so in the bot's own
+   screenshots the count is smaller and comes and goes with where the
+   lines fall. Fixed in `Watch.others` (the rectangle is found and left
+   out), so it holds for every rule that counts the white player.
+2. **The beacons.** The computer player owns 77 beacons, one in the
+   middle of most cities. They show in its colour (about nine pixels
+   each) but are scenery. The map data lists them now
+   (`data/af40.json`, "beacons") and the board leaves them out.
+   Russia's older rules still count them where they count the white
+   player (`HOSTILE`); they were tuned that way and have worked, and
+   are left alone until a game shows otherwise.
+3. **The game's own markers.** A ping (yellow, Spain's colour) and
+   "under attack" (red, Germany's) are drawn as bars closing into a
+   hollow square. The board leaves out anything in an unbroken straight
+   line of eight pixels or more. (Trial 46, 5:37: 53 and 59 "enemy"
+   pixels at Leningrad and Smolensk for a few seconds.)
+
+Also: a wreck with blue lamps stands at Russia's massing place in every
+game. It is why no blue Battlecruisers are read.
+
+## Speed
+
+The plan's measure: every fact read in under a tenth of a second.
+
+| Reading | Before | Now |
+|---|---|---|
+| The drawn minimap as numbers (`live._drawn`; every count on the minimap starts here) | 12 ms | 0.1 ms |
+| Minerals, supply | 13 ms each | under 1 ms each |
+| Where the view is (`camera_from_minimap`) | 21 ms | 2.5 ms |
+| The enemy on the game screen (`foes.read`), with fighters and tanks added | 70 ms | 75 ms |
+| A whole look of the board without the game screen | - | 5 ms |
+
+The first three turned the whole screen into numbers before cutting
+their part out; they cut first now. The same numbers come out (checked
+on 718 pictures for the camera, 123 for the colours, 38 for the digits).
+About thirty other readings in `eyes/` and `bot/` still convert the
+whole screen first (12 to 20 ms each); they are left for when one of
+them is in the way.

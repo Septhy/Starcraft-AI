@@ -5,7 +5,9 @@ Usage: mapdata.py map.chk out.json
 For each slot: its start position and its starting buildings (name and
 centre, in pixels of the map; one tile is 32 pixels) and where its
 starting units stand. Also every named
-place on the map.
+place on the map, and the beacons (one stands in the middle of most
+cities; they belong to the computer player and show in its colour on
+the minimap, but they are scenery, not an enemy).
 """
 import json
 import struct
@@ -23,12 +25,17 @@ BUILDINGS = {106: "Command Center", 111: "Barracks", 113: "Factory",
 AIR = {8: "Wraith", 12: "Battlecruiser", 70: "Scout", 58: "Valkyrie",
        60: "Corsair", 72: "Carrier", 11: "Dropship", 9: "Science Vessel"}
 
+BEACONS = range(194, 200)          # the beacons and flag beacons of all three races
+
 sec, st = chk.load(sys.argv[1])
 dim = struct.unpack("<2H", sec["DIM "][-1][:4])
 slots = {}
+beacons = []
 units = sec["UNIT"][-1]
 for i in range(0, len(units), 36):
     _, x, y, uid, _, _, _, owner = struct.unpack_from("<IHHHHHHB", units, i)
+    if uid in BEACONS:
+        beacons.append([x, y])
     s = slots.setdefault(owner, {"start": None, "buildings": [], "units": [],
                                  "structures": [], "air": []})
     if uid == 214:
@@ -53,5 +60,5 @@ for i in range(0, len(mrgn), 20):
                        "w": r - l, "h": b - t})
 json.dump({"map": "WWII Euro - AF 4.0", "tiles": list(dim),
            "slots": {str(k): v for k, v in sorted(slots.items()) if k < 8},
-           "places": places},
+           "places": places, "beacons": beacons},
           open(sys.argv[2], "w"), indent=1)

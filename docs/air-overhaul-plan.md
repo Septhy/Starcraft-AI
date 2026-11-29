@@ -743,3 +743,26 @@ Built:
 
 Still open from this game: the strike on Battlecruisers has not yet
 had a fleet to strike with.
+
+## 29 November 2026: fighters read off the picture; the camera's rectangle
+
+Built without a new game, from the recordings held (the owner: go on
+with the eyes and the board before the next trials).
+
+- Germany's Scouts are read off the dogfight's own picture
+  (`eyes/foes.py`: red paint with gold on its rim), in the same 75 ms
+  as the Battlecruisers and the men. The strike rule counts those
+  beside the ships at once (`strike_choice`); until now it had only the
+  model's count, some seconds old. The model is still asked, and the
+  larger count stands. Numbers and limits: `docs/eyes-notes.md`.
+- In a dogfight the camera follows the fleet, and the view's white
+  rectangle on the minimap passes for the white player's colour. Pieces
+  of it fell inside the fleet's reach and were counted as enemy by
+  `ground_cover` (the rule that sends the fleet home for want of
+  cover). It is found and left out now, for every rule that counts the
+  white player. How large the fault was in play is not known: 3 to 23
+  pixels on the recorder's pictures, fewer and not at every look on
+  lossless ones.
+
+Not played yet: both of these, and the three changes of the section
+above.

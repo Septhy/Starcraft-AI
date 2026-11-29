@@ -373,6 +373,8 @@ def test_opening_masses_fast_and_hits_berlin(monkeypatch):
                 went.setdefault(id(u), []).append((mx, my))
             real_send(units, mx, my)
         g.send = send
+        lines = []
+        g.log = lambda text, quiet=False, lines=lines: lines.append(text)
 
         def hit(io, *a, **k):                       # note the mass as it leaves
             if not seen:
@@ -450,6 +452,13 @@ def test_opening_masses_fast_and_hits_berlin(monkeypatch):
         # they do not, they are held, which is what should happen)
         # few boxes come up empty
         assert result["empty"] <= 0.3 * result["boxes"], (error, result)
+        # the situation board (bot/board.py) was shown the game's pictures
+        # all along and wrote its lines; nothing above changed for it
+        told = [l for l in lines if l.startswith("board: ")]
+        assert sum("our men:" in l and "massing at: (160, 76)" in l for l in told) >= 10, error
+        assert any("fleet:" in l for l in told), error
+        assert told[-1].startswith("board: ") and " looks, " in told[-1], told[-1]
+        assert not any("switched off" in l for l in lines), error
 
 
 def test_opening_does_nothing_without_the_game_screen():

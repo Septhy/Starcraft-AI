@@ -3,24 +3,46 @@
 The repository owner, after Russia's trial 45: the air "lacks a sense of
 what the enemy has" where it flies, and holds back while red
 Battlecruisers hang over the fight with no marines under them and no
-fighters beside them. Until now the bot saw only patches of enemy colour,
-all alike, and asked the model every six seconds for the rest.
+fighters beside them. Until then the bot saw only patches of enemy
+colour, all alike, and asked the model every six seconds for the rest.
 
-This reads, in a few hundredths of a second:
+This reads, in under a tenth of a second:
 
 - Battlecruisers: their hull carries solid blocks of the owner's paint,
   three or four squares in a row and a wide panel. Blood is the same red
   but lace, men wear two small pads, a tank has one or two panels.
 - Men: small bright patches of the enemy's colour that are not blood.
+- Fighters (Germany's gold Scouts): the pods carry the owner's paint,
+  rimmed with the Scout's own gold. Paint with gold lying right against
+  it is a Scout; a building's red panel, a striped turret, a wreck on
+  fire, a tank and a man have paint and may have yellow near, but none
+  on the rim. Our own Scouts carry brown, and blood under them is not
+  solid.
+- Tanks, Germany's and Italy's: a pale hull, one large patch of paint
+  (the turret's collar) and the yellow grille beside it.
 
-Enemy fighters are not read here (Germany flies gold Scouts like
-Russia's own; told apart by their paint they were mistaken too often,
-ours over blood for theirs): the model's look still names those.
-
-Measured on every third picture of three games: trial 45,
+Measured on every third picture of three games for the ships: trial 45,
 Battlecruisers read in 23 pictures, every reading true; trial 43, in
-three, all true; trial 44, none (none were in view). A pack of enemy fighters and a striped turret,
-read as ships at first, have no row of pods and are left out.
+three, all true; trial 44, none (none were in view). A pack of enemy
+fighters and a striped turret, read as ships at first, have no row of
+pods and are left out.
+
+Measured for the fighters and tanks on five games' recordings. Fitted
+on every fourth picture (1,921), every body of paint near either rule
+sorted by eye (304 of them): fighters, 68 of 78 Scout bodies read and
+none of the 145 other red things; Germany's tanks, 12 of 23, and none
+of the 200 other red things; Italy's tanks, 33 of 45, and none of the
+36 other blue things. Then
+tried on the pictures in between (1,920, not used for the fitting):
+61 bodies read as Scouts, 60 of them Scouts and one a Dragoon (a gold
+walker of Germany's, which shoots at aircraft too); 9 of Germany's
+tanks read, all tanks; 30 of Italy's, 28 of them tanks and two a
+building with blue panels. All of it on the recorder's pictures (JPEG);
+the bot's own screenshots are lossless, and no game has yet been played
+with this reading.
+
+What has been seen too seldom to read, and what has never been seen, is
+listed in docs/eyes-notes.md.
 """
 import numpy as np
 
@@ -47,10 +69,43 @@ BLOOD_WINDOW = 24               # screen pixels round a patch looked at for bloo
 BLOOD_DARK = 300                # dark red pixels there: a splash of blood
 BLOOD_GREY = 25                 # unless this much metal grey is there too
 
+# Machines told by the paint they carry. Every number below was fitted to
+# bodies sorted by eye on recorder pictures (JPEG, quality 70).
+PURE = {                        # a side's paint with nothing else that colour:
+    # Germany's red: blood has more green in it (20 to 40; paint under 18)
+    "red": lambda R, G, B: (R > 100) & (G < 18) & (B < 22),
+    # Italy's blue: along the line from black to (12, 72, 204); a beacon's
+    # cyan and a pale hull's bluish grey lie off it
+    "blue": lambda R, G, B: (B > 70) & (10 * R < 3 * B) & (20 * G < 11 * B),
+}
+SIDE = {"red": "Germany", "blue": "Italy"}
+BODY_LEAST = 24                 # pixels of solid paint that make a block worth grouping
+BODY_REACH = (55, 45)           # screen pixels from a body's middle its blocks lie
+BODY_WINDOW = (50, 42)          # screen pixels round a body's middle it is judged in
+RIM = 4                         # screen pixels from the paint that count as its rim
+FIGHTER = {                     # a gold Scout: this much solid paint, this much
+    "red": {"solid": 140, "gold": 50, "rim": 10},   # gold, and gold on the rim
+}
+FIGHTER_GOLD = 170              # gold to one Scout, where several overlap (counted
+                                # by eye on eight pictures: right to within one)
+TANK = {                        # solid paint; pale hull at least; the yellow
+                                # grille; the largest block (the collar), how
+                                # tall and how filled at least; blocks at most.
+                                # (A Starport's red stripe is long and thin; a
+                                # Factory's panels are more paint than a tank
+                                # carries; a bunker has no grille.)
+    "red": {"solid": (170, 380), "hull": 220, "gold": (6, 60), "big": (60, 150),
+            "tall": 8, "fill": 0.42, "blocks": 4},
+    # blue is a looser colour: more of it is counted on the same tank, in
+    # more blocks; the blue pips of a selected unit's shield bar are flat
+    "blue": {"solid": (160, 640), "hull": 150, "gold": (5, 60), "big": (76, 290),
+             "tall": 8, "fill": 0.0, "blocks": 99},
+}
+
 
 def _view(screen):
     l, t, r, b = live.GAME_AREA
-    return np.asarray(screen.convert("RGB").crop((l, t, r, b))).astype(int)
+    return np.asarray(screen.crop((l, t, r, b)).convert("RGB")).astype(np.int16)
 
 
 def _parts(m):
@@ -207,11 +262,144 @@ def men(screen, bodies=(), skip=(), view=None):
     return out
 
 
+def _gold(R, G, B):
+    """A Scout's gold (and a grille's yellow); fire is redder."""
+    return (R > 150) & (G > 100) & (B < 110) & (R - B > 70) & (G - B > 40) & (R - G < 45)
+
+
+def _hull(R, G, B):
+    """The pale grey of a tank's hull, a bunker's dome, a ship's plates."""
+    return (R > 150) & (np.abs(R - G) < 22) & (np.abs(G - B) < 28) & (np.abs(R - B) < 36)
+
+
+def _solid(m):
+    """A mask at half size, a pixel kept where three of its four were set."""
+    h, w = m.shape
+    return m[:h - h % 2, :w - w % 2].reshape(h // 2, 2, w // 2, 2).sum(axis=(1, 3)) >= 3
+
+
+def _grown(m, k):
+    out = m.copy()
+    for _ in range(k):
+        g = out.copy()
+        g[1:] |= out[:-1]
+        g[:-1] |= out[1:]
+        g[:, 1:] |= out[:, :-1]
+        g[:, :-1] |= out[:, 1:]
+        out = g
+    return out
+
+
+def paint_bodies(screen, colour="red", ships=(), skip=(), view=None):
+    """Bodies of one side's paint that are no part of a ship already read:
+    for each, where it is and what lies in the window round it. A list of
+    dicts: x, y (screen), blocks, paint (in them), big (the largest block:
+    its pixels), tall and fill (that block's height and how full its box
+    is), and in the window: solid (paint), gold, rim (gold against the
+    paint), hull (pale grey)."""
+    a = _view(screen) if view is None else view
+    m = PURE[colour](a[..., 0], a[..., 1], a[..., 2])
+    m[:240, :400] = False               # the kills list
+    l, t = live.GAME_AREA[:2]
+    found = []
+    for py, px in _parts(_solid(m)):
+        n = len(py) * 4
+        if n < BODY_LEAST:
+            continue
+        x, y = l + min(px) + max(px) + 1, t + min(py) + max(py) + 1
+        if live.on_hud(x, y, 16) or any(
+                abs(x - sx) <= SHIP_BOX[0] and abs(y - sy) <= SHIP_BOX[1]
+                for sx, sy, _ in ships):
+            continue
+        wide, tall = (max(px) - min(px) + 1) * 2, (max(py) - min(py) + 1) * 2
+        found.append((n, int(x), int(y), int(tall), n / (wide * tall)))
+    left = sorted(found, key=lambda b: -b[0])
+    out = []
+    while left:
+        grp = [left.pop(0)]
+        grew = True
+        while grew:
+            grew = False
+            paint = sum(b[0] for b in grp)
+            cx = sum(b[1] * b[0] for b in grp) / paint
+            cy = sum(b[2] * b[0] for b in grp) / paint
+            for b in left[:]:
+                if abs(b[1] - cx) <= BODY_REACH[0] and abs(b[2] - cy) <= BODY_REACH[1]:
+                    grp.append(b)
+                    left.remove(b)
+                    grew = True
+        paint = sum(b[0] for b in grp)
+        x = int(sum(b[1] * b[0] for b in grp) / paint)
+        y = int(sum(b[2] * b[0] for b in grp) / paint)
+        if any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in skip):
+            continue
+        u, v = x - l, y - t
+        w = a[max(0, v - BODY_WINDOW[1]):v + BODY_WINDOW[1],
+              max(0, u - BODY_WINDOW[0]):u + BODY_WINDOW[0]]
+        R, G, B = w[..., 0], w[..., 1], w[..., 2]
+        gold = _gold(R, G, B)
+        h, ww = gold.shape
+        solid = np.zeros((h, ww), dtype=bool)
+        q = _solid(PURE[colour](R, G, B))
+        solid[:q.shape[0] * 2, :q.shape[1] * 2] = np.repeat(np.repeat(q, 2, axis=0), 2, axis=1)
+        out.append({"x": x, "y": y, "blocks": len(grp), "big": grp[0][0], "paint": paint,
+                    "tall": grp[0][3], "fill": grp[0][4],
+                    "solid": int(solid.sum()), "gold": int(gold.sum()),
+                    "rim": int((_grown(solid, RIM) & ~solid & gold).sum()),
+                    "hull": int(_hull(R, G, B).sum())})
+    return out
+
+
+def is_fighter(body, colour="red"):
+    """A gold Scout carrying this side's paint."""
+    f = FIGHTER.get(colour)
+    return bool(f) and body["solid"] >= f["solid"] and body["gold"] >= f["gold"] \
+        and body["rim"] >= f["rim"]
+
+
+def is_tank(body, colour="red"):
+    """A tank: the collar's patch of paint on a pale hull, the yellow
+    grille beside it, and nothing of a Scout's gold on the paint's rim."""
+    k = TANK.get(colour)
+    if not k or is_fighter(body, colour):
+        return False
+    return k["solid"][0] <= body["solid"] <= k["solid"][1] and body["hull"] >= k["hull"] \
+        and k["gold"][0] <= body["gold"] <= k["gold"][1] \
+        and k["big"][0] <= body["big"] <= k["big"][1] and body["tall"] >= k["tall"] \
+        and body["fill"] >= k["fill"] and body["blocks"] <= k["blocks"]
+
+
+def craft(screen, ships=(), skip=(), view=None):
+    """The enemy's fighters and tanks on the screen: two lists, fighters
+    as (x, y, how many) and tanks as (x, y, how many, whose). Scouts that
+    overlap read as one body; how many it holds is judged by its gold,
+    each pixel of it given to one body only."""
+    a = _view(screen) if view is None else view
+    l, t = live.GAME_AREA[:2]
+    fighters, tanks = [], []
+    counted = np.zeros(a.shape[:2], dtype=bool)
+    for colour in PURE:
+        for b in paint_bodies(screen, colour, ships if colour == "red" else (), skip, a):
+            if is_fighter(b, colour):
+                u, v = b["x"] - l, b["y"] - t
+                box = (slice(max(0, v - BODY_WINDOW[1]), v + BODY_WINDOW[1]),
+                       slice(max(0, u - BODY_WINDOW[0]), u + BODY_WINDOW[0]))
+                w = a[box]
+                gold = _gold(w[..., 0], w[..., 1], w[..., 2]) & ~counted[box]
+                counted[box] = True
+                fighters.append((b["x"], b["y"],
+                                 max(1, int(round(int(gold.sum()) / FIGHTER_GOLD)))))
+            elif is_tank(b, colour):
+                tanks.append((b["x"], b["y"], 1, SIDE[colour]))
+    return fighters, tanks
+
+
 class Reading:
     """What one picture shows of the enemy."""
 
-    def __init__(self, bodies=(), soldiers=()):
+    def __init__(self, bodies=(), soldiers=(), flyers=(), machines=()):
         self.bodies, self.soldiers = list(bodies), list(soldiers)
+        self.flyers, self.machines = list(flyers), list(machines)
 
     @property
     def ships(self):
@@ -221,6 +409,14 @@ class Reading:
     def men(self):
         return sum(k for _, _, k in self.soldiers)
 
+    @property
+    def fighters(self):
+        return sum(k for _, _, k in self.flyers)
+
+    @property
+    def tanks(self):
+        return sum(m[2] for m in self.machines)
+
     def men_near(self, x, y, reach):
         return sum(k for mx, my, k in self.soldiers
                    if (mx - x) ** 2 + (my - y) ** 2 <= reach * reach)
@@ -229,8 +425,18 @@ class Reading:
         return sum(k for sx, sy, k in self.bodies
                    if (sx - x) ** 2 + (sy - y) ** 2 <= reach * reach)
 
+    def fighters_near(self, x, y, reach):
+        return sum(k for fx, fy, k in self.flyers
+                   if (fx - x) ** 2 + (fy - y) ** 2 <= reach * reach)
+
     def text(self):
-        return f"{self.ships} Battlecruisers, {self.men} men"
+        out = f"{self.ships} Battlecruisers, {self.men} men"
+        if self.flyers:
+            out += f", {self.fighters} fighter{'' if self.fighters == 1 else 's'}"
+        for side in sorted({m[3] for m in self.machines}):
+            n = sum(m[2] for m in self.machines if m[3] == side)
+            out += f", {n} tank{'' if n == 1 else 's'} of {side}'s"
+        return out
 
 
 def read(screen, skip=()):
@@ -240,4 +446,10 @@ def read(screen, skip=()):
         return Reading()
     a = _view(screen)
     bodies = ships(screen, skip, blocks(screen, view=a))
-    return Reading(bodies, men(screen, bodies, skip, view=a))
+    flyers, machines = craft(screen, bodies, skip, a)
+    # a Scout's pods and a tank's collar are bright paint too: not men
+    taken = [(x, y) for x, y, _ in flyers] + [(m[0], m[1]) for m in machines]
+    soldiers = [m for m in men(screen, bodies, skip, view=a)
+                if not any(abs(m[0] - x) <= BODY_WINDOW[0] and abs(m[1] - y) <= BODY_WINDOW[1]
+                           for x, y in taken)]
+    return Reading(bodies, soldiers, flyers, machines)

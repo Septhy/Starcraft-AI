@@ -245,10 +245,12 @@ DRAWN = {"left": 14, "top": 819, "width": 288, "height": 217}
 
 
 def _drawn(screen):
+    """The drawn minimap as numbers. Cut out of the picture first: the
+    same numbers as from the whole screen, in a hundredth of the time
+    (12 ms a look before, and every count on the minimap starts here)."""
     d = DRAWN
-    a = np.asarray(screen.convert("RGB")).astype(int)
-    return a[d["top"]:d["top"] + d["height"] + 3,
-             d["left"]:d["left"] + d["width"] + 3]
+    box = (d["left"], d["top"], d["left"] + d["width"] + 3, d["top"] + d["height"] + 3)
+    return np.asarray(screen.crop(box).convert("RGB")).astype(int)
 
 
 def to_drawn(map_x, map_y):
@@ -257,14 +259,18 @@ def to_drawn(map_x, map_y):
             int(map_y / MAP_PX[1] * DRAWN["height"]))
 
 
-def camera_from_minimap(screen):
-    """Where the view is, read from the white box on the minimap: the map
-    point (map pixels) in the middle of the box, or None. Good to about a
-    tile; used when the screen is moved by the arrow keys."""
-    a = _drawn(screen)
+def view_rect(a):
+    """The white rectangle on the drawn minimap that marks the view:
+    (left, top, right, bottom) in drawn-minimap pixels, or None. `a` is
+    the drawn minimap (_drawn). At the map's edge, where one side of the
+    rectangle is cut off, the missing side is worked out and may lie
+    outside the map."""
     white = a.min(axis=2) >= 190
     runs = []
-    for y in range(white.shape[0]):
+    # (a line of the rectangle is at least 24 long with gaps of at most
+    # two pixels closed, so at least 12 of its pixels are white: rows
+    # with fewer hold no line and are not walked through)
+    for y in np.nonzero(white.sum(axis=1) >= 12)[0].tolist():
         row = white[y].copy()           # gaps of up to 2 pixels (a dot on
         for g in (1, 2):                # the line) are closed
             row[g:-g] |= white[y][:-2 * g] & white[y][2 * g:]
@@ -282,9 +288,7 @@ def camera_from_minimap(screen):
     for y, x, n in runs:
         for y2, x2, n2 in runs:
             if 12 <= y2 - y <= 22 and abs(x2 - x) <= 2 and abs(n2 - n) <= 3:
-                left, top = from_drawn(x, y)
-                right, bottom = from_drawn(x + n, y2)
-                return (left + right) / 2, (top + bottom) / 2
+                return x, y, x + n, y2
     # at the map's edge one side of the box is cut off: one line with
     # its two sides running up (a bottom line) or down (a top line)
     box_h = SCREEN[1] / ZOOM / MAP_PX[1] * DRAWN["height"]
@@ -298,16 +302,55 @@ def camera_from_minimap(screen):
         if up == down:
             continue
         top = y - box_h if up else y
-        left, t = from_drawn(x, top)
-        right, b = from_drawn(x + n, top + box_h)
-        return (left + right) / 2, (t + b) / 2
+        return x, top, x + n, top + box_h
     return None
+
+
+def camera_from_minimap(screen):
+    """Where the view is, read from the white box on the minimap: the map
+    point (map pixels) in the middle of the box, or None. Good to about a
+    tile; used when the screen is moved by the arrow keys."""
+    rect = view_rect(_drawn(screen))
+    if rect is None:
+        return None
+    left, top = from_drawn(rect[0], rect[1])
+    right, bottom = from_drawn(rect[2], rect[3])
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def view_outline(a, grow=2, rect=False):
+    """The pixels of the drawn minimap on the view's white rectangle (and
+    `grow` pixels either side of its lines: the lines are two pixels
+    thick in places, and a side worked out at the map's edge or from a
+    broken line may be a pixel off): a mask, all False if the rectangle
+    is not found. The rectangle is as pale as the white player's colour,
+    and it sits wherever the bot is looking. `rect`: the rectangle if it
+    has been found already (view_rect)."""
+    out = np.zeros(a.shape[:2], dtype=bool)
+    if rect is False:
+        rect = view_rect(a)
+    if rect is None:
+        return out
+    h, w = out.shape
+    c0, r0, c1, r1 = (int(round(v)) for v in rect)
+    cols = slice(max(0, c0 - grow), max(0, c1 + grow + 1))
+    rows = slice(max(0, r0 - grow), max(0, r1 + grow + 1))
+    for r in (r0, r1):
+        if -grow <= r < h + grow:
+            out[max(0, r - grow):max(0, r + grow + 1), cols] = True
+    for c in (c0, c1):
+        if -grow <= c < w + grow:
+            out[rows, max(0, c - grow):max(0, c + grow + 1)] = True
+    return out
 
 
 def from_drawn(col, row):
     """Map pixels of the middle of a drawn minimap pixel."""
     return ((col + 0.5) / DRAWN["width"] * MAP_PX[0],
             (row + 0.5) / DRAWN["height"] * MAP_PX[1])
+
+
+WHITE_SLOT = 6                  # the computer player drawn in white
 
 
 class Watch:
@@ -362,6 +405,12 @@ class Watch:
         out = set()
         for slot in slots:
             mask = np.abs(mm - np.array(SLOT_COLOURS[slot][1])).max(axis=2) < 45
+            if slot == WHITE_SLOT:
+                # the view's own rectangle is as pale as the white player
+                # (trial 46: 3 to 23 "enemy" pixels round the fleet in a
+                # dogfight with no enemy near, all of them the rectangle
+                # of the camera that was following the fleet)
+                mask &= ~view_outline(mm)
             rows, cols = np.nonzero(mask)
             out.update(zip(cols.tolist(), rows.tolist()))
         return out

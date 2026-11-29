@@ -3,7 +3,13 @@
 Read this before building or changing any country's bot. The notes for
 each country are in `docs/` (`norway-notes.md`, `air-overhaul-plan.md`,
 `improvement-plan.md`); the plan for making the bots adapt to how a
-game goes is `docs/adaptive-plan.md`. Tests: `python3 -m pytest -q tests`.
+game goes is `docs/adaptive-plan.md`; what the bots can read off the
+screen, how well, and what they cannot yet, is `docs/eyes-notes.md`.
+Tests: `python3 -m pytest -q tests`.
+
+Both countries keep a situation board (`bot/board.py`): what the bot
+believes of the game, written to the log every 15 seconds and at every
+change. For now nothing in play reads it. A new faction makes one too.
 
 Notes, tests and commit messages carry no player names, and recordings
 of games are not committed (the owner's earlier rule).

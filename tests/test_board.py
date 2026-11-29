@@ -1,0 +1,389 @@
+"""The situation board (bot/board.py): what the bot believes of the game,
+read off its pictures and written to the log. Nothing in play reads it
+yet (docs/adaptive-plan.md, phase 1)."""
+import os
+
+import numpy as np
+from PIL import Image
+
+from bot import board, norway, trial
+from eyes import foes, live
+from eyes.minimap import SLOT_COLOURS
+
+DATA = os.path.join(os.path.dirname(__file__), "data")
+GREEN = (41, 235, 51)           # how the game draws our own side on the minimap
+T = 32
+
+
+def place(m, name):
+    return next(p for p in m["places"] if p["name"] == name)
+
+
+def screen(ours=(), buildings=(), others=None, view=None, beacons=()):
+    """A whole screen, black but for a minimap drawn the way the game
+    draws it: our things green, every other player in their colour, the
+    view's rectangle white. Points are map pixels; each is a block of
+    three by three minimap pixels."""
+    a = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    mm, d = live.MINIMAP, live.DRAWN
+    a[mm["top"] - 1, mm["left"]:mm["left"] + mm["width"]] = (200, 200, 200)   # its top border
+
+    def block(xy, colour, half=1):
+        c, r = live.to_drawn(*xy)
+        a[d["top"] + r - half:d["top"] + r + half + 1,
+          d["left"] + c - half:d["left"] + c + half + 1] = colour
+    for xy in list(buildings) + list(ours):
+        block(xy, GREEN)
+    for slot, points in (others or {}).items():
+        for xy in points:
+            block(xy, SLOT_COLOURS[slot][1])
+    for xy in beacons:
+        block(xy, SLOT_COLOURS[6][1])
+    if view is not None:
+        c, r = live.to_drawn(*view)
+        l, t, rr, b = d["left"] + c - 15, d["top"] + r - 8, d["left"] + c + 15, d["top"] + r + 8
+        a[t, l:rr + 1] = a[b, l:rr + 1] = 255
+        a[t:b + 1, l] = a[t:b + 1, rr] = 255
+    return Image.fromarray(a)
+
+
+def setup(m=None, home="Smolensk 200", watched=(), **kw):
+    """A board for a side with a few buildings in one city."""
+    m = m or trial.load_map()
+    h = place(m, home)
+    buildings = [(h["x"] + dx * T, h["y"] + dy * T) for dx, dy in ((-3, -2), (0, 0), (3, 2))]
+    first = screen(buildings=buildings)
+    watch = live.Watch(first, buildings, [])
+    assert watch.ok
+    b = board.Board(m, watch, first, 5, [0, 1, 7, 6], [2, 3, 4], watched=watched, **kw)
+    return m, b, buildings
+
+
+def looks(b, picture, t0, n=2, clock=None):
+    """Show the board the same picture n times, EVERY apart. All the lines."""
+    out = []
+    for i in range(n):
+        out += b.look(picture, t0 + i * board.EVERY, clock)
+    return out
+
+
+def test_a_fact_changes_only_when_two_looks_in_a_row_agree():
+    """One bad picture must change nothing (the plan's rule for every
+    fact on the board)."""
+    f = board.Fact("ours")
+    assert not f.offer("Germany", 1.0) and f.value == "ours"     # one look
+    assert not f.offer("ours", 2.0)                              # it was a blip
+    assert not f.offer("Germany", 3.0) and f.value == "ours"     # one look again
+    assert f.offer("Germany", 4.5) and f.value == "Germany" and f.since == 4.5
+    assert not f.offer("Germany", 6.0)
+    g = board.Fact(False)
+    assert not g.offer(None, 1.0) and g.offer(None, 2.0) and g.value is None
+
+
+def test_a_city_changes_hands_on_the_board_after_two_looks():
+    m = trial.load_map()
+    w = place(m, "Warsaw 200")
+    reds = [(w["x"] + dx * T, w["y"]) for dx in (-2, 0, 2)]
+    m, b, home = setup(m, watched=["Warsaw 200"])
+    held = screen(buildings=home, others={0: reds})
+    looks(b, held, 0.0)
+    assert b.holders["Warsaw 200"].value == "Germany"
+    # our men walk in: fought over, but only at the second look that shows it
+    men = [(w["x"] + dx * T, w["y"] + 2 * T) for dx in (-3, -1, 1, 3)]
+    both = screen(ours=men, buildings=home, others={0: reds})
+    assert all("Warsaw" not in x for x in b.look(both, 10.0))    # one look: nothing yet
+    lines = b.look(both, 11.5)
+    assert "board: Warsaw: Germany -> fought over" in lines
+    # Germany is gone from it: ours
+    lines = looks(b, screen(ours=men, buildings=home), 20.0)
+    assert "board: Warsaw: fought over -> ours" in lines
+    # one picture with a red blob (a bad look) changes nothing
+    assert all("Warsaw" not in x for x in b.look(both, 30.0))
+    assert all("Warsaw" not in x for x in b.look(screen(ours=men, buildings=home), 31.5))
+    assert b.holders["Warsaw 200"].value == "ours"
+
+
+def test_the_view_rectangle_and_the_beacons_are_not_the_white_player():
+    """Read off Norway's trial 70 before this was seen: "the enemy is at
+    our buildings" came and went with the camera, and every city with a
+    beacon in it stood as "fought over". The rectangle that marks the
+    view on the minimap is as pale as the computer player's colour, and
+    the beacon in the middle of most cities is that player's building."""
+    m = trial.load_map()
+    assert len(m["beacons"]) == 77
+    s = place(m, "Smolensk 200")
+    beacon = min(m["beacons"], key=lambda p: (p[0] - s["x"]) ** 2 + (p[1] - s["y"]) ** 2)
+    assert abs(beacon[0] - s["x"]) < 5 * T and abs(beacon[1] - s["y"]) < 5 * T
+    m, b, home = setup(m)
+    pic = screen(buildings=home, beacons=[beacon], view=(s["x"], s["y"]))
+    assert all("enemy" not in x and "->" not in x for x in looks(b, pic, 0.0, n=4))
+    assert b.holders["Smolensk 200"].value == "ours"
+    assert not any(f.value for f in b.attacked.values())
+    assert int(b.masks[6].sum()) == 0 and int(b.masks["hostile"].sum()) == 0
+    # the white player's own troops beside them are still seen
+    raid = screen(buildings=home, beacons=[beacon], view=(s["x"], s["y"]),
+                  others={6: [(s["x"] + 5 * T, s["y"] - 2 * T), (s["x"] + 5 * T, s["y"] + 1 * T)]})
+    lines = looks(b, raid, 20.0)
+    assert any("the enemy is at our buildings by Smolensk" in x for x in lines)
+    assert "board: Smolensk: ours -> fought over" in lines
+
+
+def test_the_enemy_beside_our_buildings_is_named_and_named_gone():
+    m, b, home = setup()
+    s = place(m, "Smolensk 200")
+    quiet = screen(buildings=home)
+    raid = screen(buildings=home, others={0: [(s["x"] + 4 * T, s["y"]), (s["x"] + 4 * T, s["y"] + 3 * T)]})
+    looks(b, quiet, 0.0)
+    assert all("enemy" not in x for x in b.look(raid, 10.0))            # one look
+    lines = b.look(raid, 11.5)
+    assert any(x.startswith("board: the enemy is at our buildings by Smolensk") for x in lines)
+    assert b.attacked["Smolensk 200"].value is True
+    assert "enemy at our buildings: Smolensk" in b.line(12.0)
+    lines = looks(b, quiet, 20.0)
+    assert "board: no enemy at our buildings by Smolensk any more" in lines
+    # an enemy who stood there from the start (his own base next to ours) is no raid
+    m2 = trial.load_map()
+    first = screen(buildings=home, others={0: [(s["x"] + 4 * T, s["y"])]})
+    watch = live.Watch(first, home, [])
+    b2 = board.Board(m2, watch, first, 5, [0, 1, 7, 6], [2, 3, 4])
+    assert all("enemy is at" not in x for x in looks(b2, first, 0.0, n=3))
+
+
+def test_men_lost_are_told_from_men_who_walk_on_by_the_supply(monkeypatch):
+    """Men who walk away, bunch up or board a Dropship leave the count
+    of minimap pixels too (Norway's trial 70: "falling fast" at Narvik in
+    the first half minute, when the men there had only set off for
+    Kiruna). The supply falls only when they die."""
+    m, b, home = setup()
+    w = place(m, "Warsaw 200")
+    men = [(w["x"] + dx * T * 2, w["y"] + dy * T * 2) for dx in range(-2, 3) for dy in (-1, 1)]
+    reds = [(w["x"], w["y"]), (w["x"] + 3 * T, w["y"])]
+    supply = [(120, 200)]
+    monkeypatch.setattr(board.numbers, "read_supply", lambda pic: supply[0])
+    monkeypatch.setattr(board.numbers, "read_minerals", lambda pic: 300)
+    full = screen(ours=men, buildings=home, others={0: reds})
+    few = screen(ours=men[:2], buildings=home, others={0: reds})
+    assert all("falling" not in x for x in looks(b, full, 0.0, n=3))
+    # they walked on: fewer pixels, the same supply
+    assert all("falling" not in x for x in looks(b, few, 5.0, n=3))
+    # the same again with the supply down by eight: they died
+    m, b, home = setup()
+    looks(b, full, 0.0, n=3)
+    supply[0] = (112, 200)
+    lines = looks(b, few, 5.0, n=4)     # (the supply is the middle of three readings)
+    assert any(x.startswith("board: our men by Warsaw are falling fast") and
+               "the supply down 8" in x for x in lines)
+
+
+def test_the_enemy_in_view_is_read_only_where_the_minimap_shows_him(monkeypatch):
+    m, b, home = setup()
+    w = place(m, "Warsaw 200")
+    calls = []
+
+    def read(pic, skip=()):
+        calls.append(1)
+        return foes.Reading([(600, 300, 2)], [(700, 400, 3)], [(500, 200, 2)],
+                            [(900, 500, 1, "Italy")])
+    monkeypatch.setattr(board.foes, "read", read)
+    away = screen(buildings=home, others={0: [(w["x"], w["y"])]},
+                  view=(place(m, "Moscow 1000")["x"], place(m, "Moscow 1000")["y"]))
+    looks(b, away, 0.0, n=4)
+    assert calls == []                                                   # nothing of his in view
+    here = screen(buildings=home, others={0: [(w["x"], w["y"])]}, view=(w["x"], w["y"]))
+    lines = looks(b, here, 20.0, n=6)
+    assert 1 <= len(calls) <= 3                                          # every SEE_EVERY, not every look
+    said = [x for x in lines if x.startswith("board: in view by Warsaw")]
+    assert said == ["board: in view by Warsaw: 2 Battlecruisers, 3 men, 2 fighters, "
+                    "1 tank of Italy's"]
+    assert "in view by Warsaw: 2 Battlecruisers" in b.line(28.0)
+
+
+def test_the_line_says_what_we_have_where_the_enemy_is_and_what_the_bot_knows(monkeypatch):
+    m = trial.load_map()
+    w, s = place(m, "Warsaw 200"), place(m, "Smolensk 200")
+    said = {"fleet": "9 Scouts on 90, parked", "asked of us": "go east at 5:00", "nothing": ""}
+    m, b, home = setup(m, watched=["Warsaw 200"], facts=lambda: said,
+                       round_of=trial.round_timer,
+                       situations=[("no money", lambda b: "0 minerals at the most in the last round"
+                                    if b.minerals == 0 else None)])
+    monkeypatch.setattr(board.numbers, "read_minerals", lambda pic: 0)
+    monkeypatch.setattr(board.numbers, "read_supply", lambda pic: (87, 200))
+    men = [(s["x"] - 6 * T + i * 4 * T, s["y"] + 4 * T) for i in range(5)]
+    pic = screen(ours=men, buildings=home, others={0: [(w["x"], w["y"]), (w["x"] + 4 * T, w["y"])],
+                                                    7: [(place(m, "Madrid 1000")["x"], place(m, "Madrid 1000")["y"])]})
+    lines = looks(b, pic, 0.0, n=2, clock=312.0)
+    assert "board: no money: 0 minerals at the most in the last round" in lines
+    line = b.line(3.0)
+    assert line.startswith("board: 5:12 (round ")
+    assert "minerals 0, supply 87/200" in line
+    assert "our men: Smolensk 45" in line
+    assert "the enemy where we are: Warsaw Germany 18" in line
+    assert "Madrid" not in line                 # far from anything of ours: not on the line
+    assert "Germany: Warsaw" in line
+    assert "no money: 0 minerals" in line
+    assert "fleet: 9 Scouts on 90, parked; asked of us: go east at 5:00" in line
+    assert "nothing" not in line
+    # the line is written every LINE_EVERY seconds, not at every look
+    written = [x for t in range(0, 40) for x in b.look(pic, 10.0 + t * board.EVERY, 320.0)
+               if "our men:" in x]
+    assert 3 <= len(written) <= 5
+
+
+def test_a_picture_without_the_minimap_changes_nothing():
+    m, b, home = setup(watched=["Warsaw 200"])
+    looks(b, screen(buildings=home), 0.0)
+    before = (b.looks, {k: f.value for k, f in b.holders.items()})
+    for bad in (None, "a stand-in", Image.new("RGB", (300, 200)), Image.new("RGB", (1920, 1080))):
+        assert b.look(bad, 5.0) == []
+    assert (b.looks, {k: f.value for k, f in b.holders.items()}) == before and b.skipped == 4
+    assert "4 pictures passed over" in b.summary()
+
+
+class Io:
+    def __init__(self):
+        self.t, self.lines = 0.0, []
+
+    def now(self):
+        return self.t
+
+    def log(self, text, quiet=False):
+        self.lines.append((text, quiet))
+
+    def shot(self, label, keep=True):
+        return self.picture
+
+
+class St:
+    clock = None
+
+
+def test_the_board_is_fed_from_the_pictures_the_bot_takes_and_never_stops_the_game():
+    m, b, home = setup()
+    io, st = Io(), St()
+    st.board = b
+    io.picture = screen(buildings=home)
+    fed = board.Fed(io, st)
+    assert fed.now() == 0.0                       # everything else is the game's own io
+    for i in range(40):                           # a picture every 0.1 s for 4 s
+        io.t = i * 0.1
+        assert fed.shot("watch") is io.picture
+    assert b.looks == 3                           # a look every EVERY seconds, not more
+    assert all(quiet for _, quiet in io.lines)    # the log only, not the status line
+    assert any(text.startswith("board: ") and "our men:" in text for text, _ in io.lines)
+    # whatever goes wrong inside it, the game goes on and the log says so
+    io.t = 100.0
+    b.look = lambda *a: 1 / 0
+    assert fed.shot("watch") is io.picture
+    assert st.board is None
+    assert io.lines[-1][0].startswith("board: switched off (ZeroDivisionError")
+    io.t = 200.0
+    assert fed.shot("watch") is io.picture        # and stays off
+
+
+def test_every_city_has_its_own_ground_on_the_board():
+    m = trial.load_map()
+    r = board.Regions(m, (220, 291))
+    for name in ("Warsaw 200", "Krakow 200", "Smolensk 200", "Helsinki 400", "Oslo 1000"):
+        p = place(m, name)
+        assert r.at(*live.to_drawn(p["x"], p["y"])) == name
+    w = place(m, "Warsaw 200")
+    # just outside its area still counts as round it; far from every city as nowhere
+    assert r.at(*live.to_drawn(w["x"] - w["w"] / 2 - 3 * T, w["y"])) == "Warsaw 200"
+    nowhere = np.argwhere(r.around < 0)
+    assert 2000 < len(nowhere) < 40000
+    assert r.at(nowhere[0][1], nowhere[0][0]) is None
+    mask = np.zeros((220, 291), dtype=bool)
+    c, row = live.to_drawn(w["x"], w["y"])
+    mask[row, c] = True
+    assert r.count(mask)[r.index["Warsaw 200"]] == 1 and r.count(mask).sum() == 1
+
+
+def test_russia_and_norway_name_their_own_situations():
+    """The situations of the plan's phase 0 that can be told from what is
+    seen. Named in the log only."""
+    st = trial.State()
+    names = dict(trial.board_situations(st))
+    m, b, home = setup()
+    looks(b, screen(buildings=home, others={0: [(trial.MASS[0] + dx * T, trial.MASS[1])
+                                               for dx in (-4, 0, 4)]}), 0.0)
+    assert names["the enemy at the massing place"](b) == "27 enemy pixels there"
+    looks(b, screen(buildings=home), 10.0)
+    assert names["the enemy at the massing place"](b) is None
+    b.clock, b.money = 400.0, [(t, 0) for t in range(100, 400, 2)]
+    assert names["no money"](b) == "0 minerals at the most in the last round"
+    b.money = [(t, 0) for t in range(300, 400, 2)]          # not watched a whole round yet
+    assert names["no money"](b) is None
+    b.money = [(t, 0 if t < 380 else 900) for t in range(100, 400, 2)]
+    assert names["no money"](b) is None
+    assert names["the fleet is down to a few"](b) is None
+    st.air = trial.AirStats(0.0)
+    st.air.counts = [(1.0, 12), (60.0, 3)]
+    assert names["the fleet is down to a few"](b) == "3 Scouts left of 12"
+    facts = trial.board_facts(Io(), st)
+    assert facts["massing at"] == f"({trial.MASS[0] // 32}, {trial.MASS[1] // 32})"
+    # Norway: Finland not clear by 2:30
+    ns = norway.State()
+    finland = dict(norway.board_situations(ns))["Finland"]
+    h = place(m, "Helsinki 400")
+    looks(b, screen(buildings=home, others={0: [(h["x"], h["y"]), (h["x"] + 4 * T, h["y"])]}), 20.0)
+    b.clock = 100.0
+    assert finland(b) is None                               # there is time yet
+    b.clock = 151.0
+    assert finland(b) == "not taken by 2:30: 18 of Germany's pixels there, 0 of our men's"
+    ns.finland_clear = True
+    assert finland(b) is None
+    ns.go = ("Berlin 1000", 5.0, "gone east")
+    io = Io()
+    io.t = 17.0
+    said = norway.board_facts(io, ns)
+    assert said["Finland"] == "clear"
+    assert said["asked of us"] == "drop at Berlin (gone east), 12 s ago"
+
+
+def test_norway_makes_a_board_and_shows_it_every_picture_it_takes(monkeypatch):
+    """Norway's game with the opening itself stood in for: the board is
+    made from the first picture, every later picture goes to it, and
+    the log ends with how the board did. A log that takes no "quiet"
+    word (the simulated game's) is written to all the same."""
+    m = trial.load_map()
+    side = m["slots"][norway.SLOT]
+    buildings = [tuple(p) for p in side["structures"]]
+    first = screen(buildings=buildings)
+
+    class Game:
+        def __init__(self):
+            self.t, self.lines, self.keys = 0.0, [], []
+
+        def now(self):
+            return self.t
+
+        def sleep(self, s):
+            self.t += s
+
+        def log(self, text):
+            self.lines.append(text)
+
+        def shot(self, label, keep=True):
+            self.t += 0.2
+            return first
+
+        def key(self, name):
+            self.keys.append(name)
+
+    game, seen = Game(), {}
+
+    def opening(io, watch, mapdata, st, first_picture):
+        seen["io"], seen["st"] = io, st
+        for _ in range(30):                     # six seconds of looks
+            assert io.shot("watch", keep=False) is first
+    monkeypatch.setattr(norway, "opening", opening)
+    result = norway.run(game, m)
+    assert result["norway"] == "opening"
+    assert isinstance(seen["io"], board.Fed) and seen["st"].board is not None
+    b = seen["st"].board
+    assert 3 <= b.looks <= 5                    # every EVERY seconds
+    lines = [l for l in game.lines if l.startswith("board: ")]
+    assert any("our men:" in l and "Finland: not clear" in l for l in lines)
+    assert lines[-1].startswith(f"board: {b.looks} looks, ")
+    assert not any("switched off" in l for l in game.lines)
+    assert {"Oslo 1000", "Helsinki 400", "Kiruna 200"} <= b.watched

@@ -18,7 +18,7 @@ def text_mask(screen, field=FIELD):
     """True where the field shows text: bright green, or red when the
     supply is over its limit."""
     l, t, r, b = field
-    a = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    a = np.asarray(screen.crop((l, t, r, b)).convert("RGB")).astype(int)
     green = (a[:, :, 1] > 140) & (a[:, :, 0] < 130) & (a[:, :, 2] < 130)
     red = (a[:, :, 0] > 150) & (a[:, :, 1] < 110) & (a[:, :, 2] < 110)
     return green | red

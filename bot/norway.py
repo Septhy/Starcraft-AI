@@ -29,6 +29,7 @@ The camera, clicks, building picks, chat and minimap reading are the
 Russia bot's (bot/trial.py); nothing of Russia's play is changed.
 """
 from eyes import live
+from bot import board as situation
 from bot import team as team_rules
 from bot import trial
 
@@ -267,6 +268,7 @@ class State:
         self.window_tries, self.window_rest = 0, -1e9
         self.seen_field = (0, 0)
         self.watch = self.picture = None
+        self.board = None               # the situation board (bot/board.py): log only
         self.field_ship, self.field_ready = None, -1e9
         self.field_tries = self.field_aboard = 0
         self.field_sent, self.field_nogain, self.field_empty = False, 0, 0
@@ -3995,6 +3997,50 @@ def opening(io, watch, mapdata, st, first):
            f"{', '.join(sorted(st.landed)) or 'nothing'}")
 
 
+# ----------------------------------------------- the situation board
+# docs/adaptive-plan.md, phase 1: what the bot believes of the game,
+# written to the log and read by nothing in play.
+BOARD_HOSTILE = [0, 1, 7, 6]   # Germany, Italy, Spain, and the computer in white
+BOARD_ALLIES = [2, 3, 5]       # Britain, France, Russia
+BOARD_WATCHED = ["Helsinki 400", "Kiruna 200", "Oslo 1000", "Narvik 200",
+                 "Trondheim 100", "Murmansk 100", "Arkhangelsk 100",
+                 "Shetland 300", "Berlin 1000", "Romania 300"]
+FINLAND_BY = 150               # game seconds (2:30): Finland is to be clear by then
+
+
+def board_facts(io, st):
+    """What Norway knows without looking, for the board's line."""
+    out = {"Finland": "clear" if st.finland_clear else
+           f"not clear (the attack at stage {st.stage})"}
+    if st.landed:
+        out["landed"] = ", ".join(sorted(st.landed))
+    if st.depots_placed:
+        out["depots ordered"] = st.depots_placed
+    if st.drop_key:
+        out["Dropships"] = (f"{st.drop_count} on key {st.drop_key}, {st.cycle}"
+                            + (", men aboard" if st.men_aboard else "")
+                            + (f", {st.drops} drops made" if st.drops else ""))
+    word = st.go or st.last_go
+    if word:
+        out["asked of us"] = (f"drop at {situation._plain(word[0])} ({word[2]}), "
+                              f"{io.now() - word[1]:.0f} s ago"
+                              + ("" if st.go else ", obeyed"))
+    return out
+
+
+def board_situations(st):
+    """The situations of the plan's phase 0 that Norway can name from
+    what it sees. Named in the log only: nothing is done about them."""
+    def finland(b):
+        if st.finland_clear or b.clock is None or b.clock < FINLAND_BY:
+            return None
+        return (f"not taken by {FINLAND_BY // 60}:{FINLAND_BY % 60:02d}: "
+                f"{b.count_in(0, FINLAND)} of Germany's pixels there, "
+                f"{b.count_in('ours', FINLAND)} of our men's")
+
+    return [("Finland", finland)]
+
+
 def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     """Norway's game: for now (v0.01) the opening only."""
     mapdata = mapdata or trial.load_map()
@@ -4015,7 +4061,17 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     else:
         io.log("no API key: the chat cannot be read, so the Dropships are "
                "loaded but never sent ('@N drop <city>', 'gone east')")
-    opening(io, watch, mapdata, st, first)
+    raw = io
+    st.board = situation.Board(
+        mapdata, watch, first, SLOT, BOARD_HOSTILE, BOARD_ALLIES,
+        watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
+        situations=board_situations(st), round_of=trial.round_timer)
+    io = situation.Fed(raw, st)         # every picture is shown to the board
+    try:
+        opening(io, watch, mapdata, st, first)
+    finally:
+        if st.board is not None:
+            raw.log(st.board.summary())
     for kind in ("Barracks", "Starport", "Command Center"):
         if kind in st.lifted:
             io.key(KEYS[kind])

@@ -2,6 +2,7 @@
 Russia's trials 43 to 45, and what the fleet does about it."""
 import os
 
+import numpy as np
 from PIL import Image
 
 from bot import trial
@@ -72,3 +73,127 @@ def test_the_fleet_goes_for_battlecruisers_only_when_it_pays():
     body, words = trial.strike_choice(ships, (900, 400), 8, fighters=5)
     assert body is None and "enemy fighters" in words
     assert trial.strike_choice(ships, (900, 400), 8, fighters=2)[0] is not None
+
+
+def test_germany_s_scouts_are_read_as_fighters_and_ours_are_not():
+    """Trial 44, 1:31: a pack of Germany's Scouts (gold, with red pods)
+    over a beacon and one more below it, seven or eight in all, and three
+    of our own (gold, with brown pods) in the middle of the screen. Told
+    apart by the paint on the pods, not by the gold they share."""
+    seen = foes.read(picture("foes_fighters_trial44.jpg"))
+    assert 6 <= seen.fighters <= 9
+    assert all(x < 420 and 420 < y < 760 for x, y, k in seen.flyers)    # the pack, bottom left
+    assert seen.fighters_near(880, 500, 250) == 0                       # our own, mid-screen
+    assert seen.ships == 0 and seen.tanks == 0
+    # their pods are bright paint too: they are not counted as men as well
+    assert all(abs(mx - x) > 50 or abs(my - y) > 42
+               for mx, my, _ in seen.soldiers for x, y, _ in seen.flyers)
+    assert "7 fighters" in seen.text() or f"{seen.fighters} fighters" in seen.text()
+
+
+def test_fighters_beside_battlecruisers_are_counted_in_the_same_look():
+    """Trial 45, 5:56: three of Germany's Scouts stood off the
+    Battlecruisers, and our own Scouts hung over a field of blood. The
+    blood under ours is the same red as the paint, but it is not solid
+    and has no gold rim of its own."""
+    seen = foes.read(picture("foes_fight_trial45.jpg"))
+    assert seen.ships >= 1
+    assert 2 <= seen.fighters <= 4
+    assert all(450 < x < 650 and y < 320 for x, y, k in seen.flyers)    # top left
+    assert seen.fighters_near(800, 470, 180) == 0                       # ours, over the blood
+
+
+def test_tanks_are_read_with_whose_they_are():
+    """Trial 43, 9:05: one of Germany's tanks and one of Italy's on the
+    screen, with six of Italy's marines, a bunker, a striped turret, a
+    burning Starport and a beacon. A tank: the collar's patch of paint on
+    a pale hull with the yellow grille beside it."""
+    seen = foes.read(picture("foes_turret_trial43.jpg"))
+    assert sorted(m[3] for m in seen.machines) == ["Germany", "Italy"]
+    assert seen.tanks == 2 and seen.fighters == 0 and seen.ships == 0
+    assert "1 tank of Germany's, 1 tank of Italy's" in seen.text()
+    german = next(m for m in seen.machines if m[3] == "Germany")
+    assert german[0] < 500 and german[1] > 600                          # bottom left
+    # a tank's collar is bright paint too: no man is counted on it
+    assert seen.men_near(german[0], german[1], 40) == 0
+
+
+def test_nothing_is_read_where_there_are_only_our_own():
+    """Our own Scouts, selected: gold bodies, brown pods, and under each
+    the blue pips of its shield bar (as blue as Italy's paint)."""
+    for name in ("foes_none_trial45.jpg", "foes_ships_trial45.jpg"):
+        seen = foes.read(picture(name))
+        assert seen.fighters == 0 and seen.tanks == 0, name
+    assert foes.read(picture("foes_none_trial45.jpg")).text() == "0 Battlecruisers, 0 men"
+
+
+def test_a_scout_is_told_by_gold_on_the_rim_of_the_paint():
+    """The rule itself, on bodies as the reader measures them: paint
+    with gold lying against it is a Scout; the same paint with as much
+    yellow near but none on the rim (a striped turret, a building's red
+    panel, a tank on fire) is not."""
+    scout = {"solid": 300, "gold": 190, "rim": 30, "hull": 20, "big": 150,
+             "tall": 16, "fill": 0.6, "blocks": 3, "paint": 290}
+    assert foes.is_fighter(scout) and not foes.is_tank(scout)
+    turret = dict(scout, solid=124, gold=276, rim=0, big=124, blocks=1)
+    panel = dict(scout, solid=420, gold=168, rim=0, hull=363, big=404, blocks=1)
+    ours_over_blood = dict(scout, solid=36, gold=325, rim=0)
+    for other in (turret, panel, ours_over_blood):
+        assert not foes.is_fighter(other)
+    tank = {"solid": 290, "gold": 14, "rim": 0, "hull": 300, "big": 120,
+            "tall": 14, "fill": 0.55, "blocks": 3, "paint": 260}
+    assert foes.is_tank(tank) and not foes.is_fighter(tank)
+    assert not foes.is_tank(dict(tank, gold=0))             # a bunker: no grille
+    assert not foes.is_tank(dict(tank, big=240))            # a building's tall red panel
+    assert not foes.is_tank(dict(tank, hull=60))            # no pale hull: a man, a wreck
+    assert not foes.is_tank(dict(tank, blocks=6))           # a Battlecruiser's row of pods
+    bar = {"solid": 180, "gold": 13, "rim": 0, "hull": 450, "big": 72,
+           "tall": 4, "fill": 1.0, "blocks": 2, "paint": 108}
+    assert not foes.is_tank(bar, "blue")                    # a shield bar's flat pips
+    assert foes.is_tank(dict(tank, solid=500, big=200, blocks=6), "blue")
+    assert not foes.is_fighter(scout, "blue")               # Italy flies no gold Scouts
+
+
+def test_fighters_beside_the_ships_hold_the_fleet_off_without_the_model():
+    """The owner's rule (enemy air is attacked only when our Scouts
+    clearly outnumber it) was fed by the model's look, seconds late and
+    sometimes wrong. The fighters are counted off the same picture now."""
+    ships = [(600, 300, 2)]
+    alone = foes.Reading(ships, [])
+    assert trial.strike_choice(alone, (900, 400), 8)[0] is not None
+    guarded = foes.Reading(ships, [], [(700, 250, 3), (760, 330, 2)])
+    body, words = trial.strike_choice(guarded, (900, 400), 8)
+    assert body is None and "5 enemy fighters" in words
+    assert trial.strike_choice(guarded, (900, 400), 12)[0] is not None   # 12 to 5: go
+    # the model's count, if larger, still stands
+    body, words = trial.strike_choice(guarded, (900, 400), 12, fighters=8)
+    assert body is None and "8 enemy fighters" in words
+
+
+def test_the_camera_s_own_rectangle_is_not_the_enemy_round_the_fleet():
+    """Trial 46, 11:40 to 12:40: in a dogfight the camera follows the
+    fleet, and 3 to 23 pixels of its own white rectangle on the minimap
+    were counted as "enemy" within the fleet's reach, with no enemy
+    near at all (the rectangle is as pale as the computer player's
+    colour). On this picture of trial 45: 17 such pixels, and not one of
+    Germany's, Italy's or Spain's."""
+    pic = picture("foes_none_trial45.jpg")
+    mm = live._drawn(pic)
+    rect = live.view_rect(mm)
+    assert rect is not None
+    outline = live.view_outline(mm)
+    assert 100 <= int(outline.sum()) <= 600
+    watch = live.Watch.__new__(live.Watch)
+    cam = live.camera_from_minimap(pic)
+    fleet = (cam[0] + (live.CENTRE[0] - live.SCREEN[0] / 2) / live.ZOOM,
+             cam[1] + (live.CENTRE[1] - live.SCREEN[1] / 2) / live.ZOOM)
+    white = watch.others(pic, [live.WHITE_SLOT])
+    assert trial.near(white, fleet, trial.COVER_REACH) == set()
+    assert not any(outline[r, c] for c, r in white)
+    assert len(white) > 500                     # the white player himself is still seen
+    assert trial.near(watch.others(pic, trial.HOSTILE), fleet, trial.COVER_REACH) == set()
+    # the other colours are read as they always were
+    from eyes.minimap import SLOT_COLOURS
+    red = np.abs(mm - np.array(SLOT_COLOURS[0][1])).max(axis=2) < 45
+    rows, cols = np.nonzero(red)
+    assert watch.others(pic, [0]) == set(zip(cols.tolist(), rows.tolist()))

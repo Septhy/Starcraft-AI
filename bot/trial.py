@@ -41,6 +41,7 @@ import math
 import re
 
 from eyes import foes, live, numbers
+from bot import board as situation
 from bot import team as team_rules
 
 SLOT = "5"                     # Russia
@@ -254,6 +255,7 @@ class State:
         self.fleet_task = None     # bring air: the ally the fleet is with
         self.air_ping = None       # bring air: waiting for an ally's ping
         self.watch = None
+        self.board = None          # the situation board (bot/board.py): log only
         self.old_mass = None       # the massing place just left: its army moves
         self.strength_log = []     # (game clock, men for the next hit)
         self.box_px = None         # minimap pixels that make a box of twelve
@@ -6564,7 +6566,8 @@ def strike_choice(seen, fleet, scouts, fighters=None):
     marines under them and no fighters to protect them). `seen`: the
     enemy read off the picture (eyes/foes.py); `fleet`: where the fleet
     is on the screen; `fighters`: the enemy fighters the model last
-    named, None if not known. Returns (body, words): the body of ships
+    named, None if not known (those read off the picture itself are
+    counted as well). Returns (body, words): the body of ships
     to attack (screen x, y, how many) or None, and what was seen with
     the reason, '' when no ship is in view."""
     if seen is None or not seen.bodies:
@@ -6574,6 +6577,12 @@ def strike_choice(seen, fleet, scouts, fighters=None):
     reach = STRIKE_MEN_REACH * live.TILE_PX
     ships = seen.ships_near(body[0], body[1], 2 * reach)   # all that would join in
     men = seen.men_near(body[0], body[1], reach)
+    # his fighters beside the ships, read off the same picture (gold Scouts
+    # carrying his paint; eyes/foes.py), and the model's count if it is fresh:
+    # the larger of the two
+    beside = seen.fighters_near(body[0], body[1], 2 * reach)
+    if beside or fighters is not None:
+        fighters = max(beside, fighters or 0)
     scouts = scouts or 0
     words = (f"{ships} Battlecruiser{'' if ships == 1 else 's'} seen, "
              f"{men} men round them, {scouts} Scouts of ours")
@@ -6794,8 +6803,9 @@ def dogfight(io, watch, mapdata, st, target):
             # front (the owner), by a plain move, clear of the turrets
             wait_at = off_turrets(toward(anchor, MASS, LOITER_BACK)
                                   if anchor != fleet_xy else fleet_xy, mapdata)
-            # (not the same spot over and over: trial 45, five orders to
-            # one point of the minimap in 13 s while the fleet flew there)
+            # (not the same spot over and over: trial 45, four orders to
+            # one point of the minimap in eight seconds while the fleet
+            # flew there)
             fresh = last_wait is None or \
                 io.now() - last_wait_at >= LOITER_REPEAT or \
                 (wait_at[0] - last_wait[0]) ** 2 + (wait_at[1] - last_wait[1]) ** 2 \
@@ -6974,7 +6984,71 @@ class Listening:
     def shot(self, label, keep=True):
         picture = self.io.shot(label, keep)
         hear(self.io, self.st, picture)
+        situation.feed(self.io, self.st, picture)
         return picture
+
+
+# ----------------------------------------------- the situation board
+# docs/adaptive-plan.md, phase 1: what the bot believes of the game,
+# written to the log and read by nothing in play.
+BOARD_WATCHED = ["Berlin 1000", "Romania 300", "Serbia 100", "Warsaw 200",
+                 "Krakow 200", "Konigsberg 200", "Hungary 200", "Smolensk 200",
+                 "Moscow 1000"]   # followed from the start; others once we stand there
+MASS_RAID = 8                  # enemy minimap pixels at the massing place: named
+BROKE = 50                     # minerals: at most this many,
+BROKE_SECONDS = 205            # for a whole round (3:22), is "no money"
+FLEET_FEW = 4                  # Scouts: this few, and at most half the most
+                               # there were, is "down to a few"
+
+
+def board_facts(io, st):
+    """What Russia knows without looking, for the board's line."""
+    out = {"massing at": f"({int(MASS[0]) // 32}, {int(MASS[1]) // 32})"}
+    if st.sent_at:
+        out["hits"] = f"{len(st.sent_at)}, the last at {st.sent_at[-1]}"
+    if st.strength:
+        out["men for the next hit"] = st.strength
+    if st.air_keys:
+        a = st.air
+        n = a.counts[-1][1] if a is not None and a.counts else None
+        out["fleet"] = (f"{'?' if n is None else n} Scouts on "
+                        f"{''.join(st.air_keys)}, "
+                        f"{a.state if a is not None else 'parked'}")
+    t, asked = st.team, []
+    if t is not None:
+        if t.hold_until is not None:
+            asked.append(f"no hit before {team_rules.clock_text(t.hold_until)}")
+        if t.ally_go:
+            asked.append(f"go {t.ally_go[0]} at {team_rules.clock_text(t.ally_go[1])}")
+        if t.pending_target:
+            asked.append(f"hit {t.pending_target}")
+    if asked:
+        out["asked of us"] = ", ".join(asked)
+    return out
+
+
+def board_situations(st):
+    """The situations of the plan's phase 0 that Russia can name from
+    what it sees. Named in the log only: nothing is done about them."""
+    def at_the_mass(b):
+        n = b.count_near("hostile", MASS, MASS_RADIUS)
+        return f"{n} enemy pixels there" if n >= MASS_RAID else None
+
+    def no_money(b):
+        if b.clock is None or not b.money or b.clock - b.money[0][0] < BROKE_SECONDS:
+            return None                 # not watched for a whole round yet
+        most = max(v for t, v in b.money if b.clock - t <= BROKE_SECONDS)
+        return f"{most} minerals at the most in the last round" if most <= BROKE else None
+
+    def few_scouts(b):
+        a = st.air
+        if a is None or not a.counts:
+            return None
+        n, most = a.counts[-1][1], max(c for _, c in a.counts)
+        return f"{n} Scouts left of {most}" if n <= FLEET_FEW and 2 * n <= most else None
+
+    return [("the enemy at the massing place", at_the_mass),
+            ("no money", no_money), ("the fleet is down to a few", few_scouts)]
 
 
 HEAR_EVERY = 0.5               # seconds between readings of the clock and chat
@@ -7438,6 +7512,11 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     st.balkan_start = axis_in(watch, first, BALKANS)
     st.home_axis0 = len(axis_at_home(watch, first))
     st.watch = watch
+    st.board = situation.Board(
+        mapdata, watch, first, SLOT, HOSTILE, sorted(ALLY_SLOTS.values()),
+        watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
+        situations=board_situations(st), round_of=round_timer,
+        skip_of=own_buildings_on_screen)
     st.start_px = watch.units(first)
     since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}
@@ -7522,6 +7601,8 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
             io.log(st.ears.summary())
         if st.air_keys:
             air_report(io, st)
+        if st.board is not None:
+            io.log(st.board.summary())
     result.update({"targets": st.sent_at,
                    "units_per_box": round(st.selected / max(st.selections, 1), 1),
                    "keys": "".join(st.ground_keys + st.air_keys),

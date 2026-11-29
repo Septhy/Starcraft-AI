@@ -6,7 +6,11 @@ nothing useful from then on. It has to adapt to how the game goes.
 
 This is the plan for that. One phase a round, as with the air plan:
 after each, a test game from the owner with the recording, and the next
-phase starts from what that game shows. Nothing here has been built.
+phase starts from what that game shows.
+
+Built so far (29 November 2026): phase 1, the board, in the log only
+(`bot/board.py`; see "Phase 1" below for what it showed on recordings).
+It has not been played live.
 
 ## Where the bots stand
 
@@ -87,6 +91,64 @@ is how the board would know; the third is a proposal only.
   within 10 seconds.
 - From the owner: one game each of Norway and Russia; if possible one
   in which something goes wrong on purpose.
+
+### As built (29 November 2026)
+
+- `bot/board.py`. Both countries make a board from the first picture
+  and show it every picture they take anyway (Russia in
+  `Listening.shot`, Norway through `board.Fed`); a look is made every
+  1.5 seconds at most and costs 5 ms, and 75 ms more every 3 seconds
+  when the minimap shows an enemy in the view and the game screen is
+  read (`eyes/foes.py`).
+- Read off the minimap, for every city of the map (its own area and 12
+  pixels round it): our men, each enemy's colour, the allies'. From
+  those: who holds each city we watch (ours, an enemy by name, allies,
+  fought over, nobody), the enemy beside our buildings where he was not
+  at the start, and our men in a place falling fast with the supply
+  falling too (men who walk on or go aboard leave the supply as it
+  was). Minerals and supply are the middle of three readings.
+- Handed in by each country without looking: Russia its massing place,
+  its hits, the men for the next one, the fleet and its state, and what
+  the allies asked; Norway whether Finland is clear, what has landed,
+  the depots, the Dropships and the allies' word.
+- Named situations (of phase 0's list, those that can be told from
+  what is seen): Russia "the enemy at the massing place", "no money"
+  (50 minerals at most for a whole round), "the fleet is down to a
+  few"; Norway "Finland not taken by 2:30". Named only.
+- In the log: one line every 15 seconds, and a line when something
+  changes that an enemy is part of. A place passing between ours, the
+  allies' and nobody's (men walking through) is not written.
+- Whatever goes wrong inside the board, it is switched off, the log
+  says so, and the game goes on.
+
+Read off recordings (not live):
+
+- Norway's trial 70: 20 change lines in ten minutes. Helsinki from
+  fought over to ours at 1:07 (the bot's own log: Finland cleared at
+  1:11); Shetland from the computer's to ours at 2:29; from 9:15 "our
+  men by Berlin are falling fast" (56 pixels to 9, the supply down 6
+  and then 10) as the second drop, between Berlin and Königsberg, was
+  shot.
+- Russia's trial 46: 136 change lines in fourteen minutes. The first
+  hit dying: "our men by Krakow are falling fast" at 1:50 (the supply
+  down 20 in fifteen seconds) and by Königsberg at 2:16 (down 16);
+  Romania from Germany's to ours at 6:01; Serbia from Italy's to ours
+  at 7:51; then Hungary and Prague, and "our men by Munich are falling
+  fast: 149 pixels to 54, the supply down 52" at 9:15.
+- Still rough: on Russia's side a few places flicker between "ours" and
+  "fought over" (Leningrad, Cairo, Munich) for reasons not yet looked
+  into; a loss is sometimes put down to the wrong place (the supply is
+  one number for the whole map: Norway's "our men by Oslo are falling
+  fast" at 8:04 was men boarding while others died elsewhere); and the
+  supply is read off the recorder's pictures less surely than off the
+  bot's own.
+
+Three things turned up that pass for an enemy's colour on the minimap
+and are not one: the view's own white rectangle, the computer player's
+beacon in the middle of most cities, and the bars the game draws for a
+ping and for "under attack". They are in `docs/eyes-notes.md`. The
+first was a fault in Russia's older rules too (it counted as enemy
+round the fleet in a dogfight) and is fixed for all of them.
 
 ## Phase 2: jobs that know when they have failed (Norway first)
 
@@ -199,7 +261,7 @@ and answers quickly. Four layers, each with its own measure:
 
 | Layer | What it gives | Measure to reach |
 |---|---|---|
-| Eyes | What the bot can know: its own troops, the enemy's ships and men, and next his fighters, turrets and bunkers | Every fact on the board read in under a tenth of a second, two looks agreeing |
+| Eyes | What the bot can know: its own troops, the enemy's ships, men, fighters and tanks, and next his Goliaths, turrets and bunkers | Every fact on the board read in under a tenth of a second, two looks agreeing |
 | Board | One up-to-date picture of the game | Brought up to date every one to two seconds; a failure named within 10 s |
 | Jobs and chooser | The reflexes: the right job gets the next turn | A turn of 1.5 s at most; an urgent job answered within 5 s; the fleet ordered every 2 to 3 s in a fight |
 | Commander | Judgement where no rule was written | A ranking of the jobs every 5 to 10 s; the bot never waits for it |
@@ -219,7 +281,9 @@ Each step ends with a test game.
    in a game.
 2. **The board, in the log only** (phase 1), for both countries. It
    changes nothing in play, and every later game is then easier to
-   read: what the bot believed, second by second.
+   read: what the bot believed, second by second. *Built 29 November
+   2026 at the owner's word, before the games of step 1; the next game
+   of either country is its first live trial.*
 3. **Norway: jobs that can fail, then the chooser** (phases 2 and 3).
    Norway first: it is the smaller script, it is the reference for new
    factions, and the owner's own example (Finland) is there. Needs the
@@ -233,7 +297,11 @@ Each step ends with a test game.
 5. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
-   screen, and can run beside steps 3 and 4.
+   screen, and can run beside steps 3 and 4. *Germany's fighters and
+   Germany's and Italy's tanks are read since 29 November 2026, from
+   the recordings held (`docs/eyes-notes.md`). Still wanted on a
+   recording: Goliaths, Dragoons, Italy's marines and Wraiths, anything
+   of Spain's.*
 6. **Russia's ground and money as jobs**: the hit arriving together
    (formed up short of the front, sent in as one), the tax shuttle (a
    building in before each tax and out after), depots by SCV.
