@@ -1896,7 +1896,10 @@ def test_shetland_is_taken_after_finland_not_at_the_start(monkeypatch):
     Starport is down the smallest army key boards it, it unloads on
     Shetland's beacon, and the men attack the island's buildings."""
     import inspect
-    assert "drop_on_shetland(io, mapdata)" not in inspect.getsource(norway.opening)
+    steps = norway.norway_jobs(None, norway.State()).all
+    src = inspect.getsource(norway.opening) + \
+        "".join(inspect.getsource(j.turn_fn) for j in steps)
+    assert "drop_on_shetland(" not in src
     eyes_on(monkeypatch)
     m = trial.load_map()
     d = next(a for a in m["slots"]["4"]["air"] if a["type"] == "Dropship")

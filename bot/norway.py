@@ -32,6 +32,7 @@ import types
 
 from eyes import live
 from bot import board as situation
+from bot import jobs as job_rules
 from bot import reflexes as reflex_rules
 from bot import schedule as timetable
 from bot import team as team_rules
@@ -250,6 +251,8 @@ class State:
         self.sweep_speed = SWEEP_SPEED
         self.port_clicked = 0
         self.extras = True              # the Dropships and the mines
+        self.jobs = None                # the opening's jobs and their chooser
+                                        # (bot/jobs.py), while it plays
         self.shetland_attacks = 0
         self.ship_stage, self.ship_next = "wait", -1e9
         self.ship_tries, self.ship_clear_at = 0, -1e9
@@ -4253,28 +4256,16 @@ def army_slack(io, st):
 
 def opening(io, watch, mapdata, st, first):
     """The whole opening, in the owner's order, until the Barracks and the
-    Starport are down or OPENING_TIME is up."""
+    Starport are down or OPENING_TIME is up. Its steps are jobs
+    (bot/jobs.py, phase 2 of docs/adaptive-plan.md): the five before the
+    loop once each, then pass after pass every job of the loop in the
+    order its blocks had, each with its test and its body as they were."""
     t0 = io.now()
-    trial.opening(io, st, line=OPENING_LINE)
-    make_scvs(io, mapdata, st)          # first, as the owner (at 2 s)
-    # (no drop on Shetland now: the owner, after trial 61: every marine
-    # to Finland first, Shetland after it)
-    # the army keyed and sent to Kiruna before the lifts, so it walks while
-    # the buildings go up (trial 44: keyed after them, it set off at 26 s
-    # and reached Finland 7 s behind the owner)
-    key_army(io, watch, mapdata, st, io.shot("watch", keep=False) or first)
-    army_into_finland(io, watch, mapdata, st, first)
-    # (the Factory and the Engineering Bay go to Shetland once Finland is
-    # clear: trial 51, their lifts held the attack back 5 s; trial 52, just
-    # after the stages they held the turret attacks back 5 s)
-    port = russia_starport(mapdata)
-    lift(io, mapdata, st, "Starport", (port["x"], port["y"] + 8 * T),
-         key=KEYS["Starport"])
-    # the Barracks waits out of the Germans' reach, by the Norwegian
-    # military camp, as the owner's did (trial 44: floated over the Heavy
-    # Industry at once, it was shot by the bunkers and turrets); it flies
-    # in to land once Finland is clear
-    lift(io, mapdata, st, "Barracks", BARRACKS_WAIT, key=KEYS["Barracks"])
+    ctx = types.SimpleNamespace(io=io, watch=watch, mapdata=mapdata, st=st,
+                                t0=t0, first=first, picture=first,
+                                port=russia_starport(mapdata))
+    st.jobs = norway_jobs(io, st)
+    st.jobs.begin(ctx)
     while io.now() - t0 < OPENING_TIME:
         picture = io.shot("watch", keep=False)
         st.picture_at = io.now()        # (a reflex's time is from its look)
@@ -4282,192 +4273,373 @@ def opening(io, watch, mapdata, st, first):
             continue
         if st.clock is not None:
             st.clock.update(picture)
-        left = countdown(st)
-        # Shetland: the men dropped there are sent at its turret and depot
-        # (twice: the second for what the first left), once Finland is clear
-        shetland_step(io, mapdata, st)
-        if st.finland_clear and not st.shetland_lifts:
-            st.shetland_lifts = True
-            lift(io, mapdata, st, "Factory", SHETLAND)
-            # (the Engineering Bay stays at home: the owner, trial 65)
-        # the Command Center goes once its two SCVs are out, and not in the
-        # middle of the army's stages (trial 44: its lift pushed the attack
-        # on Finland back)
-        waiting_scvs = st.scvs_remade and not st.scv_count and \
-            io.now() - st.scvs_remade < SCV_REMADE_WAIT
-        if not st.cc_lifted and io.now() - t0 >= 32 and not waiting_scvs and \
-                st.stage >= len(ARMY_STAGES) and \
-                (st.finland_clear or io.now() - t0 >= BUSY_UNTIL):
-            st.cc_lifted = lift(io, mapdata, st, "Command Center",
-                                (KIRUNA_LAND[0][0] * T, KIRUNA_LAND[0][1] * T),
-                                key=KEYS["Command Center"]) or \
-                io.now() - t0 > 60
-        if "Command Center" in st.lifted and \
-                "Command Center" not in st.landed and \
-                io.now() - st.lifted.get("Command Center", 1e9) > 25:
-            clicked = st.land_clicked.get("Command Center")
-            if clicked is None or io.now() >= max(clicked + LAND_SETTLE,
-                                                  cc_due(mapdata, st)):
-                # (again only if it did not come down long after it should
-                # have got there)
-                land(io, "Command Center",
-                     [(x * T + 2 * T, y * T + int(1.5 * T))
-                      for x, y in KIRUNA_LAND], st)
-                st.cc_look = io.now()
-            elif io.now() - st.cc_look >= LAND_LOOK:
-                st.cc_look = io.now()
-                clear_modes(io)
-                if is_down(io, KEYS["Command Center"]):
-                    st.landed.add("Command Center")
-                    io.log("norway: Command Center landed by Kiruna")
-        # Finland: attack until no red is left (first: the opening's race).
-        # A look every LOOK_EVERY seconds; and the moment the attack on the
-        # Finland spot is due (the opening before it is now about two
-        # seconds shorter: with looks three seconds apart the order could
-        # have gone out up to three seconds late)
-        spot_due = st.stage == 1 and \
-            io.now() - st.stage_at >= ARMY_STAGES[1][2]
-        if not st.finland_clear and \
-                (io.now() - st.last_look >= LOOK_EVERY or spot_due):
-            st.last_look = io.now()
-            red = finland_red(watch, picture)
-            st.clear_looks = 0 if red else st.clear_looks + 1
-            if st.clear_looks >= CLEAR_LOOKS and st.stage >= len(ARMY_STAGES) \
-                    and not st.targets:
-                st.finland_clear = True
-                if st.barracks_in and not st.barracks_over:
-                    st.barracks_over = True
-                    io.key(KEYS["Barracks"])
-                    io.sleep(0.05)
-                    io.click(*live.minimap_point(*BARRACKS_SPOT), button="right")
-                    io.log("norway: Finland is clear: the Barracks moves over "
-                           f"{BARRACKS_SPOT[0] // T}, {BARRACKS_SPOT[1] // T}")
-                io.log(f"norway: Finland cleared of Germany's buildings "
-                       f"(countdown {trial.round_timer(st.clock.time()) if st.clock else '?'})")
-            else:
-                army_into_finland(io, watch, mapdata, st, picture)
-        # the SCVs: onto their key below the Command Center once the army
-        # has left it, and off to Arkhangelsk; only while the army does not
-        # need the bot (the first try falls in the six seconds after the
-        # attack on the Finland spot)
-        now = io.now()
-        if st.scv_count < 2 and st.scvs_made is not None and \
-                st.scv_tries < (3 if st.scv_count else SCV_TRIES) and \
-                st.stage >= 2 and now - st.scvs_made >= SCV_OUT and \
-                now - st.scv_look >= SCV_RETRY and army_slack(io, st) >= SCV_SLACK:
-            st.scv_look = now
-            get_scvs(io, mapdata, st)
-        # ten depots by Arkhangelsk, one order at a time to whichever SCV
-        # is free (the owner's way: one SCV, B, S, a click on green)
-        now = io.now()
-        if not st.depots_ordered and st.scv_count and \
-                st.scvs_sent is not None and now - st.scvs_sent >= SCV_WALK and \
-                (st.finland_clear or now - t0 >= BUSY_UNTIL) and \
-                now - st.depot_look >= DEPOT_EVERY:
-            st.depot_look = now
-            result = build_depot(io, st)
-            if result == "placed":
-                st.depot_fails = 0
-                st.depot_look = now - DEPOT_EVERY   # the next SCV at once
-            elif result == "failed":
-                st.depot_fails += 1
-            elif result == "no-money":  # wait for the next payday
-                st.depot_look = now + NO_MONEY_WAIT - DEPOT_EVERY
-            elif result == "no-scv":
-                st.depot_fails += 3     # the SCVs are gone: soon given up
-            st.depots_ordered = st.depots_placed >= DEPOTS or \
-                st.depot_fails >= DEPOT_FAILS
-            if st.depots_ordered:
-                io.log(f"norway: {st.depots_placed} of {DEPOTS} supply depots "
-                       f"ordered by Arkhangelsk" +
-                       ("" if st.depots_placed >= DEPOTS else " (given up)"))
-        # the Barracks: down by the Heavy Industry before 3:25
-        if "Barracks" in st.lifted and "Barracks" not in st.landed and \
-                st.finland_clear and st.port_tries >= 1 and \
-                io.now() - st.barracks_land_at >= BARRACKS_RETRY:
-            st.barracks_land_at = io.now()      # one landing click, then wait
-            clear_landing(io, watch, mapdata, st, picture)
-            io.sleep(1.0)
-            if land(io, "Barracks", barracks_spots(mapdata), st):
-                io.log(f"norway: Barracks down by the Heavy Industry "
-                       f"(countdown {trial.round_timer(st.clock.time()) if st.clock else '?'}; "
-                       f"the owner: before 3:25)")
-        # Murmansk: Russia's Starport destroyed, then ours lands there.
-        # One step (trial 58): while the marines attack, the bot holds ours
-        # over the spot in Land mode now and then; once the light green box
-        # shows (Russia's is gone) it lands at once, the owner's way. After
-        # the click it only waits for it to come down.
-        if st.port_clicked and "Starport" not in st.landed:
-            if io.now() - st.port_clicked >= PORT_DOWN and \
-                    io.now() - st.last_port >= 4:
-                st.last_port = io.now()
-                clear_modes(io)
-                if is_down(io, KEYS["Starport"]):
-                    st.landed.add("Starport")
-                    io.log("norway: Starport landed at Murmansk on the "
-                           "Control Tower")
-                elif io.now() - st.port_clicked > PORT_GIVE_UP:
-                    st.port_clicked = 0     # it did not come down: again
-        elif st.finland_clear and "Starport" not in st.landed and \
-                io.now() - st.last_port >= RETRY_PORT:
-            st.last_port = io.now()
-            if not st.port_gone:
-                # the owner (trial 58): no Land tries while Russia's stands;
-                # it is looked at by a click instead
-                if st.port_tries and russia_port_gone(io, st, port):
-                    st.port_gone = True
-                    io.log("norway: Russia's Starport is destroyed")
-                    order_army(io, st, PORT_ASIDE, attack=False)
-                    st.last_port = io.now() - RETRY_PORT + PORT_WALK
-                    io.log("norway: the army steps off Russia's Starport's spot")
-                else:
-                    st.port_tries += 1
-                    n = attack_russian_starport(io, watch, mapdata, st, picture)
-                    if n:
-                        io.log(f"norway: {n} groups of marines attack "
-                               f"Russia's Starport at Murmansk")
-            else:
-                result = try_land_port(io, st)
-                if result == "clicked":
-                    st.port_clicked = io.now()
-                elif result == "red":       # something of ours still there
-                    order_army(io, st, PORT_ASIDE, attack=False)
-                    st.last_port = io.now() - RETRY_PORT + PORT_WALK
-                    io.log("norway: the army steps off Russia's Starport's "
-                           "spot again")
-        # an SCV comes and repairs the Barracks (the owner, trial 50), once
-        # the SCVs have reached Arkhangelsk and one of them is free
-        if "Barracks" in st.landed and st.repaired < REPAIR_TRIES and \
-                st.scv_count and st.scvs_sent is not None and \
-                io.now() - st.scvs_sent >= SCV_WALK and \
-                io.now() - st.last_repair >= REPAIR_EVERY and \
-                free_scv(st, io.now()) is not None:
-            st.last_repair = io.now()
-            if repair_barracks(io, st):
-                st.repaired = REPAIR_TRIES
-            else:
-                st.repaired += 1
-        cc_done = "Command Center" in st.landed or \
-            (st.cc_lifted and "Command Center" not in st.lifted)
-        if st.extras:
-            hear(io, mapdata, st, picture)
-            st.watch, st.picture = watch, picture
-            if st.cycle == "home" and not go_ready(io, st):
-                dropships_step(io, mapdata, st, t0)
-                repair_dropships(io, st)
-            vultures_step(io, mapdata, st, t0)
-            drop_reflex_step(io, watch, mapdata, st, picture)
-            cycle_step(io, watch, mapdata, st, picture)
-            train_marines(io, mapdata, st, picture, t0)
-        extras_done = not st.extras or \
-            (st.drop_stage == "done" and st.mine_stage == "done" and
-             st.ship_stage == "done")
-        if {"Barracks", "Starport"} <= st.landed and cc_done and \
-                st.depots_ordered and extras_done:
+        ctx.picture = picture
+        st.jobs.one_pass(ctx)
+        if opening_over(st):
             break
         io.sleep(0.5)
     io.log(f"norway: opening over after {io.now() - t0:.0f} s; landed: "
            f"{', '.join(sorted(st.landed)) or 'nothing'}")
+    io.log(st.jobs.summary())
+
+
+def opening_over(st):
+    """The Barracks and the Starport down, the Command Center down (or
+    given up), the depots ordered, and the Dropships, the mines and the
+    Shetland Dropship done with."""
+    cc_done = "Command Center" in st.landed or \
+        (st.cc_lifted and "Command Center" not in st.lifted)
+    extras_done = not st.extras or \
+        (st.drop_stage == "done" and st.mine_stage == "done" and
+         st.ship_stage == "done")
+    return {"Barracks", "Starport"} <= st.landed and cc_done and \
+        st.depots_ordered and extras_done
+
+
+def norway_jobs(io, st):
+    """The opening's jobs in the order of its blocks: the five steps
+    before the loop (each once, whole), then the loop's. A turn is the
+    block's body; its test says when it is due."""
+    J = job_rules.Job
+    prologue = [
+        J("chat line", _chat, once=True, whole=True),
+        J("SCVs made", _make_scvs, once=True, whole=True),
+        J("army keyed", _key_army, once=True, whole=True),
+        J("Starport lifted", _lift_starport, once=True, whole=True),
+        J("Barracks lifted", _lift_barracks, once=True, whole=True),
+    ]
+    loop = [
+        J("Shetland", _shetland),
+        J("Factory to Shetland", _factory, applies=_factory_due, whole=True),
+        J("Command Center lift", _cc_lift, applies=_cc_lift_due, whole=True),
+        J("Command Center landing", _cc_land, applies=_cc_land_due, whole=True),
+        J("Finland", _finland, applies=_finland_due, whole=True),
+        J("SCVs", _scvs, applies=_scvs_due),
+        J("depots", _depots, applies=_depots_due),
+        J("Barracks landing", _barracks_land, applies=_barracks_land_due, whole=True),
+        J("Murmansk", _port, applies=_port_due),
+        J("Barracks repair", _repair, applies=_repair_due),
+        J("chat heard", _hear, applies=_extras),
+        J("Dropships at home", _at_home, applies=_at_home_due),
+        J("mines", _mines, applies=_extras),
+        J("drop reflexes", _reflexes, applies=_extras, whole=True),
+        J("drop cycle", _cycle, applies=_extras, whole=True),
+        J("marines", _marines, applies=_extras),
+    ]
+    return job_rules.Jobs(io, loop, prologue=prologue)
+
+
+# ------------------------------------------------ the jobs of the opening
+# Each block of the loop as it was, its test and its body unchanged: only
+# where it starts and stops is now a job's (bot/jobs.py).
+def _chat(c):
+    trial.opening(c.io, c.st, line=OPENING_LINE)
+
+
+def _make_scvs(c):
+    make_scvs(c.io, c.mapdata, c.st)    # first, as the owner (at 2 s)
+
+
+def _key_army(c):
+    # (no drop on Shetland now: the owner, after trial 61: every marine
+    # to Finland first, Shetland after it)
+    # the army keyed and sent to Kiruna before the lifts, so it walks while
+    # the buildings go up (trial 44: keyed after them, it set off at 26 s
+    # and reached Finland 7 s behind the owner)
+    io = c.io
+    key_army(io, c.watch, c.mapdata, c.st, io.shot("watch", keep=False) or c.first)
+    army_into_finland(io, c.watch, c.mapdata, c.st, c.first)
+
+
+def _lift_starport(c):
+    # (the Factory and the Engineering Bay go to Shetland once Finland is
+    # clear: trial 51, their lifts held the attack back 5 s; trial 52, just
+    # after the stages they held the turret attacks back 5 s)
+    port = c.port
+    lift(c.io, c.mapdata, c.st, "Starport", (port["x"], port["y"] + 8 * T),
+         key=KEYS["Starport"])
+
+
+def _lift_barracks(c):
+    # the Barracks waits out of the Germans' reach, by the Norwegian
+    # military camp, as the owner's did (trial 44: floated over the Heavy
+    # Industry at once, it was shot by the bunkers and turrets); it flies
+    # in to land once Finland is clear
+    lift(c.io, c.mapdata, c.st, "Barracks", BARRACKS_WAIT, key=KEYS["Barracks"])
+
+
+def _shetland(c):
+    # Shetland: the men dropped there are sent at its turret and depot
+    # (twice: the second for what the first left), once Finland is clear
+    shetland_step(c.io, c.mapdata, c.st)
+
+
+def _factory_due(c):
+    return c.st.finland_clear and not c.st.shetland_lifts
+
+
+def _factory(c):
+    c.st.shetland_lifts = True
+    lift(c.io, c.mapdata, c.st, "Factory", SHETLAND)
+    # (the Engineering Bay stays at home: the owner, trial 65)
+
+
+def _cc_lift_due(c):
+    # the Command Center goes once its two SCVs are out, and not in the
+    # middle of the army's stages (trial 44: its lift pushed the attack
+    # on Finland back)
+    io, st, t0 = c.io, c.st, c.t0
+    waiting_scvs = st.scvs_remade and not st.scv_count and \
+        io.now() - st.scvs_remade < SCV_REMADE_WAIT
+    return not st.cc_lifted and io.now() - t0 >= 32 and not waiting_scvs and \
+        st.stage >= len(ARMY_STAGES) and \
+        (st.finland_clear or io.now() - t0 >= BUSY_UNTIL)
+
+
+def _cc_lift(c):
+    io, st, t0 = c.io, c.st, c.t0
+    st.cc_lifted = lift(io, c.mapdata, st, "Command Center",
+                        (KIRUNA_LAND[0][0] * T, KIRUNA_LAND[0][1] * T),
+                        key=KEYS["Command Center"]) or \
+        io.now() - t0 > 60
+
+
+def _cc_land_due(c):
+    io, st = c.io, c.st
+    return "Command Center" in st.lifted and \
+        "Command Center" not in st.landed and \
+        io.now() - st.lifted.get("Command Center", 1e9) > 25
+
+
+def _cc_land(c):
+    io, st, mapdata = c.io, c.st, c.mapdata
+    clicked = st.land_clicked.get("Command Center")
+    if clicked is None or io.now() >= max(clicked + LAND_SETTLE,
+                                          cc_due(mapdata, st)):
+        # (again only if it did not come down long after it should
+        # have got there)
+        land(io, "Command Center",
+             [(x * T + 2 * T, y * T + int(1.5 * T))
+              for x, y in KIRUNA_LAND], st)
+        st.cc_look = io.now()
+    elif io.now() - st.cc_look >= LAND_LOOK:
+        st.cc_look = io.now()
+        clear_modes(io)
+        if is_down(io, KEYS["Command Center"]):
+            st.landed.add("Command Center")
+            io.log("norway: Command Center landed by Kiruna")
+
+
+def _finland_due(c):
+    # Finland: attack until no red is left (first: the opening's race).
+    # A look every LOOK_EVERY seconds; and the moment the attack on the
+    # Finland spot is due (the opening before it is now about two
+    # seconds shorter: with looks three seconds apart the order could
+    # have gone out up to three seconds late)
+    io, st = c.io, c.st
+    spot_due = st.stage == 1 and \
+        io.now() - st.stage_at >= ARMY_STAGES[1][2]
+    return not st.finland_clear and \
+        (io.now() - st.last_look >= LOOK_EVERY or spot_due)
+
+
+def _finland(c):
+    io, st, watch, mapdata, picture = c.io, c.st, c.watch, c.mapdata, c.picture
+    st.last_look = io.now()
+    red = finland_red(watch, picture)
+    st.clear_looks = 0 if red else st.clear_looks + 1
+    if st.clear_looks >= CLEAR_LOOKS and st.stage >= len(ARMY_STAGES) \
+            and not st.targets:
+        st.finland_clear = True
+        if st.barracks_in and not st.barracks_over:
+            st.barracks_over = True
+            io.key(KEYS["Barracks"])
+            io.sleep(0.05)
+            io.click(*live.minimap_point(*BARRACKS_SPOT), button="right")
+            io.log("norway: Finland is clear: the Barracks moves over "
+                   f"{BARRACKS_SPOT[0] // T}, {BARRACKS_SPOT[1] // T}")
+        io.log(f"norway: Finland cleared of Germany's buildings "
+               f"(countdown {trial.round_timer(st.clock.time()) if st.clock else '?'})")
+    else:
+        army_into_finland(io, watch, mapdata, st, picture)
+
+
+def _scvs_due(c):
+    # the SCVs: onto their key below the Command Center once the army
+    # has left it, and off to Arkhangelsk; only while the army does not
+    # need the bot (the first try falls in the six seconds after the
+    # attack on the Finland spot)
+    io, st = c.io, c.st
+    now = io.now()
+    return st.scv_count < 2 and st.scvs_made is not None and \
+        st.scv_tries < (3 if st.scv_count else SCV_TRIES) and \
+        st.stage >= 2 and now - st.scvs_made >= SCV_OUT and \
+        now - st.scv_look >= SCV_RETRY and army_slack(io, st) >= SCV_SLACK
+
+
+def _scvs(c):
+    c.st.scv_look = c.io.now()
+    get_scvs(c.io, c.mapdata, c.st)
+
+
+def _depots_due(c):
+    # ten depots by Arkhangelsk, one order at a time to whichever SCV
+    # is free (the owner's way: one SCV, B, S, a click on green)
+    io, st, t0 = c.io, c.st, c.t0
+    now = io.now()
+    return not st.depots_ordered and st.scv_count and \
+        st.scvs_sent is not None and now - st.scvs_sent >= SCV_WALK and \
+        (st.finland_clear or now - t0 >= BUSY_UNTIL) and \
+        now - st.depot_look >= DEPOT_EVERY
+
+
+def _depots(c):
+    io, st = c.io, c.st
+    now = io.now()
+    st.depot_look = now
+    result = build_depot(io, st)
+    if result == "placed":
+        st.depot_fails = 0
+        st.depot_look = now - DEPOT_EVERY   # the next SCV at once
+    elif result == "failed":
+        st.depot_fails += 1
+    elif result == "no-money":  # wait for the next payday
+        st.depot_look = now + NO_MONEY_WAIT - DEPOT_EVERY
+    elif result == "no-scv":
+        st.depot_fails += 3     # the SCVs are gone: soon given up
+    st.depots_ordered = st.depots_placed >= DEPOTS or \
+        st.depot_fails >= DEPOT_FAILS
+    if st.depots_ordered:
+        io.log(f"norway: {st.depots_placed} of {DEPOTS} supply depots "
+               f"ordered by Arkhangelsk" +
+               ("" if st.depots_placed >= DEPOTS else " (given up)"))
+
+
+def _barracks_land_due(c):
+    # the Barracks: down by the Heavy Industry before 3:25
+    io, st = c.io, c.st
+    return "Barracks" in st.lifted and "Barracks" not in st.landed and \
+        st.finland_clear and st.port_tries >= 1 and \
+        io.now() - st.barracks_land_at >= BARRACKS_RETRY
+
+
+def _barracks_land(c):
+    io, st, watch, mapdata, picture = c.io, c.st, c.watch, c.mapdata, c.picture
+    st.barracks_land_at = io.now()      # one landing click, then wait
+    clear_landing(io, watch, mapdata, st, picture)
+    io.sleep(1.0)
+    if land(io, "Barracks", barracks_spots(mapdata), st):
+        io.log(f"norway: Barracks down by the Heavy Industry "
+               f"(countdown {trial.round_timer(st.clock.time()) if st.clock else '?'}; "
+               f"the owner: before 3:25)")
+
+
+def _port_due(c):
+    io, st = c.io, c.st
+    return (st.port_clicked and "Starport" not in st.landed) or \
+        (st.finland_clear and "Starport" not in st.landed and
+         io.now() - st.last_port >= RETRY_PORT)
+
+
+def _port(c):
+    # Murmansk: Russia's Starport destroyed, then ours lands there.
+    # One step (trial 58): while the marines attack, the bot holds ours
+    # over the spot in Land mode now and then; once the light green box
+    # shows (Russia's is gone) it lands at once, the owner's way. After
+    # the click it only waits for it to come down.
+    io, st, watch, mapdata, picture, port = c.io, c.st, c.watch, c.mapdata, c.picture, c.port
+    if st.port_clicked and "Starport" not in st.landed:
+        if io.now() - st.port_clicked >= PORT_DOWN and \
+                io.now() - st.last_port >= 4:
+            st.last_port = io.now()
+            clear_modes(io)
+            if is_down(io, KEYS["Starport"]):
+                st.landed.add("Starport")
+                io.log("norway: Starport landed at Murmansk on the "
+                       "Control Tower")
+            elif io.now() - st.port_clicked > PORT_GIVE_UP:
+                st.port_clicked = 0     # it did not come down: again
+    elif st.finland_clear and "Starport" not in st.landed and \
+            io.now() - st.last_port >= RETRY_PORT:
+        st.last_port = io.now()
+        if not st.port_gone:
+            # the owner (trial 58): no Land tries while Russia's stands;
+            # it is looked at by a click instead
+            if st.port_tries and russia_port_gone(io, st, port):
+                st.port_gone = True
+                io.log("norway: Russia's Starport is destroyed")
+                order_army(io, st, PORT_ASIDE, attack=False)
+                st.last_port = io.now() - RETRY_PORT + PORT_WALK
+                io.log("norway: the army steps off Russia's Starport's spot")
+            else:
+                st.port_tries += 1
+                n = attack_russian_starport(io, watch, mapdata, st, picture)
+                if n:
+                    io.log(f"norway: {n} groups of marines attack "
+                           f"Russia's Starport at Murmansk")
+        else:
+            result = try_land_port(io, st)
+            if result == "clicked":
+                st.port_clicked = io.now()
+            elif result == "red":       # something of ours still there
+                order_army(io, st, PORT_ASIDE, attack=False)
+                st.last_port = io.now() - RETRY_PORT + PORT_WALK
+                io.log("norway: the army steps off Russia's Starport's "
+                       "spot again")
+
+
+def _repair_due(c):
+    # an SCV comes and repairs the Barracks (the owner, trial 50), once
+    # the SCVs have reached Arkhangelsk and one of them is free
+    io, st = c.io, c.st
+    return "Barracks" in st.landed and st.repaired < REPAIR_TRIES and \
+        st.scv_count and st.scvs_sent is not None and \
+        io.now() - st.scvs_sent >= SCV_WALK and \
+        io.now() - st.last_repair >= REPAIR_EVERY and \
+        free_scv(st, io.now()) is not None
+
+
+def _repair(c):
+    io, st = c.io, c.st
+    st.last_repair = io.now()
+    if repair_barracks(io, st):
+        st.repaired = REPAIR_TRIES
+    else:
+        st.repaired += 1
+
+
+def _extras(c):
+    return c.st.extras
+
+
+def _hear(c):
+    hear(c.io, c.mapdata, c.st, c.picture)
+    c.st.watch, c.st.picture = c.watch, c.picture
+
+
+def _at_home_due(c):
+    return c.st.extras and c.st.cycle == "home" and not go_ready(c.io, c.st)
+
+
+def _at_home(c):
+    dropships_step(c.io, c.mapdata, c.st, c.t0)
+    repair_dropships(c.io, c.st)
+
+
+def _mines(c):
+    vultures_step(c.io, c.mapdata, c.st, c.t0)
+
+
+def _reflexes(c):
+    drop_reflex_step(c.io, c.watch, c.mapdata, c.st, c.picture)
+
+
+def _cycle(c):
+    cycle_step(c.io, c.watch, c.mapdata, c.st, c.picture)
+
+
+def _marines(c):
+    train_marines(c.io, c.mapdata, c.st, c.picture, c.t0)
 
 
 # ----------------------------------------------- the situation board
