@@ -246,8 +246,7 @@ def test_the_table_written_down_only_changes_nothing_in_the_play(tmp_path):
     said = [e[2] for e in runs[True]["events"] if e[1] == "log" and e[2].startswith("jobs:")]
     assert any("cannot be read" in e[2] for e in runs[False]["events"] if e[1] == "log")
     fail = [l for l in said if l.startswith("jobs: Finland: failed by its own test (")]
-    situation = [l for l in said if l.startswith("jobs: situation 'Finland not taken' "
-                                                 "(a proposed answer): ")]
+    situation = [l for l in said if l.startswith("jobs: situation 'Finland not taken': ")]
     assert len(fail) == 1 and fail[0].endswith("; it goes on as the script has it")
     assert len(situation) == 1 and situation[0].endswith("(written down, not acted on)")
     assert "of Germany's pixels in Finland at 2:3" in situation[0]
@@ -261,7 +260,7 @@ def test_the_table_acting_changes_nothing_before_finland_is_known_lost():
     acting = never_cleared(norway.ANSWERS)
     none = never_cleared("no_such_table.json")
     said = next(e for e in acting["events"] if e[1] == "log" and
-                e[2].startswith("jobs: situation 'Finland not taken' (a proposed answer): "))
+                e[2].startswith("jobs: situation 'Finland not taken': "))
     assert "written down" not in said[2] and said[0] >= norway.FINLAND_LAST
     before = [e for e in kept(acting["events"]) if e[0] < said[0]]
     assert first_difference(kept(none["events"])[:len(before)], before) is None

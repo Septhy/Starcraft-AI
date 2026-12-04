@@ -1729,3 +1729,57 @@ For the owner:
   the same kind and number look the same on the panel. If the shown
   selection is exactly one key's men, that key is not ordered again in
   that turn. They were sent at the enemy a turn before.
+
+## 4 December 2026: twelve Dropships, Russia's word goes with what is loaded, the catch-all speaks
+
+The owner's answers after step 7 (docs/adaptive-plan.md, step 7b.2):
+"Norway should be able to build up to 12 Dropships. It should go with
+what it has whenever Russia decides to hit east"; for an ally's other
+orders, "have it check first"; and the catch-all: "have Norway tell the
+allies in chat".
+
+- **Twelve, never more.** Dropships are ordered until twelve are out
+  (it was until nine, and the queue's last ones made it nine to
+  twelve), and again whenever some are lost. A key holds twelve, so a
+  thirteenth could not even be put on it. The Starport's queue cannot
+  be read, so it is reckoned at its fullest: what was ordered, five at
+  most, less those that have come out since; at each look (every 30 s)
+  only the room left in it is ordered, and nothing that could make the
+  total more than twelve. An order the game refuses (no money) would
+  leave the reckoning too high: once the count has stood still for 75 s
+  of regular looks (one comes out every 31 s while the queue holds
+  any) the queue is taken to be empty and the rest is ordered again. A
+  Dropship lost between two looks hides one that came out, so the
+  reckoning errs high, never low: fewer are ordered, never too many.
+  For the same reason a gap in the looks (a drop out, the loading held
+  while home is attacked) starts the 75 s again: Dropships made and
+  Dropships lost meanwhile could leave the count as it was. In the
+  simulated game: twelve out, never
+  more than twelve made or in the making at any moment; with the first
+  five refused, ordered again after 75 s; with three shot down, three
+  more. D is pressed 12 times in the pinned loading game where it was
+  37 times (the queue refused the rest).
+- **Money for the Dropships.** The price of those missing (three at a
+  time at most) is kept back from the marines until twelve are out, as
+  it was until nine.
+- **Russia's word goes with what is loaded.** "gone east" and "gone
+  balks" go with whoever is aboard, however few Dropships are on the
+  key, as before the table, still 25 s after the word so that Russia's
+  men are there first. The table's "the Dropships did not come back"
+  no longer makes them wait for nine. An ally's order ("@N drop") still
+  waits for four on the key while that situation stands, which is now
+  until the key holds twelve again.
+- **The catch-all acts.** A job it lists that fails by its own test,
+  with no situation of its own standing, is stopped, what we have is
+  held, and the allies read "Norway: {job} failed; holding what we
+  have." (the chat takes 60 characters: the why is in the log, not in
+  the line). Of the jobs it lists, two can fail so: the army keyed
+  (no man put on a key) and Murmansk (Russia's Starport still standing
+  after 20 attacks; the attacks then stop). Finland's failure has its
+  own row; the Dropships at home, the drop cycle and Finland again have
+  no test of failure.
+- **The table.** The rows the owner confirmed are no longer marked as
+  proposals: Finland not taken, Finland taken late, the Dropships not
+  back, home attacked and the catch-all. The Starport lost and the
+  Barracks lost stay proposals: the owner wants them rebuilt (step
+  7b.5).

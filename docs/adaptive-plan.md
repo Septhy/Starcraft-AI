@@ -396,7 +396,8 @@ enemy was ordered to do (his commands, with places) is for foresight
   ally's order goes with four or more on the key; any other word waits
   for nine (unless none can be made); meanwhile the work at home goes
   on. The catch-all is still written down only (a question for the
-  owner).
+  owner). (Since step 7b.2: Russia's word no longer waits, the
+  situation lasts until twelve, and the catch-all acts.)
 - The defence of home and the points where a long job can be cut
   into: phase 3, below (step 7.7).
 
@@ -752,13 +753,15 @@ Norway, when things go wrong:
    owner: "it should be fine").
 9. "Norway should be able to build up to 12 Dropships. It should go
    with what it has whenever Russia decides to hit east." Dropships are
-   ordered until twelve are out (it was nine); Russia's word goes at
-   once with whatever is loaded, never waiting for more. An ally's
+   ordered until twelve are out (it was nine); Russia's word goes with
+   whatever is loaded, never waiting for more Dropships (still 25 s
+   after the word, so that Russia's men are there first). An ally's
    other orders, while the Dropships have not come back: four or more,
    as built (the owner: "have it check first").
 10. The catch-all acts ("Sure"; "have Norway tell the allies in chat"):
-    the allies read "Norway: {job} failed ({why}); holding what we
-    have."
+    the allies read "Norway: {job} failed; holding what we have." (the
+    line as it was put to the owner; the why stays in the log, as the
+    chat takes 60 characters).
 11. The table: "Everything seems good", but a lost Barracks, Command
     Center or Starport is rebuilt (the bot tries to), not given up.
 
@@ -790,7 +793,14 @@ Each part with its tests, the bench, and a build:
    (trial 47, 11:56), now worth staying for. Norway's drops do not
    change (marines and Dropships have no shields).
 2. Norway: twelve Dropships; Russia's word goes with what is loaded;
-   the catch-all acts; the confirmed rows marked so in the table.
+   the catch-all acts; the confirmed rows marked so in the table. Done
+   (docs/norway-notes.md, 4 December 2026): twelve and never more, the
+   Starport's queue reckoned at its fullest (it cannot be read) and
+   taken for empty when the count has stood still for 75 s of regular
+   looks; the catch-all
+   stops the failed job and tells the allies "Norway: {job} failed;
+   holding what we have."; the Starport lost and the Barracks lost stay
+   proposals until 7b.5.
 3. Men counted only where the camera sees them (14): Russia's air,
    and Norway's drop zone looked at with the camera; the drop leaves
    when Russia's attack there has gone (5). Needs the allies' troops

@@ -1,5 +1,5 @@
 """Norway v0.01: the opening (bot/norway.py)."""
-from bot import norway, trial
+from bot import jobs as job_rules, norway, trial
 from eyes import live
 from tests.test_trial import blob
 import types
@@ -975,6 +975,7 @@ class World:
         self.rallies = {}               # building -> its rally tile
         self.money = 1000
         self.build_time = 31.0
+        self.refuse_d = 0               # the next presses of D the game refuses (no money)
 
     # -- time and the log
     def now(self):
@@ -1204,7 +1205,9 @@ class World:
             if self.sel:
                 self.mode = "attack"
         elif name == "d":
-            if self.building == "Starport" and len(self.queue) < 5:
+            if self.building == "Starport" and self.refuse_d > 0:
+                self.refuse_d -= 1
+            elif self.building == "Starport" and len(self.queue) < 5:
                 self.queue.append(max([self.t] + self.queue) + self.build_time)
         elif name == "i":
             if self.mode is None and len(self.sel) == 1 and \
@@ -1785,12 +1788,13 @@ def step(w, st, fn, seconds, m=None):
 
 
 def test_dropships_are_made_until_there_are_enough_and_loaded_as_they_come(monkeypatch):
-    """The owner: from the first tax (countdown 2:00) nine to twelve
-    Dropships, and the men start boarding as they come out. Trial 62: one
-    takes about 31 s. Trial 64: only the starting army, by its keys, was
-    ever sent aboard, so two of seven stayed empty: now each Dropship
-    comes over the field in Finland and takes the men round it, whoever
-    they are, until its card shows it full."""
+    """The owner: from the first tax (countdown 2:00) up to twelve
+    Dropships (4 December 2026; it was nine to twelve), and the men start
+    boarding as they come out. Trial 62: one takes about 31 s. Trial 64:
+    only the starting army, by its keys, was ever sent aboard, so two of
+    seven stayed empty: now each Dropship comes over the field in Finland
+    and takes the men round it, whoever they are, until its card shows it
+    full."""
     eyes_on(monkeypatch)
     fx, fy = norway.HOME_FIELD
     men = [("marine", fx - 3 + 0.6 * (i % 10), fy - 1.5 + 0.6 * (i // 10))
@@ -1812,9 +1816,13 @@ def test_dropships_are_made_until_there_are_enough_and_loaded_as_they_come(monke
     assert st.drop_key not in st.army_keys + [norway.SCV_KEY, norway.SHIP_KEY]
     assert any("the army walks to the loading field" in l for l in w.lines)
     assert sum(u.get("cargo", 0) for u in ships) >= 8       # boarding already
-    step(w, st, norway.dropships_step, 600)
+    most = 0
+    for _ in range(60):                         # ten minutes, never more than twelve
+        step(w, st, norway.dropships_step, 10)
+        most = max(most, sum(u["kind"] == "dropship" for u in w.units) + len(w.queue))
     ships = [u for u in w.units if u["kind"] == "dropship"]
-    assert 9 <= len(ships) + len(w.queue) <= 12             # nine to twelve
+    assert len(ships) == 12 and not w.queue and most == 12  # twelve, no more
+    assert st.drop_stage == "loading" and st.drop_queued == 0
     assert w.kinds(st.drop_key) == ["dropship"] * len(ships)
     # every man is aboard, new troops as well as the keyed army; no SCV
     assert all(u["inside"] for u in w.units if u["kind"] == "marine")
@@ -1825,6 +1833,92 @@ def test_dropships_are_made_until_there_are_enough_and_loaded_as_they_come(monke
         if name == "d":
             nxt = next((x for x in w.keys[k + 1:] if x != "d"), None)
             assert nxt != "esc"
+
+
+def test_the_queue_is_reckoned_at_its_fullest():
+    """Twelve at most (the owner, 4 December 2026), with a queue the eyes
+    cannot read: what was ordered, five at most, less those come out
+    since; empty once none has come out for DROP_QUIET seconds."""
+    class Clock:
+        t = 0.0
+
+        def now(self):
+            return self.t
+    io, st = Clock(), norway.State()
+    st.drop_queued, st.drop_ordered_at = 5, 0.0     # five ordered at the tax
+    io.t = 35.0
+    assert norway.dropships_due(io, st, 1, 0) == 1  # one out: room for one
+    assert st.drop_queued == 4
+    st.drop_queued, st.drop_ordered_at = 5, 35.0    # (it was ordered)
+    io.t = 65.0
+    assert norway.dropships_due(io, st, 2, 1) == 1 and st.drop_queued == 4
+    st.drop_queued = 5
+    # seven out, five in the queue: twelve, no more is ordered
+    io.t = 70.0
+    assert norway.dropships_due(io, st, 7, 7) == 0
+    # one lost while one came out: the count stands still, the reckoning
+    # stays high, and fewer are ordered, never more
+    io.t = 100.0
+    assert norway.dropships_due(io, st, 7, 7) == 0 and st.drop_queued == 5
+    # the count still for DROP_QUIET seconds of regular looks: the queue is
+    # empty (the game refused them), and what is missing is ordered
+    io.t = 65.0 + norway.DROP_QUIET - 1
+    assert norway.dropships_due(io, st, 7, 7) == 0
+    io.t = 65.0 + norway.DROP_QUIET
+    assert norway.dropships_due(io, st, 7, 7) == 5 and st.drop_queued == 0
+    assert norway.dropships_due(io, st, 10, 7) == 2     # ten out: two more
+    assert norway.dropships_due(io, st, 12, 10) == 0
+    assert norway.dropships_due(io, st, 13, 12) == 0    # (never below none)
+    # a drop out for 100 s, no look meanwhile: two came out and two were
+    # lost, and the count stands as it was. That is no quiet: it starts
+    # again, and the reckoned queue stays until the looks have been still
+    st.drop_queued, st.drop_ordered_at = 3, io.t    # nine out, three coming
+    io.t += 100.0
+    assert norway.dropships_due(io, st, 9, 9) == 0 and st.drop_queued == 3
+    io.t += 30.0
+    assert norway.dropships_due(io, st, 10, 9) == 0 and st.drop_queued == 2
+    dues = []
+    for _ in range(3):                              # three looks, 30 s apart: still
+        io.t += 30.0
+        dues.append(norway.dropships_due(io, st, 10, 10))
+    assert dues == [0, 0, 2] and st.drop_queued == 0
+
+
+def test_twelve_dropships_though_orders_are_refused_or_some_are_lost(monkeypatch):
+    """The game refuses an order it has no money for, and the queue cannot
+    be read: the refused ones are ordered again once none has come out for
+    a while, and Dropships lost (here three, shot down) are made again;
+    twelve in the end, and never more at any moment."""
+    eyes_on(monkeypatch)
+    fx, fy = norway.HOME_FIELD
+    w, st = air_world([("scv", fx + 1.0, fy + 2.5)])
+    w.groups[norway.SCV_KEY] = [0]                  # (the Starport is left for it)
+    w.t = norway.TAX_AT / trial.COUNTDOWN_RATE + 1
+    st.mine_stage = "done"
+    w.refuse_d = 5                                  # no money for the first five
+    most = 0
+
+    def run(seconds):
+        nonlocal most
+        for _ in range(int(seconds // 10)):
+            step(w, st, norway.dropships_step, 10)
+            most = max(most, sum(u["kind"] == "dropship" for u in w.units) + len(w.queue))
+    run(60)
+    # nothing has come out, and nothing more is ordered while the queue may
+    # still hold the five
+    assert w.keys.count("d") == 5 and not w.queue and st.drop_queued == 5
+    run(norway.DROP_QUIET)
+    assert w.keys.count("d") >= 10 and w.queue      # ordered again, and coming
+    run(600)
+    ships = [i for i, u in enumerate(w.units) if u["kind"] == "dropship"]
+    assert len(ships) == 12 and not w.queue and most == 12
+    # three shot down: the key holds nine, and three more are made
+    for i in ships[:3]:
+        w.units[i].update(kind="wreck", x=0.0, y=0.0)
+    w.groups[st.drop_key] = [i for i in w.groups[st.drop_key] if i not in ships[:3]]
+    run(300)
+    assert sum(u["kind"] == "dropship" for u in w.units) == 12 and not w.queue
+    assert most == 12 and st.drop_count == 12
 
 
 def test_men_board_the_dropship_wherever_it_really_is(monkeypatch):
@@ -2558,7 +2652,7 @@ def test_marines_are_made_as_money_allows_with_dropships_budgeted_for(monkeypatc
     st.at["Barracks"] = (149.0, 39.0)
     w.buildings["Barracks"] = (149.0, 39.0)
     before = sum(u["kind"] == "marine" for u in w.units)
-    st.drop_count = 9                                   # enough Dropships: all for marines
+    st.drop_count = norway.DROPSHIPS                    # all twelve: all for marines
     assert norway.train_marines(w, m, st, "pic", 0.0) == 5
     assert sum(u["kind"] == "marine" for u in w.units) == before + 5
     assert w.rallies["Barracks"] is not None            # they walk to the field
@@ -2568,8 +2662,11 @@ def test_marines_are_made_as_money_allows_with_dropships_budgeted_for(monkeypatc
     assert norway.train_marines(w, m, st, "pic", 0.0) == 0     # not before its time
     # after a drop that cost Dropships: money is kept for them first
     w.sleep(norway.TRAIN_EVERY + 1)
-    st.drop_count, w.money = 7, 700                     # two missing: 600 kept
+    st.drop_count, w.money = 10, 700                    # two missing: 600 kept
     assert norway.train_marines(w, m, st, "pic", 0.0) == 2
+    w.sleep(norway.TRAIN_EVERY + 1)
+    st.drop_count, w.money = 4, 1000                    # eight missing: 900 kept,
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 2     # three at a time
     w.sleep(norway.TRAIN_EVERY + 1)
     w.money = 500
     assert norway.train_marines(w, m, st, "pic", 0.0) == 0
@@ -3522,27 +3619,61 @@ def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):
 
 
 # ------------------------------------------------- the table of answers (step 7.4)
-def test_norway_s_table_of_answers_fits_and_all_but_the_catch_all_act():
+def test_norway_s_table_of_answers_fits_and_every_row_acts():
     """Step 7 (docs/adaptive-plan.md): the owner's answers for Norway are a
     table (data/answers_norway.json). It fits Norway's signs, jobs and
-    settings, and every row is a proposal not yet confirmed by the owner.
-    The two Finland rows act (step 7.5), the Dropships not back, the
-    Starport lost and the Barracks lost (step 7.6), and home attacked
-    (step 7.7); the catch-all is written down only: the log says what
-    comes, the play stays as the script has it (a question for the
-    owner)."""
+    settings. Every row acts: the two Finland rows (step 7.5), the
+    Dropships not back, the Starport lost and the Barracks lost (step
+    7.6), home attacked (step 7.7), and the catch-all (step 7b: the owner,
+    4 December 2026, "have Norway tell the allies in chat"). The owner
+    confirmed the rows that day, but for the lost Starport and Barracks,
+    which are to be rebuilt instead (step 7b.5): proposals still."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
     rows = jobs.answers.situations
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "nothing listed fits"}
-    assert all(s.get("proposed") for s in rows)
+    assert {s["name"] for s in rows if s.get("proposed")} == {"the Starport lost",
+                                                             "the Barracks lost"}
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late",
                       "the Dropships did not come back", "the Starport lost",
-                      "the Barracks lost", "home attacked"}
-    assert any("situations in the table of answers" in l and "proposed" in l for l in w.lines)
+                      "the Barracks lost", "home attacked", "nothing listed fits"}
+    assert any("situations in the table of answers, 2 of them proposed" in l for l in w.lines)
+    # (each line the table says fits the chat's 60 characters, filled with
+    # the longest job name it can take)
+    longest = max((j.name for j in jobs.all), key=len)
+    for s in rows:
+        for a in s["answer"]:
+            if a["do"] == "say":
+                line = job_rules.fill(a["text"], {"job": longest, "why": ""})
+                assert len(line) <= 60, line
+
+
+def test_a_job_that_fails_with_no_row_of_its_own_is_held_and_the_allies_told(monkeypatch):
+    """The catch-all acts (the owner, 4 December 2026): a job it lists that
+    fails by its own test, with no situation of its own standing, is
+    stopped (what we have is held: the script would have tried again and
+    again), and the allies read "Norway: Murmansk failed; holding what we
+    have."; the reason is in the log."""
+    w = World([])
+    st = norway.State()
+    jobs = norway.norway_jobs(w, st)
+    port = jobs.by_name["Murmansk"]
+    ctx = types.SimpleNamespace(st=st, io=w, mapdata=None, watch=None, picture=None)
+    st.army_keys = ["1"]                            # (the army was keyed)
+    jobs.check(ctx)
+    assert port.state == job_rules.WAITING and not st.to_say
+    st.port_tries = norway.PORT_TRIES_MOST          # Russia's Starport still stands
+    jobs.check(ctx)
+    assert port.state == job_rules.FAILED
+    assert "Norway: Murmansk failed; holding what we have." in st.to_say
+    said = [l for l in w.lines if "situation 'nothing listed fits'" in l]
+    assert len(said) == 1 and "20 attacks on Russia's Starport and it still stands" in said[0]
+    assert "written down" not in said[0] and "proposed" not in said[0]
+    jobs.check(ctx)                                 # (once)
+    assert st.to_say.count("Norway: Murmansk failed; holding what we have.") == 1
 
 
 def test_a_building_not_shown_three_reads_running_is_taken_for_lost(monkeypatch):
@@ -3585,14 +3716,16 @@ def test_a_building_not_shown_three_reads_running_is_taken_for_lost(monkeypatch)
 
 def test_the_signs_of_the_table_are_read_off_norway_s_state():
     """The Dropships did not come back: home after a drop with half or
-    fewer of those that flew back on the key, until there are enough for
-    a drop again. Finland taken late: cleared by the second attack."""
+    fewer of those that flew back on the key, until the key holds twelve
+    again. Finland taken late: cleared by the second attack."""
     st = norway.State()
     c = types.SimpleNamespace(st=st)
     st.cycle, st.drops, st.drop_sent, st.drop_count, st.drop_stayed = "home", 1, 9, 4, 0
     assert norway.dropships_not_back(c) == \
         "4 of the 9 that flew back on the key after drop 1 (4 on it)"
-    st.drop_count = norway.DROP_ENOUGH
+    st.drop_count = norway.DROPSHIPS - 1        # (more made: it still stands)
+    assert norway.dropships_not_back(c)
+    st.drop_count = norway.DROPSHIPS
     assert norway.dropships_not_back(c) is None
     st.drop_count = 6                           # (more than half came back)
     assert norway.dropships_not_back(c) is None
@@ -3667,7 +3800,7 @@ def test_finland_not_taken_norway_still_does_useful_things_five_minutes_later(mo
     deadline = norway.FINLAND_DEADLINE + norway.FINLAND_GRACE
     assert first is not None and deadline <= first < deadline + 3
     assert "0 of ours there" in next(l for l in lines if l.startswith("jobs: Finland: running -> failed"))
-    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken' (a proposed answer): ")]
+    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken': ")]
     assert len(acted) == 2 and not any("written down" in l for l in acted)
     assert "norway: Finland not taken: 0 men on 0 of the 2 army keys walk back to Kiruna; " \
         "the Barracks back by the camp" in lines
@@ -3715,7 +3848,7 @@ def test_finland_taken_by_the_second_attack_the_script_goes_on(monkeypatch):
     lines = [text for _, text in said]
     cleared = when(said, "norway: Finland cleared of Germany's buildings")
     assert cleared is not None and cleared > keyed[0][0]
-    assert "jobs: situation 'Finland taken late' (a proposed answer): " \
+    assert "jobs: situation 'Finland taken late': " \
         "Finland cleared by the second attack" in lines
     assert "chat to allies: Norway: Finland taken." in lines
     assert st.finland_clear and st.camp_home is None and not st.no_dropship_budget
@@ -3962,7 +4095,7 @@ def test_the_dropships_not_back_the_next_word_waits_for_more_on_the_key(monkeypa
     for four on the key (said once), and the work at home goes on
     meanwhile (go_ready says no, so the Dropships' turn at home runs:
     more are ordered, made and put on the key); the order goes as soon as
-    four are on it. With nine on the key the situation is over and its
+    four are on it. With twelve on the key the situation is over and its
     settings are put back."""
     m, w, st, jobs, ctx = answers_world(monkeypatch)
     allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
@@ -3985,7 +4118,7 @@ def test_the_dropships_not_back_the_next_word_waits_for_more_on_the_key(monkeypa
     jobs.check(ctx)
     said = [l for l in w.lines if "situation 'the Dropships did not come back'" in l]
     assert len(said) == 1 and "1 of the 3 that flew back on the key" in said[0]
-    assert (st.launch_number, st.launch_least) == (9, 4)
+    assert st.launch_least == 4
     # three men got into the one that came back; an ally's order comes
     w.units[0]["cargo"], st.men_aboard = 3, True
     st.go = ("Berlin 1000", w.t, "order")
@@ -4006,30 +4139,50 @@ def test_the_dropships_not_back_the_next_word_waits_for_more_on_the_key(monkeypa
     assert gone is not None and st.drop_sent == 4
     assert [o for o in w.orders[orders:] if o[0] == "unload"]
     assert [l for l in w.lines if l.startswith("norway: drop 2: 4 loaded Dropships fly")]
-    # nine on the key: the situation is over, its settings put back
-    st.drop_count = norway.DROP_ENOUGH
+    # twelve on the key: the situation is over, its settings put back
+    st.drop_count = norway.DROPSHIPS
     jobs.check(ctx)
     assert "jobs: situation 'the Dropships did not come back' over" in w.lines
-    assert (st.launch_number, st.launch_least) == (None, None)
+    assert st.launch_least is None
 
 
 def test_the_fewest_dropships_a_word_goes_with():
-    """Step 7.6: none as the script has it; while the Dropships did not
-    come back, an ally's order (and a drop made again for one) with the
-    least, any other word with the number built up again, unless no more
-    can be made."""
+    """None as the script has it. While the Dropships did not come back,
+    an ally's order (and a drop made again for one) goes with the least,
+    four (the owner: "have it check first"); Russia's word always goes
+    with whatever is loaded (the owner, 4 December 2026: "It should go
+    with what it has whenever Russia decides to hit east"), still 25 s
+    after it, so that Russia's men are there first."""
     st = norway.State()
     assert norway.fewest_to_go(st, "order") == 0
     assert norway.fewest_to_go(st, "gone east") == 0
-    st.launch_number, st.launch_least = 9, 4
+    st.launch_least = 4
     assert norway.fewest_to_go(st, "order") == 4
-    assert norway.fewest_to_go(st, "gone east") == 9
+    assert norway.fewest_to_go(st, "gone east") == 0
+    assert norway.fewest_to_go(st, "gone balks") == 0
     st.last_go = ("Berlin 1000", 0.0, "order")
     assert norway.fewest_to_go(st, "again") == 4
     st.last_go = ("Berlin 1000", 0.0, "gone balks")
-    assert norway.fewest_to_go(st, "again") == 9
+    assert norway.fewest_to_go(st, "again") == 0
     st.starport_lost = True                         # (no more can be made)
-    assert norway.fewest_to_go(st, "gone east") == 4
+    assert norway.fewest_to_go(st, "order") == 4
+    # one Dropship on the key, with men aboard: Russia's word goes with it,
+    # once its 25 s are up; an ally's order waits for four
+    class Clock:
+        t = 1000.0
+
+        def now(self):
+            return self.t
+    io = Clock()
+    st.drop_count, st.men_aboard, st.cycle = 1, True, "home"
+    st.go = ("Berlin 1000", io.t, "gone east")
+    assert not norway.go_ready(io, st)
+    io.t += norway.GO_DELAY
+    assert norway.go_ready(io, st)
+    st.go = ("Berlin 1000", io.t, "order")
+    assert not norway.go_ready(io, st)
+    st.drop_count = 4
+    assert norway.go_ready(io, st)
 
 
 def test_a_picture_under_the_tooltip_is_not_taken_for_something_else(monkeypatch):

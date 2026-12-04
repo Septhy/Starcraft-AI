@@ -1,11 +1,11 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7); a row with \"act\": false is only written in the log when it comes (the catch-all).",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b); a row with \"act\": false would only be written in the log when it comes.",
   "situations": [
     {
       "name": "Finland not taken",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "finland_not_taken",
@@ -63,7 +63,7 @@
     },
     {
       "name": "Finland taken late",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "finland_taken_late",
@@ -89,25 +89,18 @@
     },
     {
       "name": "the Dropships did not come back",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "standing",
       "sign": "dropships_not_back",
-      "known_by": "Home after a drop with half or fewer of those that flew back on the key (only Dropships counted: a key whose Dropships are all lost leaves the old selection shown); it stands until the key holds nine again.",
+      "known_by": "Home after a drop with half or fewer of those that flew back on the key (only Dropships counted: a key whose Dropships are all lost leaves the old selection shown); it stands until the key holds twelve again.",
       "answer": [
-        {
-          "do": "set",
-          "what": "launch_number",
-          "to": 9,
-          "undo": null,
-          "says": "build up to nine again before the next drop: a word of Russia's (\"gone east\") waits until nine are on the key, unless no more can be made (the Starport lost); meanwhile more are made, counted and loaded"
-        },
         {
           "do": "set",
           "what": "launch_least",
           "to": 4,
           "undo": null,
-          "says": "an ally's order (and a drop made again for one) goes with at least four (counted on the key); it waits for them while it stands"
+          "says": "an ally's order (and a drop made again for one) goes with at least four (counted on the key); it waits for them while it stands (the owner: \"have it check first\"). Russia's word (\"gone east\") goes with whatever is loaded, never waiting (the owner: \"It should go with what it has whenever Russia decides to hit east\"); meanwhile more are made, up to twelve, counted and loaded"
         }
       ]
     },
@@ -161,7 +154,7 @@
     },
     {
       "name": "home attacked",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "standing",
       "sign": "home_attacked",
@@ -192,11 +185,11 @@
     },
     {
       "name": "nothing listed fits",
-      "proposed": true,
-      "act": false,
+      "proposed": false,
+      "act": true,
       "kind": "once",
       "sign": null,
-      "known_by": "A job named here fails, and no situation above that names its failure stands.",
+      "known_by": "A job named here fails, and no situation above that names its failure stands. The job is stopped (what we have is held); the allies are told (the owner: \"have Norway tell the allies in chat\").",
       "for": [
         "army keyed",
         "Murmansk",
@@ -208,7 +201,7 @@
       "answer": [
         {
           "do": "say",
-          "text": "Norway: {job} failed ({why}); holding what we have."
+          "text": "Norway: {job} failed; holding what we have."
         }
       ]
     }

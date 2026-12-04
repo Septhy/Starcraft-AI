@@ -262,7 +262,7 @@ class State:
         self.no_building = {}           # reads in a row that showed no building
                                         # where it should be, by kind
         self.to_say = []
-        self.launch_number = self.launch_least = None
+        self.launch_least = None        # the fewest Dropships an ally's order goes with
         self.go_held = None             # the word last held for too few Dropships
         self.home_attack = None         # (the board's area, tile point): the enemy at
                                         # our buildings at home, where he stands
@@ -277,6 +277,11 @@ class State:
         self.drop_stage, self.drop_next = "wait", -1e9
         self.drop_key = self.vulture_key = None
         self.drop_ordered = self.drop_count = self.drop_looks = 0
+        self.drop_queued = 0            # the most the Starport's queue may hold
+                                        # (it cannot be read): ordered, less come out
+        self.drop_ordered_at = -1e9      # when Dropships were last ordered
+        self.drop_looked = self.drop_still = -1e9   # the last look at their count;
+                                        # since when it has stood still
         self.drop_boardings = 0
         self.drop_quiet = 0
         self.drop_said = False
@@ -1666,13 +1671,19 @@ SPARE_KEYS = ["5", "4", "6", "8"]  # number keys that may be free: the
 TAX_AT = 180                   # game seconds: the first tax (countdown 2:00)
 SPAWN_AT = 250                 # game seconds: the reinforcements are out
                                # (trial 60: the supply jumped at about 240)
-DROPSHIPS = 10                 # the owner: nine to twelve
+DROPSHIPS = 12                 # made until this many are out, never more (the
+                               # owner, 4 December 2026: "Norway should be able
+                               # to build up to 12 Dropships"; a key holds
+                               # twelve); lost ones are made again
 DROP_BATCH = 5                 # a Starport's queue
 DROP_EVERY = 30                # seconds between looks at the Dropships: one
                                # takes about 31 s and 300 minerals (trial 62:
                                # two were out 72 s after five were ordered)
-DROP_ENOUGH = 9                # with this many out no more are ordered (the
-                               # queue still holds some: nine to twelve)
+DROP_QUIET = 75                # seconds of regular looks with the count standing
+                               # still, though the queue was reckoned to hold
+                               # some, after which it is taken to be empty (the
+                               # game refused them, for want of money): more than
+                               # two are made in that time while it holds any
 DROP_LOOKS = 40                # looks at most (twenty minutes)
 CENTRED_AT = trial.CENTRED_AT  # where Ctrl+C puts the selected unit
 HOME_FIELD = (149.5, 33.5)     # tile point in Finland, north of the Barracks,
@@ -1837,11 +1848,36 @@ def order_dropships(io, st, n, quiet=False):
     # Something else is selected instead, so that the next Esc is harmless.
     leave_building(io, st)
     st.drop_ordered += n
+    st.drop_queued = min(DROP_BATCH, st.drop_queued + n)
+    st.drop_ordered_at = io.now()
     if not quiet:
-        io.log(f"norway: {n} Dropships ordered at the Starport (its queue "
-               f"is filled again every {DROP_EVERY} s until there are "
-               f"{DROP_ENOUGH})")
+        io.log(f"norway: {n} Dropships ordered at the Starport (more are "
+               f"ordered every {DROP_EVERY} s until {DROPSHIPS} are out)")
     return n
+
+
+def dropships_due(io, st, n, before):
+    """How many Dropships to order at a look, with n out on the key (and
+    `before` at the look before): up to DROPSHIPS, never more. The
+    Starport's queue cannot be read, so it is reckoned at its fullest:
+    what was ordered, five at most, less those that have come out since.
+    A Dropship lost between two looks hides one come out: the reckoning
+    is then too high, so fewer are ordered, never too many. Once the
+    count has stood still for DROP_QUIET seconds of regular looks (one
+    comes out every 31 s while the queue holds any) the queue is taken
+    to be empty: what the game refused (no money) is ordered again. A
+    change of the count, or a gap in the looks (a drop out, the loading
+    held), starts that quiet again: then what came out cannot be told
+    from what was lost."""
+    now = io.now()
+    came = max(0, n - before)
+    st.drop_queued = max(0, st.drop_queued - came)
+    if n != before or now - st.drop_looked > 2 * DROP_EVERY:
+        st.drop_still = now
+    st.drop_looked = now
+    if st.drop_queued and now - max(st.drop_still, st.drop_ordered_at) >= DROP_QUIET:
+        st.drop_queued = 0
+    return max(0, min(DROP_BATCH, DROPSHIPS - n) - st.drop_queued)
 
 
 def gather_dropships(io, st):
@@ -2645,10 +2681,10 @@ def loaded_dropships(io, st):
 
 def dropships_step(io, mapdata, st, t0):
     """One step of the Dropships, from the first tax on: every DROP_EVERY
-    seconds those that are out are counted at their rally point and the
-    Starport's queue is filled again, until there are enough; between
-    those looks the men board the empty ones, one Dropship at a time.
-    Each call does one short thing or nothing."""
+    seconds those that are out are counted at their rally point and more
+    are ordered, until DROPSHIPS are out (and again when some are lost);
+    between those looks the men board the empty ones, one Dropship at a
+    time. Each call does one short thing or nothing."""
     now = io.now()
     if st.drop_stage == "done":
         return
@@ -2666,6 +2702,7 @@ def dropships_step(io, mapdata, st, t0):
         st.drop_looks += 1
         before = st.drop_count
         n = gather_dropships(io, st)
+        due = dropships_due(io, st, n, before)
         if n != before:
             io.log(f"norway: {n} Dropships out, on key {st.drop_key}")
             st.load_idle = 0
@@ -2680,16 +2717,13 @@ def dropships_step(io, mapdata, st, t0):
         if job_rules.cut(st):
             st.drop_next = io.now()     # (a cut point: more are ordered at the next
             return                      # look, which counts them again first)
-        if n < DROP_ENOUGH - 1 and st.drop_looks < DROP_LOOKS:
-            # (the queue holds five: with seven out and three more asked
-            # for there are twelve at most in the end)
-            order_dropships(io, st, min(DROP_BATCH, DROPSHIPS - n), quiet=True)
-        elif n < DROP_ENOUGH and st.drop_looks < DROP_LOOKS:
-            if n == before:             # eight, and none came: one more
-                order_dropships(io, st, 1, quiet=True)
-        else:
+        if n + st.drop_queued >= DROPSHIPS or st.drop_looks >= DROP_LOOKS:
             st.drop_stage = "loading"
-            io.log(f"norway: {n} Dropships: no more are ordered")
+            io.log(f"norway: {n} Dropships"
+                   + (f" and {st.drop_queued} more at most in the making"
+                      if st.drop_queued else "") + ": no more are ordered")
+        elif due:
+            order_dropships(io, st, due, quiet=True)
         st.drop_next = io.now() + DROP_EVERY
         st.drop_board_at = io.now() + 1
         return
@@ -2732,13 +2766,14 @@ def dropships_step(io, mapdata, st, t0):
         # the last ones still come out of the Starport: onto the key too
         before = st.drop_count
         n = gather_dropships(io, st)
+        dropships_due(io, st, n, before)
         st.drop_next = io.now() + DROP_EVERY
         if n != before:
             io.log(f"norway: {n} Dropships out, on key {st.drop_key}")
             st.drop_boardable, st.drop_quiet = True, 0
             return
         st.drop_quiet += 1
-        if n < DROP_ENOUGH - 1:
+        if n + st.drop_queued < DROPSHIPS and st.drop_looks < DROP_LOOKS:
             st.drop_stage = "making"    # some were lost: more are ordered
             st.drop_full = set()        # (their places on the key moved)
         loaded = max(len(st.drop_full), st.sent_full)
@@ -2960,7 +2995,7 @@ def vultures_step(io, mapdata, st, t0):
 
 
 # ------------------------------------------------------- the massing cycle
-# The owner's cycle for Norway: nine to twelve Dropships loaded at the
+# The owner's cycle for Norway: up to twelve Dropships loaded at the
 # field in Finland; on the word they fly to the front and unload beside
 # Russia's attack; back to Finland; marines made as the money allows (with
 # enough kept to replace lost Dropships); the Dropships filled again; the
@@ -3353,20 +3388,17 @@ def go_ready(io, st):
 
 
 def fewest_to_go(st, why):
-    """The fewest Dropships on the key a word to go is obeyed with: none
-    (whoever is aboard goes, as the script has it) unless an answer says
-    otherwise (the table's "the Dropships did not come back": build up
-    to the number again before the next drop; do not launch with fewer
-    than a stated least). An ally's order goes with `launch_least`; any
-    other word (Russia's "gone east") waits for `launch_number`, unless
-    no more can be made (the Starport lost). A drop made again is the
-    word it was made for."""
+    """The fewest Dropships on the key a word to go is obeyed with: none,
+    whoever is aboard goes (as the script has it), unless an answer says
+    otherwise. Russia's word ("gone east", "gone balks") always goes with
+    what there is (the owner, 4 December 2026: "It should go with what it
+    has whenever Russia decides to hit east"). An ally's order goes with
+    `launch_least` once an answer has set it (the table's "the Dropships
+    did not come back": four; the owner: "have it check first"). A drop
+    made again is the word it was made for."""
     if why == "again" and st.last_go:
         why = st.last_go[2]
-    least = st.launch_least or 0
-    if why == "order" or st.starport_lost:
-        return least
-    return max(least, st.launch_number or 0)
+    return (st.launch_least or 0) if why == "order" else 0
 
 
 # Reflexes of the drop (phase 3c of docs/adaptive-plan.md): while the
@@ -3824,7 +3856,7 @@ def train_marines(io, mapdata, st, picture, t0):
     # (none kept while the Starport cannot land, or once it is lost: an
     # answer of the table)
     missing = 0 if st.no_dropship_budget or st.starport_lost else \
-        max(0, DROP_ENOUGH - st.drop_count)
+        max(0, DROPSHIPS - st.drop_count)
     spare = money - min(missing, 3) * DROPSHIP_COST
     n = min(TRAIN_BATCH, int(spare // MARINE_COST))
     if n < 1:
@@ -5007,7 +5039,7 @@ def barracks_lost(c):
 
 def dropships_not_back(c):
     """Home after a drop with half or fewer of those that flew back on
-    the key; it stands until the key holds enough for a drop again. (One
+    the key; it stands until the key holds DROPSHIPS again. (One
     count of the key at home: the count from before the drop, read until
     the key is counted again, cannot be low; two counts would be half a
     minute apart, and a Dropship made meanwhile would be taken for one
@@ -5021,7 +5053,7 @@ def dropships_not_back(c):
             return None
         st.not_back = (f"{max(back, 0)} of the {st.drop_sent} that flew back on "
                        f"the key after drop {st.drops} ({st.drop_count} on it)")
-    if st.drop_count >= DROP_ENOUGH:
+    if st.drop_count >= DROPSHIPS:
         st.not_back = None
     return st.not_back
 
@@ -5078,16 +5110,12 @@ def answer_settings(st):
     def no_starport(v):
         st.starport_lost = bool(v)
 
-    def launch_number(v):
-        st.launch_number = v
-
     def launch_least(v):
         st.launch_least = v
 
     return {"camp_home": camp_home, "barracks_home": barracks_home,
             "no_dropship_budget": no_dropship_budget, "again_when": again_when,
-            "no_starport": no_starport, "launch_number": launch_number,
-            "launch_least": launch_least}
+            "no_starport": no_starport, "launch_least": launch_least}
 
 
 def next_reinforcements(st):
