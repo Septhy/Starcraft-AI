@@ -205,7 +205,7 @@
       "act": true,
       "kind": "standing",
       "sign": "oslo_ships_allies",
-      "known_by": "The enemy at our buildings by Oslo (home attacked), and the camera's looks at Oslo (every 4 s, in the map's place \"Oslo 1000\") have seen one of Germany's Battlecruisers there in the last 12 s, and 3 or more of our allies' units (Russia's brown, the UK's teal) in the last 12 s. The owner, 4 December 2026: \"If Norway notices that Red Battlecruisers are in Oslo, fully load the drops (however it must make sure teal or brown participate - otherwise don't get involved in defending Oslo).\" The numbers (3 units, 12 s, 4 s, 60 s) are proposals; planes count among the allies' units (the eyes cannot tell them from men).",
+      "known_by": "The enemy at our buildings by Oslo (home attacked), and the camera's looks at Oslo (every 4 s, in the map's place \"Oslo 1000\") have seen one of Germany's Battlecruisers there in the last 12 s, and 3 or more of our allies' units (Russia's brown, the UK's teal) in the last 12 s. The owner, 4 December 2026: \"If Norway notices that Red Battlecruisers are in Oslo, fully load the drops (however it must make sure teal or brown participate - otherwise don't get involved in defending Oslo).\" The numbers (3 units, 12 s, 4 s, 60 s) are proposals; planes count among the allies' units (the eyes cannot tell them from men; the map sends twelve of the UK's Spitfires to Oslo at 656 game seconds, with Germany's landing there).",
       "answer": [
         {
           "do": "hold",

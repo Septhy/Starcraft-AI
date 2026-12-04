@@ -1874,3 +1874,87 @@ none of Russia's; at the second (117, 92) ten of Russia's men and none
 of his. After that the recorded camera was at home, so no reflex can
 be judged in flight, and none fires. Trial 69's look was not at the
 point its drop logged.
+
+## 4 December 2026: Oslo with Germany's Battleships
+
+The owner's answers after step 7 (docs/adaptive-plan.md, step 7b.4):
+"If Norway notices that Red Battlecruisers are in Oslo, fully load the
+drops (however it must make sure teal or brown participate - otherwise
+don't get involved in defending Oslo). Otherwise it can walk and
+drop."; "Norway would continue normal plan"; the Battleships and the
+allies looked for with the camera at Oslo: "that is ok"; and the
+loading "should stop until enemy is gone", except to fill the
+Dropships for Oslo.
+
+- **Oslo looked at first.** When the board believes the enemy at our
+  buildings by Oslo, the table starts a job "Oslo look", raised with
+  the defence and placed before it: the camera is brought to Oslo's
+  middle (89.5, 54), the picture read once the minimap's box shows the
+  view there (as the drop zone's looks are), and his Battlecruisers
+  and our allies' units (Russia's brown, the UK's teal) counted inside
+  the map's place "Oslo 1000" (81 to 98 tiles across, 49 to 59 down;
+  a box, not the drop zone's circle, whose 8 tiles do not reach its
+  corners). Again every 4 s while he is there. Nobody is sent to Oslo
+  before the first look; a look that shows no picture counts as one
+  that saw nothing. In the simulated game the first order of the
+  defence now comes 3.6 to 4.9 s after he appears (3.2 to 4.5 s before
+  the look); the look itself takes about 0.4 s.
+- **Believed a while.** One of his Battlecruisers seen at a look is
+  believed there for 12 s, and three or more of our allies' units for
+  12 s (the eye misses a moving Battlecruiser in about two looks of
+  six). Two rows of the table read this:
+  - *Germany's Battleships at Oslo, our allies there*: the defence is
+    held (nobody walks into them); a job "Oslo drop" gives the loading
+    its turns (it waits otherwise while he is at home) until every
+    Dropship on the key is full, or 60 s have gone with some full;
+    then they go to Oslo at once, to its middle (and under a
+    Battlecruiser if the drop zone's first look sees one there, the
+    drop zone's own rule). Another word (Russia's "gone east") waits
+    while they are filled and is then set aside. The allies read
+    "Norway: Battlecruisers at Oslo; our Dropships come full."
+  - *Germany's Battleships at Oslo, none of our allies there*: the
+    defence is held and no Dropship flies to Oslo; the loading goes
+    on as if Oslo were not attacked, and a word to go elsewhere is
+    obeyed (the owner: "Norway would continue normal plan"). The
+    allies read "Norway: Battlecruisers at Oslo; we go in only with
+    you."
+- **None of his Battlecruisers seen**: the men walk, as step 7.7 built
+  it, and the Dropships loaded by then drop at Oslo too, once in the
+  attack ("Otherwise it can walk and drop"); a word already waiting
+  goes first.
+- **Our allies gone: home with the men aboard.** A drop at Oslo where
+  three or more of our allies' units were seen at the drop point turns
+  home before landing when fewer than three are seen there on two
+  looks running (a reflex of its own, "our allies at Oslo gone", the
+  rule built for Russia's word). It is not made again when the attack
+  at Oslo is over.
+- An attack at Kiruna (and the camp) is answered as before: no look
+  at Oslo.
+
+Tested in the simulated game: Battlecruisers and the UK's units at
+Oslo (nobody walks, the Dropships filled while the loading otherwise
+waits, all twelve to Oslo, Russia's word heard meanwhile set aside);
+Battlecruisers alone (nobody walks or flies, the loading goes on);
+Battlecruisers alone and then the UK's units (filled within two
+looks); the Battlecruisers gone (the men walk, the loaded drop at
+Oslo, once); no Battlecruisers (as step 7.7, and the loaded drop at
+Oslo; the loading goes on once they are home); an attack at Kiruna
+(as before, no look at Oslo); a drop at Oslo whose allies leave
+(home), and one with none there when it set off (it goes on); the
+place's box read to its corners.
+
+The numbers are proposals for the owner: a look every 4 s
+(`OSLO_LOOK_EVERY`), believed 12 s (`OSLO_SHIPS_KEEP`,
+`OSLO_ALLIES_KEEP`), three of our allies' units (`OSLO_ALLIES`), 60 s
+of filling at most (`OSLO_FILL_MOST`). Questions for the owner:
+- Planes count among the allies' units: the eyes cannot tell the UK's
+  Spitfires from its men, and the map sends twelve of the UK's
+  Spitfires to Oslo in every game at 656 game seconds (about 7:21 on
+  the clock), when it sends Germany's landing there. Should three units
+  seen be enough, and do planes count?
+- Men already walking to Oslo when Battlecruisers are first seen there
+  are not called back. Should they be?
+- With no Battlecruisers there, should the loaded Dropships drop at
+  Oslo (as built), or carry on with the drops for Russia's words?
+- While they are filled for Oslo, Russia's "gone east" waits and is
+  set aside. Should Russia's word go first?
