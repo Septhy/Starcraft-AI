@@ -122,6 +122,29 @@ def test_no_strike_on_battlecruisers_beside_a_turret_or_bunker():
     assert trial.strike_choice(ships, (900, 400), 4, None, [])[0] is not None
 
 
+def test_men_are_counted_only_where_the_camera_sees_them():
+    """The owner, 4 December 2026: "don't count men from mini map dots".
+    Trial 47's first strike: one Battleship and one man read on the
+    screen. His units on the minimap round it had been counted as men
+    beyond those, a man a pixel (tanks and buildings in view among them:
+    in trial 47 the floor added 646 men where the screen read 96). Now
+    the fight is reckoned on what the camera shows, at the strike, at the
+    fleet and at a target alike, and nothing takes the minimap's units."""
+    import inspect
+    m = trial.load_map()
+    pic = picture("foes_strike_bunker_trial47.jpg")
+    cam = live.camera_from_minimap(pic)
+    seen = foes.read(pic, trial.own_buildings_on_screen(cam))
+    assert seen.ships == 1 and seen.men == 1
+    body = seen.bodies[0]
+    assert trial.enemy_at(seen, [], cam, m, body[:2]) == {"battlecruiser": 1, "marine": 1}
+    words = trial.strike_choice(seen, live.CENTRE, 6)[1]
+    assert "1 men round them" in words and "1 battlecruiser, 1 marine:" in words
+    for reckoned in (trial.strike_choice, trial.enemy_at):
+        assert "units_px" not in inspect.signature(reckoned).parameters
+    assert not hasattr(trial, "minimap_men")
+
+
 def test_a_gun_the_minimap_no_longer_shows_does_not_hold_the_fleet_off():
     """The map file lists the guns the enemy starts with; one whose place
     shows none of his colours any more is taken to be destroyed. With no

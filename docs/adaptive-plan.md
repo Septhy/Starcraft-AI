@@ -625,8 +625,12 @@ A reader of the recordings found 17 real air fights in trials 40 to
 within seconds (five or six Scouts lost three to six in 2 to 3 s), and
 both strikes' ships lived; one picture shows fewer of his shooters than
 fire. So his units on the minimap near a fight (his colour, his
-buildings and the beacons left out) count as men where the screen shows
-fewer, a man a pixel (a proposal).
+buildings and the beacons left out) counted as men where the screen
+showed fewer, a man a pixel (a proposal). Since step 7b.3 they do not:
+the owner, 4 December 2026, "don't count men from mini map dots"; men
+are counted only where the camera sees them (in trial 47 the floor had
+added 646 men where the screen read 96, his tanks and the buildings in
+view among them).
 
 Russia's air, at every look of the dogfight:
 
@@ -805,6 +809,16 @@ Each part with its tests, the bench, and a build:
    and Norway's drop zone looked at with the camera; the drop leaves
    when Russia's attack there has gone (5). Needs the allies' troops
    (teal, brown) read on the screen, which no eye does yet.
+   Russia's air: done. Its trades (the strike, the trade against us,
+   a target's, a hop's) count his men read on the screen only
+   (`minimap_men` is gone). The bench never had the floor in its
+   replay, so it shows no change; a reader of trial 47's two dogfights
+   found that without it the back-off rule changes on 19 looks and the
+   go rule on 18, bolder, as the floor had counted his tanks and the
+   buildings in view as men. What shoots at aircraft and is not read
+   (Germany's Dragoon and Heavy MG Infantry, Italy's marines) is left
+   to the hidden-loss reckoning. Norway's drop zone counts minimap
+   pixels until its camera look is built (`norway.MINIMAP_MAN`).
 4. Oslo with Germany's Battleships (1): the camera at Oslo, his
    Battleships and the allies' troops read on the screen, and the
    drop at Oslo.

@@ -3413,6 +3413,11 @@ def fewest_to_go(st, why):
 # men and a turret not at all (it cannot fire on men).
 DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
                                # and our allies', count in the landing
+MINIMAP_MAN = 1.0              # the men a unit's pixel on the minimap stands
+                               # for here (until the drop zone is looked at with
+                               # the camera, step 7b.3 of docs/adaptive-plan.md:
+                               # the owner, 4 December 2026, "don't count men
+                               # from mini map dots"; Russia's air no longer does)
 DROP_TAKE = 1.2                # the landing's trade, to land after a wait
 DROP_KEEP = 1.0                # below it, on the way: wait for an opening
                                # (as Russia's air goes in and stays: proposals)
@@ -3535,7 +3540,7 @@ def zone_trade(st, watch, picture, mapdata, now):
     Dropships still flying (a seat a marine, no more than were seen or
     sent aboard); our allies' and his are their units on the minimap
     within DROP_ZONE_REACH of the point, a man to a pixel
-    (trial.MINIMAP_MAN), the buildings they start with and the beacons
+    (MINIMAP_MAN), the buildings they start with and the beacons
     left out; a standing bunker there counts as DROP_BUNKER_MEN of his
     men."""
     px, py = st.drop_at
@@ -3553,8 +3558,8 @@ def zone_trade(st, watch, picture, mapdata, now):
     ships = st.drop_last if st.drop_last is not None else st.drop_flew
     aboard = ships * DROP_SEATS if st.drop_men is None else \
         min(ships * DROP_SEATS, st.drop_men)
-    ours = {"marine": aboard + int(len(allies) * trial.MINIMAP_MAN)}
-    theirs = {"marine": int(len(his_here) * trial.MINIMAP_MAN) + bunkers * DROP_BUNKER_MEN}
+    ours = {"marine": aboard + int(len(allies) * MINIMAP_MAN)}
+    theirs = {"marine": int(len(his_here) * MINIMAP_MAN) + bunkers * DROP_BUNKER_MEN}
     theirs = {k: n for k, n in theirs.items() if n}
     if not ours["marine"]:
         return 0.0, "no men of ours", False, his_here
