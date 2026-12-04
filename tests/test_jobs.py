@@ -177,6 +177,34 @@ def test_a_raised_job_cuts_in_at_the_next_cut_point_and_goes_first_while_it_stan
     assert jobs.urgency(jobs.by_name["defend"], ctx()) == J.CALM
 
 
+def test_a_turn_once_cut_stays_cut_to_its_end():
+    """Step 7.7: a turn of two steps (Norway's: the Dropships, then their
+    repair) cut in the first ends at the second's cut point too, the cut
+    said once; the job's next turn starts uncut."""
+    world = {"enemy": True, "at": 0.9}
+    io, did, said, jobs = defended(world)
+    holder = types.SimpleNamespace(jobs=jobs)
+
+    def two_steps(c):
+        for i in range(3):
+            io.t += 0.5
+            did.append((round(io.t, 2), f"ship {i}"))
+            if J.cut(holder):
+                break
+        if J.cut(holder):               # (the second step's own cut point)
+            return
+        did.append((round(io.t, 2), "repair"))
+    jobs.by_name["loading"].turn_fn = two_steps
+    jobs.one_pass(ctx())
+    assert [n for _, n in did] == ["ship 0", "ship 1", "defend", "marines"]
+    assert jobs.cuts == 1 and io.lines.count("jobs: loading: its turn cut for defend") == 1
+    world["enemy"] = False
+    io.t += 1.0
+    jobs.one_pass(ctx())
+    assert [n for _, n in did][-5:] == ["ship 0", "ship 1", "ship 2", "repair", "marines"]
+    assert jobs.cuts == 1
+
+
 def test_cut_is_never_true_inside_a_whole_job_or_without_a_chooser():
     assert J.cut(types.SimpleNamespace(jobs=None)) is False
     assert J.cut(types.SimpleNamespace()) is False

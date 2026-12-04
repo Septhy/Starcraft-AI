@@ -87,6 +87,9 @@ is how the board would know; the third is a proposal only.
   - asked of us: the allies' last orders.
 - A fact changes only when two looks in a row agree, so one bad
   picture (black, a window open, the view elsewhere) changes nothing.
+  (Since step 7.7 the enemy at our buildings, and his going, need
+  every look for 1.5 s to agree: on Norway's board, which looks for
+  him every 0.5 s, that is four looks or more.)
 - One line in the log every 15 seconds and at every change. No change
   to play.
 - Tests: the fake games, and the board read off the recordings of
@@ -394,8 +397,8 @@ enemy was ordered to do (his commands, with places) is for foresight
   for nine (unless none can be made); meanwhile the work at home goes
   on. The catch-all is still written down only (a question for the
   owner).
-- Next: the defence of home and the points where a long job can be
-  cut into (phase 3).
+- The defence of home and the points where a long job can be cut
+  into: phase 3, below (step 7.7).
 
 ## Phase 3: the chooser
 
@@ -411,6 +414,44 @@ enemy was ordered to do (his commands, with places) is for foresight
 - Done when: an undisturbed opening is no slower than before, and a
   disturbed one (enemies at home while loading) is answered within
   five seconds.
+
+### As built (4 December 2026)
+
+- Norway's jobs run in the script's order (urgency 0) unless an
+  answer raises one (to 10, while its situation stands). In each pass
+  the raised jobs get their turns first, then the rest in order. The
+  board is brought up to date by the pictures the jobs take
+  (`board.Fed`), as before.
+- Cut points: at home, between two Dropships at the field, before a
+  Dropship's box is drawn, between two boxes of men called to the
+  field, between two Dropships of the muster, between the count of
+  the Dropships and the order for more, and between the Dropships'
+  turn and their repair. At each one the chooser reads the standing
+  situations off the board as it is then. If a raised job is waiting,
+  the turn ends there, and at each later cut point of the same turn.
+  Never inside a box and its order, and never in a job that runs whole
+  (the launch of a drop, its reflexes, Finland, the landings).
+- "Home attacked" acts (a proposal; `docs/norway-notes.md`, 4
+  December 2026). Home is Oslo and Kiruna, with the camp in Kiruna's
+  area. The enemy by our buildings is believed, or gone, once every
+  look for 1.5 s has said so. Norway's board looks for him every 0.5 s
+  (a quick look at that alone, between its full looks, which stay 1.5
+  s apart) and takes the look that decides as soon as the 1.5 s are
+  up; Russia's board is as it was (two full looks). The answer: the loading and the rest of the work at
+  home wait, a drop already out carries on, and the allies are told.
+  Every 6 s, in two short turns, the men at the field and then the
+  army keys that show men attack-move to where he stands. When he has
+  gone the loading goes on.
+- Done when, in the simulated game:
+  - Undisturbed: no slower than before. With no raised job waiting
+    nothing is cut, and the six pinned games are the same key for key.
+  - Disturbed: with the enemy at Oslo at 200 moments spread over the
+    loading's turns, the first order to defend came 2.9 to 4.6 s after
+    he appeared (3.6 s on average).
+  - The bench: only Norway's board changed (four of the 31
+    recordings). Germany's landing by Oslo is believed 0.9 to 5 s
+    sooner, and no more short raids are believed than before.
+- Not yet: Russia on the chooser (phase 4); played live.
 
 ## Phase 3b: hands
 
@@ -940,7 +981,8 @@ Each step ends with a test game.
    there. The jobs and the chooser are built as one module every
    country uses (as the eyes are); each country adds only its own jobs
    and its own table of answers. Needs the answers of phase 0 for
-   Norway.
+   Norway. *Built 4 December 2026 (phases 2 and 3, "As built"); every
+   answer still a proposal; not yet played live.*
 8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.

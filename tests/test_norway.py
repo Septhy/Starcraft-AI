@@ -1107,6 +1107,14 @@ class World:
                 if self.building == "Starport":
                     self.rally = self._minimap_tile(x, y)
                 self.mode = None
+            elif self.mode == "attack":
+                # an attack-move: those selected set off (they are gone
+                # from where they stood; the test needs no more of them)
+                tx, ty = self._minimap_tile(x, y)
+                self.orders.append(("attack", tuple(self.sel), (tx, ty)))
+                for j in self.sel:
+                    self.units[j].update(x=tx + 1.0, y=ty + 1.0)
+                self.mode = None
             elif self.mode == "unload":
                 tx, ty = self._minimap_tile(x, y)
                 self.orders.append(("unload", tuple(self.sel), (tx, ty)))
@@ -3518,10 +3526,11 @@ def test_norway_s_table_of_answers_fits_and_all_but_the_catch_all_act():
     """Step 7 (docs/adaptive-plan.md): the owner's answers for Norway are a
     table (data/answers_norway.json). It fits Norway's signs, jobs and
     settings, and every row is a proposal not yet confirmed by the owner.
-    The two Finland rows act (step 7.5), and the Dropships not back, the
-    Starport lost and the Barracks lost (step 7.6); the catch-all is
-    written down only: the log says what comes, the play stays as the
-    script has it (a question for the owner)."""
+    The two Finland rows act (step 7.5), the Dropships not back, the
+    Starport lost and the Barracks lost (step 7.6), and home attacked
+    (step 7.7); the catch-all is written down only: the log says what
+    comes, the play stays as the script has it (a question for the
+    owner)."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -3532,7 +3541,7 @@ def test_norway_s_table_of_answers_fits_and_all_but_the_catch_all_act():
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late",
                       "the Dropships did not come back", "the Starport lost",
-                      "the Barracks lost"}
+                      "the Barracks lost", "home attacked"}
     assert any("situations in the table of answers" in l and "proposed" in l for l in w.lines)
 
 
@@ -4056,3 +4065,299 @@ def test_the_key_s_count_is_dropships_only(monkeypatch):
     assert norway.gather_dropships(w, st) == 0
     assert st.drop_count == 0
 
+
+
+# ------------------------------------------- home attacked (step 7.7)
+OSLO_RAID = (88.0, 50.0)            # tiles: where the enemy stands by our buildings
+
+
+class HomeBoard:
+    """Norway's board as the defence of home reads it: the enemy beside
+    our buildings by Oslo from `came` until `left` (clock seconds), seen
+    at full looks and at the quick looks between them, believed once
+    every look for ATTACK_HOLD seconds has seen it (the board's own
+    rule), and where he stands at the last look (map pixels)."""
+
+    def __init__(self, came, left=1e9):
+        self.came, self.left = came, left
+        self.looked = self.quick_at = -1e9
+        self.attacked, self.alarms, self.quick = {}, {}, True
+
+    def here(self, now):
+        return self.came <= now < self.left
+
+    def due(self, now):
+        from bot import board as situation
+        return situation.Board.due(self, now)   # (the board's own rule)
+
+    def look(self, picture, now, clock=None):
+        self.looked = now
+        return self.quick_look(picture, now)
+
+    def quick_look(self, picture, now):
+        from bot import board as situation
+        self.quick_at = now
+        self.attacked.setdefault("Oslo 1000", situation.Held(False)).offer(self.here(now), now)
+        return []
+
+    def enemy_by_ours(self, name):
+        if name != "Oslo 1000" or not self.here(self.quick_at):
+            return None
+        return (OSLO_RAID[0] * 32, OSLO_RAID[1] * 32)
+
+
+class Timed(list):
+    """A World's orders, each with the time it was given."""
+
+    def __init__(self, w):
+        super().__init__()
+        self.w, self.at = w, []
+
+    def append(self, order):
+        super().append(order)
+        self.at.append(self.w.t)
+
+
+def home_world(monkeypatch, came, left=1e9):
+    """The loading in full swing (twelve Dropships at the field, 96 men
+    round them, and two fighters and a Vulture among them; the screen
+    answering late), the rest of the opening's
+    work over, Norway's jobs and table over it, every picture shown to a
+    board on which the enemy comes to our buildings by Oslo at `came`."""
+    from bot import board as situation
+    from eyes import numbers
+    eyes_on(monkeypatch)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: None)
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: 999)
+    monkeypatch.setattr(trial, "say", lambda io, st_, text, force=False:
+                        io.log(f"chat to allies: {text}"))
+    fx, fy = norway.HOME_FIELD
+    rx, ry = norway.DROP_RALLY
+    w, st = air_world(
+        [("dropship", rx + 1.3 * (i % 4), ry - 1.5 + 1.2 * (i // 4)) for i in range(12)] +
+        [("marine", fx - 7 + 0.55 * (i % 14), fy - 2.2 + 0.6 * (i // 14)) for i in range(96)] +
+        [("fighter", fx - 6.5, fy - 1.9), ("fighter", fx - 3.0, fy + 0.5),
+         ("vulture", fx - 5.0, fy + 1.1)])  # (seen by colour too: not boarders)
+    w.lag = 0.2
+    w.orders, w.boardings = Timed(w), Timed(w)
+    w.groups["5"] = list(range(12))
+    st.drop_key, st.drop_count, st.drop_stage = "5", 12, "loading"
+    st.lifted.update({"Starport": 0.0, "Barracks": 0.0, "Command Center": 0.0})
+    st.landed |= {"Barracks", "Command Center"}
+    st.finland_clear, st.ship_stage, st.mine_stage = True, "done", "done"
+    st.depots_ordered, st.depots_placed = True, norway.DEPOTS
+    st.scv_count, st.scvs_sent = 2, 0.0
+    st.repaired = norway.BARRACKS_REPAIR_TRIES
+    st.army_keys = ["1", "2"]
+    w.groups["1"], w.groups["2"] = list(range(12, 24)), list(range(24, 36))
+    st.board = HomeBoard(came, left)
+    io = situation.Fed(w, st)
+    st.jobs = norway.norway_jobs(io, st)
+    ctx = types.SimpleNamespace(io=io, watch=None, mapdata=trial.load_map(), st=st,
+                                t0=0.0, first=None, picture=None, port=None)
+    return w, st, io, ctx
+
+
+def passes(io, st, ctx, until):
+    """The opening's loop: a look, a pass of the jobs, a short rest."""
+    while io.now() < until:
+        ctx.picture = io.shot("watch", keep=False)
+        st.jobs.one_pass(ctx)
+        io.sleep(0.5)
+
+
+def at_him(order):
+    return order[0] == "attack" and abs(order[2][0] - OSLO_RAID[0]) <= 2 and \
+        abs(order[2][1] - OSLO_RAID[1]) <= 2
+
+
+def test_the_enemy_at_home_while_loading_is_answered_within_five_seconds(monkeypatch):
+    """Step 7.7 (docs/adaptive-plan.md, phase 3's test): enemies at home
+    while the Dropships load are answered within five seconds, whenever
+    in the loading's turns they come. The board believes it after two
+    looks (1.5 s apart); the loading's turn is cut at its next point
+    (between two Dropships); the first order to the men at the field is
+    an attack-move to where he stands."""
+    worst = 0.0
+    for k in range(12):
+        came = 14.0 + 0.77 * k          # (the loading's turns take about 4.5 s)
+        w, st, io, ctx = home_world(monkeypatch, came)
+        passes(io, st, ctx, came + 8)
+        first = next(t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack")
+        assert all(at_him(o) for o in w.orders if o[0] == "attack")
+        assert all(w.units[i]["kind"] == "marine"
+                   for o in w.orders if o[0] == "attack" for i in o[1])
+        worst = max(worst, first - came)
+        assert first - came <= 5.0, (came, first)
+        assert not [t for t in w.boardings.at if t > first]     # the loading waits
+    assert worst > 2.0                  # (the looks for 1.5 s and a turn: not at once)
+
+
+def test_the_defence_stands_while_he_is_there_and_the_loading_goes_on_after(monkeypatch):
+    """Step 7.7: while the enemy stands by our buildings the loading
+    waits and the men are sent at him again every few seconds (the men
+    at the field first, then the army keys that show men); the allies are
+    told once. When he has gone (every look for 1.5 s) the defence is
+    done and the loading goes on with the men who come to the field."""
+    came, left = 16.0, 34.0
+    w, st, io, ctx = home_world(monkeypatch, came, left)
+    passes(io, st, ctx, 60.0)
+    times = [t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack"]
+    assert len(times) >= 3 and times[-1] < left + 3.5
+    sent = {i for o in w.orders if o[0] == "attack" for i in o[1]}
+    assert sent and all(w.units[i]["kind"] == "marine" for i in sent)
+    lines = w.lines
+    assert sum(l == "chat to allies: Norway: the enemy at our buildings by Oslo; "
+               "we defend." for l in lines) == 1
+    assert "jobs: situation 'home attacked' over" in lines
+    assert "jobs: defend home: running -> done (no enemy at home any more)" in lines
+    assert "jobs: Dropships at home: no longer held" in lines
+    assert any(l.startswith("norway: home attacked by Oslo: ") and "attack-move to 88, 50"
+               in l for l in lines)
+    assert not [t for t in w.boardings.at if times[0] < t < left]
+    # the men come back to the field (as the call of the men brings them):
+    # the loading takes them in
+    fx, fy = norway.HOME_FIELD
+    for n, i in enumerate(sorted(sent)[:16]):
+        w.units[i].update(x=fx - 3 + 0.6 * (n % 8), y=fy - 1 + 0.6 * (n // 8))
+    back = w.t
+    passes(io, st, ctx, back + 20)
+    assert [t for t in w.boardings.at if t > back]
+
+
+class Cutting:
+    """Stands in for the chooser at a cut point: a raised job is waiting
+    once it has been asked `after` times (None: never)."""
+
+    def __init__(self, after):
+        self.after, self.asked = after, 0
+
+    def wants_cut(self):
+        self.asked += 1
+        return self.after is not None and self.asked > self.after
+
+
+def test_a_long_turn_at_home_is_cut_only_for_a_raised_job_waiting(monkeypatch):
+    """Phase 3: a more urgent job cuts into a long turn between two
+    Dropships, two boxes, or the count of the Dropships and the order for
+    more, never inside a box and its order. With no raised job waiting
+    (and with no chooser: a step called alone, as in its own tests and
+    the pins) the turn is as it was."""
+    eyes_on(monkeypatch)
+    # the loading: cut before a Dropship's box is drawn (its card read),
+    # or between two Dropships; never between a box and its order
+    for after, ships in ((0, 0), (1, 1), (None, 4)):
+        w, st = field_world(ships=4, men=40)
+        st.jobs = Cutting(after)
+        norway.load_step(w, st)
+        boarded = {where for who, where in w.boardings}
+        assert len(boarded) == ships
+        assert len(w.boxes) == ships    # (every box drawn was given its Dropship)
+    # full ones are sent off one after another: cut between two of them too
+    for after, off in ((0, 1), (None, 4)):
+        w, st = field_world(ships=4, men=0)
+        for u in w.units:
+            u.update(cargo=8, seats=8, aboard=["marine"] * 8)
+        st.jobs = Cutting(after)
+        norway.load_step(w, st)
+        assert st.sent_full == off
+    # the call of the men: one box sent, not two
+    oslo = [("marine", 96.0 + 0.5 * (i % 5), 44.0 + 0.5 * (i // 5)) for i in range(16)]
+    for after, boxes in ((0, 1), (None, 2)):
+        w, st = air_world(oslo)
+        st.jobs = Cutting(after)
+        assert norway.call_men(w, st, Minimap(w), "pic")
+        moves = [o for o in w.orders if o[0] == "move"]
+        assert len(moves) == boxes
+    # the muster: one Dropship read, and what is believed kept
+    w, st = field_world(ships=4, men=0)
+    st.jobs, st.sent_full = Cutting(0), 3
+    norway.muster(w, st)
+    assert w.lines[-1] == "norway: the muster cut after 1 of 4 Dropships"
+    assert st.sent_full == 3
+    st.jobs = Cutting(None)
+    norway.muster(w, st)
+    assert w.lines[-1].startswith("norway: Dropships: 0 full, 4 with room")
+    # the Dropships counted, and more ordered only at the next look
+    for after in (0, None):
+        w, st = field_world(ships=3, men=0)
+        st.drop_stage, st.drop_next, st.army_called_home = "making", w.t, True
+        st.jobs = Cutting(after)
+        norway.dropships_step(w, None, st, 0.0)
+        assert st.drop_count == 3
+        assert ("d" in w.keys) is (after is None)
+        if after is not None:
+            assert st.drop_next <= w.t and st.drop_stage == "making"
+    # the Dropships' turn, then their repair: a turn cut ends before the
+    # repair (no SCV called), else the SCVs are called as before
+    for after, called in ((0, False), (None, True)):
+        w, st = field_world(ships=3, men=0)
+        st.drop_stage, st.cycle, st.drop_count, st.scv_count = "done", "home", 3, 2
+        st.depots_ordered, st.scvs_home, st.repair_at = True, False, -1.0
+        st.jobs = Cutting(after)
+        norway._at_home(types.SimpleNamespace(io=w, mapdata=None, st=st, t0=0.0))
+        assert (norway.SCV_KEY in w.keys) is called
+
+
+def test_the_defence_orders_only_keys_that_show_men(monkeypatch):
+    """Step 7.7: in the defence's second turn the army keys are pressed
+    and the screen read once it has caught up. A key whose men are all
+    dead or aboard leaves the old selection shown: whatever was shown
+    before the first key (a drop's men, the last box just sent, an SCV)
+    is not taken for a key's men and sent home."""
+    eyes_on(monkeypatch)
+    units = [("marine", 140 + 0.6 * i, 30.0) for i in range(3)] + \
+        [("marine", 60.0 + 0.6 * i, 70.0) for i in range(4)] + [("scv", 100.0, 40.0)]
+    w = World(units)
+    w.lag = 0.2
+    w.groups["1"], w.groups["2"] = [], [0, 1, 2]
+    st = norway.State()
+    st.army_keys = ["1", "2"]
+    st.home_attack, st.defend_said = ("Oslo 1000", OSLO_RAID), "0 men at the field"
+    c = types.SimpleNamespace(io=w, st=st)
+    for shown in ([3, 4, 5, 6], [7]):   # a drop's men, then the SCV, selected
+        w.orders, w.sel, st.defend_part = [], shown, "keys"
+        w.t += 1.0
+        st.defend_at = w.t - 1.0        # (the field's turn just before)
+        assert norway._defend_due(c)
+        norway._defend(c)
+        assert [o[1] for o in w.orders] == [(0, 1, 2)]
+        assert at_him(w.orders[0])
+        assert w.lines[-1] == "norway: home attacked by Oslo: 0 men at the field and " \
+            "3 men on 1 of the 2 army keys attack-move to 88, 50"
+        assert st.defend_part == "field" and not norway._defend_due(c)
+    w.groups["2"] = []                  # nobody left on the keys
+    w.orders, w.sel, st.defend_part = [], [3, 4, 5, 6], "keys"
+    norway._defend(c)
+    assert w.orders == []
+    w.t += norway.DEFEND_EVERY
+    assert norway._defend_due(c)        # (the field again, a few seconds on)
+
+
+def test_the_enemy_at_home_is_read_off_the_board_and_where_he_stands_kept():
+    """Step 7.7: the sign of "home attacked" is the board's own fact for
+    Oslo or Kiruna (the camp lies in Kiruna's area); where he stands is
+    the middle of his pixels by our buildings at the last look, else
+    where he stood before, else the place itself. Finland's field is not
+    home."""
+    st = norway.State()
+    st.board = HomeBoard(0.0)
+    c = types.SimpleNamespace(st=st, mapdata=trial.load_map())
+    assert norway.home_attacked(c) is None and st.home_attack is None
+    for t in (0.0, 1.5):
+        st.board.look(None, t)
+    assert norway.home_attacked(c) == "the enemy at our buildings by Oslo"
+    assert st.home_attack == ("Oslo 1000", OSLO_RAID)
+    st.board.left = 2.0
+    st.board.look(None, 3.0)            # (one look: still believed, not seen)
+    assert norway.home_attacked(c) and st.home_attack == ("Oslo 1000", OSLO_RAID)
+    st.home_attack = None               # (none kept: the place itself)
+    assert norway.home_attacked(c)
+    assert st.home_attack == ("Oslo 1000", (89.5, 54.0))
+    st.defend_part, st.defend_at = "keys", 3.0
+    st.board.look(None, 4.5)
+    assert norway.home_attacked(c) is None and st.home_attack is None
+    assert (st.defend_part, st.defend_at) == ("field", -1e9)    # (the next answered at once)
+    assert norway.HOME_REGIONS == ("Oslo 1000", "Kiruna 200")
+    st.board.attacked = {"Helsinki 400": types.SimpleNamespace(value=True)}
+    assert norway.home_attacked(c) is None

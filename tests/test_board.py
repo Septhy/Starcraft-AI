@@ -218,14 +218,22 @@ def test_the_enemy_beside_our_buildings_is_named_and_named_gone():
     assert any(x.startswith("board: the enemy is at our buildings by Smolensk") for x in lines)
     assert b.attacked["Smolensk 200"].value is True
     assert "enemy at our buildings: Smolensk" in b.line(12.0)
+    # where he stands (for the defence, step 7.7): the middle of his
+    # pixels by our buildings, within a minimap pixel
+    x, y = b.enemy_by_ours("Smolensk 200")
+    step = live.from_drawn(1.0, 0.0)[0] - live.from_drawn(0.0, 0.0)[0]
+    assert abs(x - (s["x"] + 4 * T)) <= step and abs(y - (s["y"] + 1.5 * T)) <= step
+    assert b.enemy_by_ours("Warsaw 200") is None and b.enemy_by_ours("Nowhere") is None
     lines = looks(b, quiet, 20.0)
     assert "board: no enemy at our buildings by Smolensk any more" in lines
+    assert b.enemy_by_ours("Smolensk 200") is None
     # an enemy who stood there from the start (his own base next to ours) is no raid
     m2 = trial.load_map()
     first = screen(buildings=home, others={0: [(s["x"] + 4 * T, s["y"])]})
     watch = live.Watch(first, home, [])
     b2 = board.Board(m2, watch, first, 5, [0, 1, 7, 6], [2, 3, 4])
     assert all("enemy is at" not in x for x in looks(b2, first, 0.0, n=3))
+    assert b2.enemy_by_ours("Smolensk 200") is None
 
 
 def test_men_lost_are_told_from_men_who_walk_on_by_the_supply(monkeypatch):
@@ -357,6 +365,98 @@ def test_the_board_is_fed_from_the_pictures_the_bot_takes_and_never_stops_the_ga
     assert io.lines[-1][0].startswith("board: switched off (ZeroDivisionError")
     io.t = 200.0
     assert fed.shot("watch") is io.picture        # and stays off
+
+
+def test_a_raid_is_seen_between_the_full_looks_and_believed_when_it_stays():
+    """Step 7.7: Norway's board (quick=True) looks at the enemy beside our
+    buildings every QUICK seconds between its full looks, and believes he
+    is there, or gone, once every look for ATTACK_HOLD seconds has said
+    so. A sweep past our buildings for a second (the game's "under
+    attack" bars) is not believed. The full looks stay EVERY apart, and
+    the rest of the board is read only at them. Without quick looks a
+    raid is believed on two looks, as before."""
+    m, b, home = setup(quick=True)
+    s = place(m, "Smolensk 200")
+    io, st = Io(), St()
+    st.board = b
+    fed = board.Fed(io, st)
+    quiet = screen(buildings=home)
+    raid = screen(buildings=home, others={0: [(s["x"] + 4 * T, s["y"]),
+                                              (s["x"] + 4 * T, s["y"] + 3 * T)]})
+    fact = lambda: b.attacked.get("Smolensk 200", board.Held(False)).value
+
+    def pictures(picture, start, seconds):
+        io.picture = picture
+        for i in range(int(seconds / 0.25)):        # a picture every 0.25 s
+            io.t = start + i * 0.25
+            fed.shot("watch")
+    pictures(quiet, 0.0, 4.0)
+    assert (b.looks, b.quick_looks) == (3, 5)       # full at 0, 1.5, 3; quick between
+    pictures(raid, 4.0, 1.0)                        # a sweep of a second
+    pictures(quiet, 5.0, 3.0)
+    assert not fact() and not any("enemy is at" in t for t, _ in io.lines)
+    held = {k: (f.value, f.since, f.offered) for k, f in b.holders.items()}
+    looks, quick = b.looks, b.quick_looks
+    pictures(raid, 8.0, 0.75)                       # he stays: quick looks at 8, 8.5
+    assert (b.looks, b.quick_looks) == (looks, quick + 2) and not fact()
+    assert {k: (f.value, f.since, f.offered) for k, f in b.holders.items()} == held
+    pictures(raid, 8.75, 0.75)                      # a full look at 9: 1 s, not yet
+    assert b.looks == looks + 1 and not fact()
+    pictures(raid, 9.5, 0.25)                       # every look from 8 to 9.5 saw him
+    assert fact() is True
+    assert io.lines[-1][0].startswith("board: the enemy is at our buildings by Smolensk")
+    assert b.enemy_by_ours("Smolensk 200") is not None
+    pictures(raid, 9.75, 2.0)
+    pictures(quiet, 11.75, 1.5)                     # gone from 12: not yet believed
+    assert fact() is True
+    pictures(quiet, 13.25, 0.5)                     # every look from 12 to 13.5
+    assert fact() is False
+    # the full looks were EVERY apart throughout, the quick ones between
+    assert b.looks == 10 and b.quick_looks > 2 * b.looks - 4
+    # a board without quick looks: two full looks, as before
+    m2, b2, home2 = setup()
+    st.board, io.lines = b2, []
+    io.picture = raid
+    for i in range(8):
+        io.t = 20.0 + i * 0.25
+        fed.shot("watch")
+    assert (b2.looks, b2.quick_looks) == (2, 0)
+    assert b2.attacked["Smolensk 200"].value is True
+
+
+def test_the_look_that_decides_a_raid_comes_when_its_hold_is_up():
+    """Step 7.7: when the screen is read at uneven times (the bot busy
+    between two pictures), the quick looks fall out of step with the
+    hold; the look that decides is then taken as soon as the hold is up,
+    not at the next turn of QUICK."""
+    m, b, home = setup(quick=True)
+    s = place(m, "Smolensk 200")
+    io, st = Io(), St()
+    st.board = b
+    fed = board.Fed(io, st)
+    quiet = screen(buildings=home)
+    raid = screen(buildings=home, others={0: [(s["x"] + 4 * T, s["y"]),
+                                              (s["x"] + 4 * T, s["y"] + 3 * T)]})
+
+    def pictures(picture, start, seconds):
+        io.picture = picture
+        for i in range(int(seconds / 0.125)):       # a picture every 0.125 s
+            io.t = start + i * 0.125
+            fed.shot("watch")
+    pictures(quiet, 0.0, 4.0)
+    pictures(raid, 4.0, 0.125)                      # seen first at 4
+    assert b.attacked["Smolensk 200"].first == 4.0
+    pictures(raid, 4.75, 0.75)                      # (no picture from 4 to 4.75)
+    assert b.quick_at == 5.25 and not b.attacked["Smolensk 200"].value
+    assert b.due(5.375) is None and b.due(5.5) == "quick"
+    pictures(raid, 5.5, 0.125)                      # the hold is up: believed at 5.5
+    assert b.attacked["Smolensk 200"].value is True and b.quick_at == 5.5
+    # without quick looks the hold is two full looks, as before
+    m2, b2, home2 = setup()
+    b2.attacked["Smolensk 200"] = board.Held(False)
+    b2.attacked["Smolensk 200"].offer(True, 4.0)
+    b2.looked = 4.0
+    assert b2.due(5.5) == "full" and b2.due(5.375) is None
 
 
 def test_every_city_has_its_own_ground_on_the_board():

@@ -100,6 +100,8 @@ class Jobs:
         self.running = None             # the job whose turn it is now
         self.ctx = None                 # the pass's look (picture, watch, ...)
         self.cut_for = None             # the raised job the last cut was for
+        self.cut_in = None              # the job whose turn is cut: each later cut
+                                        # point of that turn ends it too
         self.cuts = 0
         self.passes = 0
 
@@ -195,7 +197,7 @@ class Jobs:
         try:
             job.turn_fn(ctx)
         finally:
-            self.running = None
+            self.running = self.cut_in = None
         took = self.io.now() - began
         job.turns += 1
         job.longest = max(job.longest, took)
@@ -221,15 +223,19 @@ class Jobs:
 
     def wants_cut(self):
         """At a cut point of the running job's turn: True if a raised job
-        is waiting (the turn then ends there). Never for a whole job."""
+        is waiting (the turn then ends there). Never for a whole job. Once
+        cut, a turn stays cut: a step after the one cut short (a turn of
+        several steps) meets its own cut point and ends there too."""
         job, ctx = self.running, self.ctx
         if job is None or job.whole or ctx is None or self.answers is None or not self.act:
             return False
+        if self.cut_in is job:
+            return True
         self.answers.check(self, ctx, standing_only=True)   # (the board as it is now)
         waiting = self.raised(ctx, above=self.urgency(job, ctx))
         if not waiting:
             return False
-        self.cut_for = waiting[0]
+        self.cut_for, self.cut_in = waiting[0], job
         self.cuts += 1
         self.say(f"{job.name}: its turn cut for {waiting[0].name}")
         return True

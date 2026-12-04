@@ -1639,3 +1639,93 @@ Dropship about every 31 s, so from one back to nine takes about four
 minutes, and a word stands for 150 s); and
 whether the catch-all should act. It would only say, in chat, "Norway:
 {job} failed ({why}); holding what we have."
+
+## 4 December 2026: home attacked, defended; long turns cut into
+
+The last row of the table that names a situation acts now (step 7.7,
+still a proposal), and with it the chooser can cut into a long turn
+(phase 3 of `docs/adaptive-plan.md`).
+
+- **Home attacked.** Home is Oslo and Kiruna; the camp lies in
+  Kiruna's area. The field in Finland is not home. The board believes
+  the enemy is at our buildings when four or more of his minimap
+  pixels lie beside them, where there were none at the start, and
+  every look for 1.5 s has shown them; gone, the same way. Norway's
+  board now looks for him every 0.5 s: a quick look at the enemy by
+  our buildings only, between its full looks, which stay 1.5 s apart
+  (nothing else on the board is read at a quick look). The look that
+  decides is taken as soon as the 1.5 s are up. Russia's board is as
+  it was: two full looks 1.5 s apart. In the recordings he came only
+  with Germany's landing by Oslo, at about 7:30.
+- **The answer.** The loading waits, and with it the gathering, the
+  calls of men, the muster and the repairs at home. A drop already out
+  carries on. The allies read "Norway: the enemy at our buildings by
+  Oslo; we defend." The defence then takes two short turns, again
+  every 6 s while he is there:
+  1. The men waiting at the field in Finland, boxed where they are
+     seen, at most four boxes a turn, attack-move to where he stands
+     (the middle of his pixels by our buildings). Only men are sent:
+     fighters, Vultures, SCVs and Dropships in a box are dropped.
+  2. The army keys that show men attack-move there too. A key whose
+     men are all dead or aboard leaves the old selection shown, so
+     whatever was shown before the first key (the last box, or a
+     drop's men) is not taken for a key's men and sent home.
+
+  When he has gone (every look for 1.5 s) the defence is done and the
+  loading goes on. The men who went to Oslo stand there until the call of the
+  men brings them back to the field, as it does any men standing
+  elsewhere in the north.
+- **Cut points.** A turn at home can be cut into by a raised job:
+  - between two Dropships at the field,
+  - before a Dropship's box is drawn (its card read, nothing ordered),
+  - between two boxes of men called to the field,
+  - between two Dropships of the muster,
+  - between the count of the Dropships and the order for more,
+  - between the Dropships' turn and their repair.
+
+  A turn once cut ends at each later cut point of it too (the
+  Dropships' turn does not go on to call the SCVs for a repair).
+  Never inside a box and its order, and never in a job that runs whole
+  (the launch of a drop, its reflexes, Finland, the landings). With no
+  raised job waiting nothing is cut, so an undisturbed opening plays
+  key for key as before (the pins did not move).
+- **How fast.** In the simulated game the enemy came at 200 moments
+  spread over the loading's turns. The first order to defend came 2.9
+  to 4.6 s after he appeared, 3.6 s on average. Where the time goes:
+  - his first sighting: up to half a second, more while the bot is
+    busy between two pictures;
+  - the 1.5 s every look must agree;
+  - the next cut point: up to about a second (a Dropship's box, its
+    men's pictures checked, its order);
+  - the defence's first order: about 1.3 s (Esc twice, the view to the
+    field, a box, its pictures checked, the order).
+
+  Earlier versions were slower. One without the cut points in the
+  loading, and with the second look 1.5 s after the first, took up to
+  6.7 s. One that waited for the next quick look after the 1.5 s, and
+  let a cut turn go on to the SCVs' repair, took up to 5.0 s.
+- **On the recordings** (the bench, 31 recordings): only Norway's
+  board changed, in four of them. Germany's landing by Oslo was
+  believed 0.9 to 5 s sooner, and a raid by Trondheim lasting 4 s was
+  not believed at all. Raids believed for three seconds or less stayed
+  at two, as before. (A version that believed him on a second look 0.5
+  s after the first believed twenty: the game's "under attack" bars
+  sweep past our buildings for a second or two.) The quick looks cost
+  about 13 ms of the board's work every 1.5 s in the bench, under 1% of
+  the bot's time.
+
+For the owner:
+- Which men should defend? Now the men at the field in Finland walk
+  about 60 tiles (about 20 s) to Oslo, and the men already aboard stay
+  aboard. Should the loaded Dropships instead fly to Oslo and unload
+  there?
+- Should the loading wait, as the table's proposal says, or go on with
+  the men who did not go?
+- Are 6 s between orders and four boxes a turn right?
+- Is 1.5 s of sightings before the bot believes a raid right? Shorter
+  answers sooner but lets more of the game's "under attack" bars
+  through.
+- A known limit, shared with the regroup: two keys of healthy men of
+  the same kind and number look the same on the panel. If the shown
+  selection is exactly one key's men, that key is not ordered again in
+  that turn. They were sent at the enemy a turn before.

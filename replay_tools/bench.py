@@ -207,6 +207,8 @@ def bench_one(name, path, keep_log=True):
     kw = {"round_of": trial.round_timer}
     if "schedule" in params and schedule is not None:
         kw["schedule"] = schedule.load()
+    if "quick" in params and slot == "4":
+        kw["quick"] = True              # (as Norway makes its board)
     b = board.Board(m, watch, first, slot, HOSTILE, ALLIES[slot], **kw)
     did, offset, fleet = read_log(path, slot) if keep_log else ([], 0.0, [])
     lines = [(t, "did", text) for t, text in did]
@@ -214,11 +216,20 @@ def bench_one(name, path, keep_log=True):
     clocks = []                         # (recorder seconds, the game clock read then)
     said_eyes, said_strike = {}, None
     for file, secs in frames:
-        if secs - b.looked < board.EVERY:
-            continue                    # as the bot: a look every EVERY seconds
+        # as the bot: a full look every EVERY seconds, and (where the board
+        # has them) a quick look at the enemy by our buildings between
+        due = b.due(secs) if hasattr(b, "due") else \
+            ("full" if secs - b.looked >= board.EVERY else None)
+        if due is None:
+            continue
         pic = picture(file)
         if pic is None:
             stats["unreadable"] += 1
+            continue
+        if due == "quick":
+            now_clock = clock + (secs - clock_at) if clock is not None else None
+            for text in b.quick_look(pic, secs):
+                lines.append((now_clock, "board", text[len("board: "):]))
             continue
         c = read_clock(pic)
         if c is not None:

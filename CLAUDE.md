@@ -15,8 +15,13 @@ Both countries keep a situation board (`bot/board.py`): what the bot
 believes of the game, written to the log every 15 seconds and at every
 change, with the map's schedule of reinforcements on it
 (`data/schedule.json`, made from the map file by
-`replay_tools/schedule.py`; said by `bot/schedule.py`). For now nothing
-in play reads it. A new faction makes one too.
+`replay_tools/schedule.py`; said by `bot/schedule.py`). Norway's work
+runs as jobs under a chooser (`bot/jobs.py`). Its table of answers
+(`data/answers_norway.json`, every row a proposal until the owner
+confirms it) reads the board and changes the plan when a situation
+comes. Russia's play does not read the board yet. A new faction is
+built on the board, the jobs and the chooser (`docs/adaptive-plan.md`,
+phase 3).
 
 Notes, tests and commit messages carry no player names, and recordings
 of games are not committed (the owner's earlier rule).

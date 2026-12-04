@@ -264,6 +264,10 @@ class State:
         self.to_say = []
         self.launch_number = self.launch_least = None
         self.go_held = None             # the word last held for too few Dropships
+        self.home_attack = None         # (the board's area, tile point): the enemy at
+                                        # our buildings at home, where he stands
+        self.defend_at = -1e9           # when the men at home were last sent at him
+        self.defend_part, self.defend_said = "field", ""
         self.starport_lost = self.no_dropship_budget = False
         self.not_back = None
         self.shetland_attacks = 0
@@ -2418,9 +2422,11 @@ def load_step(io, st, watch=None, picture=None):
     def far(p):
         return min(((p[0] - x) ** 2 + (p[1] - y) ** 2 for x, y in men),
                    default=0)
-    for p in sorted(ships, key=far):
+    for k, p in enumerate(sorted(ships, key=far)):
         if served >= SHIPS_A_STEP:
             break
+        if k and job_rules.cut(st):
+            break                       # (a cut point: between two Dropships)
         tile = tile_at(p[0], p[1], view)
         if any(abs(m["tile"][0] - tile[0]) <= SAME_SHIP and
                abs(m["tile"][1] - tile[1]) <= SAME_SHIP for m in st.load_memory):
@@ -2473,6 +2479,8 @@ def load_step(io, st, watch=None, picture=None):
         body = group_for(p, free, used, max(4, min(BOX_MEN, need + 2)), need)
         if not body:
             continue
+        if job_rules.cut(st):
+            break                       # (a cut point: its card read, its box not drawn)
         box = box_round(body)
         got = boxed(io, box, panel_of(card))
         used.append(box)
@@ -2548,7 +2556,9 @@ def call_men(io, st, watch, picture):
         return False
     men = our_men(st, far_pic, view)
     sent, seen, held_all = 0, len(men), []
-    for box in boxes_for(men)[:CALL_BOXES]:
+    for k, box in enumerate(boxes_for(men)[:CALL_BOXES]):
+        if k and job_rules.cut(st):
+            break                       # (a cut point: between two boxes)
         count, held = take_boarders(io, alone=False, pic=boxed(io, box))
         held_all.append(held)
         if count:
@@ -2594,6 +2604,12 @@ def muster(io, st):
     for i in range(st.drop_count):
         if i == st.repair_ship:
             continue
+        if i and job_rules.cut(st):
+            # (a cut point, between two Dropships: what was read is kept,
+            # and the count of the full ones stays as it was believed)
+            clear_modes(io)
+            io.log(f"norway: the muster cut after {i} of {st.drop_count} Dropships")
+            return full, room
         clear_modes(io)
         if not one_dropship(io, st, i):
             break
@@ -2661,6 +2677,9 @@ def dropships_step(io, mapdata, st, t0):
             io.log("norway: the army walks to the loading field in Finland "
                    f"({HOME_FIELD[0]:.0f}, {HOME_FIELD[1]:.0f})")
         st.drop_boardable = True            # (new ones may be out)
+        if job_rules.cut(st):
+            st.drop_next = io.now()     # (a cut point: more are ordered at the next
+            return                      # look, which counts them again first)
         if n < DROP_ENOUGH - 1 and st.drop_looks < DROP_LOOKS:
             # (the queue holds five: with seven out and three more asked
             # for there are twelve at most in the end)
@@ -4497,6 +4516,8 @@ def norway_jobs(io, st):
           done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
                     "repaired, or given up after its tries")),
         J("chat heard", _hear, applies=_extras),
+        J("defend home", _defend, applies=_defend_due, on=False,
+          done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("Dropships at home", _at_home, applies=_at_home_due),
         J("mines", _mines, applies=_extras,
           done=flag(lambda s: s.mine_stage == "done", "over")),
@@ -4824,6 +4845,8 @@ def _at_home_due(c):
 
 def _at_home(c):
     dropships_step(c.io, c.mapdata, c.st, c.t0)
+    if job_rules.cut(c.st):             # (a cut point: between the Dropships and their repair)
+        return
     repair_dropships(c.io, c.st)
 
 
@@ -5003,9 +5026,38 @@ def dropships_not_back(c):
     return st.not_back
 
 
+def home_attacked(c):
+    """The enemy at our buildings at home: the board's own reading (four
+    of his minimap pixels or more beside our buildings round Oslo or
+    Kiruna, which holds the camp too, where there were none at the
+    start; every look for 1.5 s). Where he stands is kept for the defence:
+    the middle of his pixels there, else where he stood last, else the
+    place itself."""
+    st = c.st
+    b = st.board
+    for name in HOME_REGIONS if b is not None else ():
+        fact = b.attacked.get(name)
+        if fact is None or not fact.value:
+            continue
+        xy = b.enemy_by_ours(name)
+        if xy is not None:
+            at = (xy[0] / T, xy[1] / T)
+        elif st.home_attack is not None and st.home_attack[0] == name:
+            at = st.home_attack[1]
+        else:
+            p = trial.place(c.mapdata or trial.load_map(), name)
+            at = (p["x"] / T, p["y"] / T)
+        st.home_attack = (name, at)
+        return f"the enemy at our buildings by {situation._plain(name)}"
+    if st.home_attack is not None:      # (gone: the next raid is answered at once,
+        st.defend_part, st.defend_at = "field", -1e9    # the field's men first)
+    st.home_attack = None
+    return None
+
+
 SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
          "starport_lost": starport_lost, "barracks_lost": barracks_lost,
-         "dropships_not_back": dropships_not_back}
+         "dropships_not_back": dropships_not_back, "home_attacked": home_attacked}
 
 
 # -- the settings an answer may change
@@ -5194,6 +5246,65 @@ def _tell(c):
     trial.say(c.io, c.st, c.st.to_say.pop(0), force=True)
 
 
+# -------------------------------------------- home attacked (step 7.7)
+HOME_REGIONS = ("Oslo 1000", "Kiruna 200")     # the board's areas that are home
+                               # (the owner: Oslo, the camp, Kiruna; the camp
+                               # lies in Kiruna's area)
+DEFEND_EVERY = 6               # seconds between orders to the men at home while
+                               # the enemy is there (new men come to the field)
+DEFEND_BOXES = 4               # boxes of men at the field in one turn, at most
+
+
+def _defend_due(c):
+    st = c.st
+    return st.home_attack is not None and (
+        st.defend_part == "keys" or c.io.now() - st.defend_at >= DEFEND_EVERY)
+
+
+def _defend(c):
+    """The men at home sent against the enemy at our buildings there (the
+    table's "home attacked"), an attack-move to where he stands: in one
+    turn the men waiting at the field in Finland (most of the army while
+    the Dropships load), boxed where they are seen, men only; in the next
+    the army keys that show men (a key whose men are all dead or aboard
+    leaves the old selection shown, and nothing is ordered then: whatever
+    was shown before the first key is not taken for a key's men, be it
+    the last box just sent or a drop's men). Again every DEFEND_EVERY
+    seconds while he is there: new men come to the field. A turn is
+    short, so the first order goes within a second of the answer."""
+    io, st = c.io, c.st
+    name, (tx, ty) = st.home_attack
+    xy = (tx * T, ty * T)
+    clear_modes(io)
+    if st.defend_part == "field":
+        st.defend_at = io.now()
+        st.defend_part = "keys"
+        view = look(io, *LOAD_VIEW)
+        pic = io.shot("defend", keep=False)
+        sent = 0
+        if not window_closed(io, pic, st):
+            for box in boxes_for(our_men(st, pic, view))[:DEFEND_BOXES]:
+                count, _ = take_boarders(io, alone=False, pic=boxed(io, box))
+                if count:
+                    trial.attack_move(io, *xy)
+                    sent += count
+            clear_modes(io)
+        st.defend_said = f"{sent} men at the field"
+        return
+    st.defend_part = "field"
+    men = keys = 0
+    ordered = panel_of(io.shot("count", keep=False))
+    for key in st.army_keys:
+        n, panel = men_on_key(io, key, ordered)
+        if not n:
+            continue
+        trial.attack_move(io, *xy)
+        men, keys, ordered = men + n, keys + 1, panel
+    io.log(f"norway: home attacked by {situation._plain(name)}: {st.defend_said} and "
+           f"{men} men on {keys} of the {len(st.army_keys)} army keys attack-move "
+           f"to {tx:.0f}, {ty:.0f}")
+
+
 # ----------------------------------------------- the situation board
 # docs/adaptive-plan.md, phase 1: what the bot believes of the game,
 # written to the log and read by nothing in play.
@@ -5302,7 +5413,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         mapdata, watch, first, SLOT, BOARD_HOSTILE, BOARD_ALLIES,
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st, mapdata), round_of=trial.round_timer,
-        schedule=timetable.load())
+        schedule=timetable.load(), quick=True)     # (quick looks: home attacked)
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

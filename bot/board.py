@@ -36,6 +36,12 @@ from eyes import foes, live, numbers
 from eyes.minimap import SLOT_COLOURS
 
 EVERY = 1.5                     # seconds between looks at the minimap and numbers
+QUICK = 0.5                     # seconds between quick looks (a board made with
+                                # quick=True, Norway's): between its full looks,
+                                # the enemy beside our buildings only, nothing else
+ATTACK_HOLD = 1.5               # seconds over which every look must have agreed
+                                # before the enemy is believed beside our buildings,
+                                # or gone (with looks EVERY apart: two looks)
 SEE_EVERY = 3.0                 # seconds between readings of the game screen
 LINE_EVERY = 15.0               # seconds between the board's lines in the log
 PRESENT = 3                     # minimap pixels of a colour in a place: it is there
@@ -89,6 +95,34 @@ class Fact:
         return False
 
 
+class Held(Fact):
+    """A fact believed once every look over at least `hold` seconds has
+    said it: the look that first showed the change and each one after.
+    With looks `hold` apart that is two looks in a row, as a Fact; looks
+    in between make it surer, not quicker (the game's "under attack"
+    bars sweep past our buildings for a second or two)."""
+
+    def __init__(self, value=None, hold=ATTACK_HOLD):
+        super().__init__(value)
+        self.hold, self.first = hold, None
+
+    def offer(self, value, now):
+        if value == self.value:
+            self.offered, self.first = _NOTHING, None
+            return False
+        if self.offered is not _NOTHING and self.offered == value:
+            if now - self.first < self.hold - 1e-6:
+                return False
+            self.value, self.since, self.offered, self.first = value, now, _NOTHING, None
+            return True
+        self.offered, self.first = value, now
+        return False
+
+    def up(self, now):
+        """True if a change waits and its hold is up: a look now decides it."""
+        return self.first is not None and now - self.first >= self.hold - 1e-6
+
+
 def _plain(name):
     """"Warsaw 200" -> "Warsaw"."""
     words = name.split()
@@ -121,6 +155,11 @@ def _runs(m):
         for s0, e0 in zip(starts, ends):
             out[r, s0:e0] = e0 - s0
     return out
+
+
+def _channels(mm):
+    """The drawn minimap's red, green and blue, as numbers to subtract."""
+    return tuple(np.ascontiguousarray(mm[..., k]).astype(np.int16) for k in range(3))
 
 
 def _bars(mask, long=BAR, thin=BAR_THIN, grow=BAR_GROW):
@@ -188,7 +227,7 @@ class Board:
 
     def __init__(self, mapdata, watch, first, own, hostile, allies, watched=(),
                  facts=None, situations=(), round_of=None, skip_of=None,
-                 schedule=()):
+                 schedule=(), quick=False):
         """`own`, `hostile`, `allies`: slots. `watched`: cities whose holder
         is followed from the start (others join once our men stand there).
         `facts`: gives the bot's own knowledge as {name: words}.
@@ -217,6 +256,10 @@ class Board:
         for i in np.nonzero(self.regions.count(watch.buildings) >= PRESENT)[0]:
             self.watched.add(self.regions.names[i])       # where we have buildings
         self.looked = self.seen_at = self.line_at = -1e9
+        self.quick = quick              # quick looks between the full ones
+        self.quick_at = -1e9            # the last look of either kind
+        self.quick_looks = 0
+        self.raid_mask = None           # the hostile pixels at the last look of either kind
         self.clock = self.minerals = self.supply = None
         self.money = []                 # (clock, minerals) readings kept
         self._minerals, self._supply = [], []
@@ -260,7 +303,7 @@ class Board:
     def _sides(self, mm, rect):
         """(our colour's pixels, each other slot's, all the hostile ones
         together), from the drawn minimap."""
-        chans = tuple(np.ascontiguousarray(mm[..., k]).astype(np.int16) for k in range(3))
+        chans = _channels(mm)
         c = self.watch.colour           # as Watch._own: within 70 on every channel
         own = (np.abs(chans[0] - c[0]) < 70) & (np.abs(chans[1] - c[1]) < 70) & \
             (np.abs(chans[2] - c[2]) < 70)
@@ -270,6 +313,40 @@ class Board:
         for s in self.hostile:
             hostile |= by_slot[s]
         return own, by_slot, hostile
+
+    def due(self, now):
+        """Which look a picture taken now is for: "full" every EVERY
+        seconds; with quick looks, "quick" every QUICK seconds between,
+        and at once when a raid's (or its end's) hold is up, so that the
+        look which decides it is not left to the next turn of QUICK; else
+        None."""
+        if now - self.looked >= EVERY:
+            return "full"
+        if self.quick and (now - self.quick_at >= QUICK or any(
+                isinstance(f, Held) and f.up(now) for f in self.attacked.values())):
+            return "quick"
+        return None
+
+    def quick_look(self, picture, now):
+        """A look at the enemy beside our buildings only, between two full
+        looks: the hostile colours read as a full look reads them, and
+        nothing else on the board read or changed. A raid is seen sooner
+        so; it is believed when every look for ATTACK_HOLD seconds has
+        seen it."""
+        if not self.usable(picture):
+            return []
+        began = time.time()
+        self.quick_at, self.quick_looks = now, self.quick_looks + 1
+        mm = self.minimap(picture)
+        chans = _channels(mm)
+        outline = live.view_outline(mm, rect=live.view_rect(mm))
+        hostile = np.zeros(mm.shape[:2], dtype=bool)
+        for s in self.hostile:
+            hostile |= self._colour(chans, s, outline)
+        lines = self._attacks(hostile, now)
+        self.raid_mask = hostile
+        self.cost += time.time() - began
+        return lines
 
     def usable(self, picture):
         """A whole screen with the game's minimap on it."""
@@ -301,6 +378,21 @@ class Board:
         c, r = live.to_drawn(*map_xy)
         return int(m[max(r - reach, 0):r + reach + 1, max(c - reach, 0):c + reach + 1].sum())
 
+    def enemy_by_ours(self, name):
+        """Where the enemy beside our buildings round a city stood at the
+        last look, as _attacks counts him (beside our buildings, where he
+        was not at the start): the middle of his pixels there, in map
+        pixels; None if none were there."""
+        hostile = self.raid_mask
+        i = self.regions.index.get(name)
+        if hostile is None or i is None:
+            return None
+        rows, cols = np.nonzero(hostile & self.near_ours & ~self.start_hostile &
+                                (self.regions.around == i))
+        if not len(rows):
+            return None
+        return live.from_drawn(float(cols.mean()), float(rows.mean()))
+
     def under_view(self, map_xy, reach):
         """True if the view's rectangle, at the last look, lies within
         `reach` minimap pixels of a map point: what is under it cannot
@@ -319,6 +411,7 @@ class Board:
             return []
         began = time.time()
         self.looked, self.looks, self.clock = now, self.looks + 1, clock
+        self.quick_at = now
         mm = self.minimap(picture)
         rect = live.view_rect(mm)
         self.outline = live.view_outline(mm, rect=rect)
@@ -334,6 +427,7 @@ class Board:
         self._money(picture, now)
         lines = self._holders(own, by_slot, now)
         lines += self._attacks(hostile, now)
+        self.raid_mask = hostile
         lines += self._losses(now)
         if now - self.seen_at >= SEE_EVERY:
             lines += self._sight(picture, rect, hostile, now)
@@ -415,7 +509,7 @@ class Board:
         for i in set(np.nonzero(self.raid >= ATTACK_LEAST)[0].tolist()) | \
                 {self.regions.index[n] for n in self.attacked}:
             name = self.regions.names[i]
-            fact = self.attacked.setdefault(name, Fact(False))
+            fact = self.attacked.setdefault(name, Held(False))
             if fact.offer(bool(self.raid[i] >= ATTACK_LEAST), now):
                 lines.append(f"board: the enemy is at our buildings by "
                              f"{_plain(name)} ({int(self.raid[i])} pixels)"
@@ -564,11 +658,16 @@ def feed(io, st, picture):
     if board is None or picture is None:
         return
     now = io.now()
-    if now - board.looked < EVERY:
+    due = board.due(now) if hasattr(board, "due") else \
+        ("full" if now - board.looked >= EVERY else None)
+    if due is None:
         return
     try:
-        clock = st.clock.time() if getattr(st, "clock", None) is not None else None
-        lines = board.look(picture, now, clock)
+        if due == "quick":
+            lines = board.quick_look(picture, now)
+        else:
+            clock = st.clock.time() if getattr(st, "clock", None) is not None else None
+            lines = board.look(picture, now, clock)
     except Exception as e:
         st.board = None
         _write(io, f"board: switched off ({type(e).__name__}: {e})")

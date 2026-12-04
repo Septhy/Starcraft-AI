@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6); a row with \"act\": false is only written in the log when it comes (the catch-all).",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7); a row with \"act\": false is only written in the log when it comes (the catch-all).",
   "situations": [
     {
       "name": "Finland not taken",
@@ -156,6 +156,37 @@
         {
           "do": "say",
           "text": "Norway: our Barracks is lost; no more marines."
+        }
+      ]
+    },
+    {
+      "name": "home attacked",
+      "proposed": true,
+      "act": true,
+      "kind": "standing",
+      "sign": "home_attacked",
+      "known_by": "The board: four or more of the enemy's minimap pixels beside our buildings round Oslo or Kiruna (the camp lies in Kiruna's area), where there were none at the start, on every look for 1.5 s (Norway's board looks for this every 0.5 s). In the recordings this came only with Germany's landing by Oslo, at about 7:30.",
+      "answer": [
+        {
+          "do": "start",
+          "job": "defend home",
+          "says": "the men waiting at the field in Finland, then the men on the army keys, attack-move to where the enemy stands; again every 6 s while he is there"
+        },
+        {
+          "do": "raise",
+          "job": "defend home",
+          "to": 10,
+          "says": "before any other job, cutting into a long turn at its next cut point (between two Dropships, before a Dropship's box is drawn, between two boxes, between the count of the Dropships and the order for more, or between the Dropships and their repair)"
+        },
+        {
+          "do": "hold",
+          "job": "Dropships at home",
+          "says": "the loading waits (and the gathering, the calls of men and the repairs at home); a drop already out carries on"
+        },
+        {
+          "do": "say",
+          "text": "Norway: {why}; we defend.",
+          "times": 3
         }
       ]
     },
