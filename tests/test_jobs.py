@@ -295,9 +295,17 @@ def test_the_catch_all_answers_only_the_jobs_it_lists():
     jobs.one_pass(ctx())
     assert said == ["Norway: Murmansk failed (the Starport would not land)."]
     assert "jobs: situation 'nothing listed fits': Murmansk: the Starport would not land" in io.lines
+    # a failure no answer covers ends nothing: written in the log, and the
+    # job goes on as the script has it
     jobs.by_name["marines"].failed_fn = lambda c: "no Barracks"
+    n = [x for _, x in did].count("marines")
     jobs.one_pass(ctx())
-    assert jobs.by_name["marines"].state == J.FAILED and len(said) == 1
+    jobs.one_pass(ctx())
+    assert jobs.by_name["marines"].state == J.RUNNING and len(said) == 1
+    assert [x for _, x in did].count("marines") == n + 2
+    assert sum("jobs: marines: failed by its own test (no Barracks); it goes on as the "
+               "script has it" in l for l in io.lines) == 1
+    assert "marines failed, going on" in jobs.facts()
 
 
 def test_a_failure_its_own_situation_names_is_not_the_catch_all_s():
@@ -319,7 +327,12 @@ def test_a_failure_its_own_situation_names_is_not_the_catch_all_s():
 
 
 def test_written_down_only_the_situations_are_said_and_nothing_is_done():
+    """Not acting: the situations and the jobs' own failures are written
+    in the log, and every job goes on as the script has it (a failure,
+    too, ends nothing: the Finland attack and the Murmansk landing go
+    on)."""
     io, did, said, world, jobs = finland(act=False)
+    jobs.by_name["Finland"].failed_fn = lambda c: "red at 1:23" if world["red"] else None
     world["red"] = True
     world["port"] = True
     for _ in range(2):
@@ -327,8 +340,11 @@ def test_written_down_only_the_situations_are_said_and_nothing_is_done():
     assert "jobs: situation 'Finland not taken': red at 1:23 (written down, not acted on)" in io.lines
     assert sum("situation 'Finland not taken'" in l for l in io.lines) == 1
     assert jobs.by_name["Finland"].state == J.RUNNING       # still attacking
+    assert jobs.by_name["Murmansk"].state == J.RUNNING
+    assert "jobs: situation 'nothing listed fits': Murmansk: the Starport would not land " \
+        "(written down, not acted on)" in io.lines
     assert jobs.by_name["regroup"].on is False and said == [] and world["settings"] == {}
-    assert [n for _, n in did].count("attack") == 2
+    assert [n for _, n in did].count("attack") == 2 and [n for _, n in did].count("port") == 2
 
 
 def test_a_situation_not_yet_trusted_is_only_written_down():

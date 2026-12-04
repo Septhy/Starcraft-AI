@@ -48,7 +48,10 @@ class Job:
     `applies(ctx)`: True when a turn is due now (the script's own test);
     None: every pass.
     `done(ctx)`, `failed(ctx)`: words when it is done / has failed, else
-    None; looked at after each of its turns and once a pass.
+    None; looked at after each of its turns and once a pass. A failure
+    ends the job only when an answer that is given covers it (or for a
+    once-job that has had its turn); else it is written in the log and
+    the job goes on as the script had it.
     `once`: done after its first turn, unless it failed. `whole`: its
     turn is never cut (a step that must run whole, or comes before
     anything can disturb it); such a turn may be longer than TURN and is
@@ -65,6 +68,7 @@ class Job:
         self.attempt = 1                # its go (an answer may give it another)
         self.turns, self.longest, self.long_turns = 0, 0.0, 0
         self.long_said = -1e9
+        self.noted = None               # the go whose failure was only written down
 
     def applies(self, ctx):
         return True if self.applies_fn is None else bool(self.applies_fn(ctx))
@@ -133,14 +137,28 @@ class Jobs:
             self.say(f"{job.name}: started ({why})")
 
     def look_at(self, job, ctx):
-        """Done or failed, by the job's own tests."""
+        """Done or failed, by the job's own tests. A failure ends the job
+        only when an answer that is given covers it (its own situation,
+        or the catch-all for it), or for a once-job that has had its turn
+        (it would not run again); else it is written in the log once a
+        go, and the job goes on as the script had it: a table only
+        written down, or none, changes nothing in the play."""
         if job.ended() or not job.on:
             return
         if job.failed_fn is not None:
             words = job.failed_fn(ctx)
             if words:
-                self.stop(job, FAILED, words, ctx)
-                return
+                if (job.once and job.turns) or (
+                        self.answers is not None and self.act and
+                        self.answers.covers(self, job, ctx)):
+                    self.stop(job, FAILED, words, ctx)
+                    return
+                if job.noted != job.attempt:
+                    job.noted = job.attempt
+                    self.say(f"{job.name}: failed by its own test ({words}); "
+                             f"it goes on as the script has it")
+                    if self.answers is not None:
+                        self.answers.failed(self, job, words, ctx)   # (written down)
         if job.done_fn is not None:
             words = job.done_fn(ctx)
             if words:
@@ -261,6 +279,8 @@ class Jobs:
         for job in self.all:
             if job.state == FAILED or job.name in started:
                 out.append(f"{job.name} {job.state}")
+            elif job.noted == job.attempt and not job.ended():
+                out.append(f"{job.name} failed, going on")
         if self.answers is not None:
             out += [f"'{name}' (for {self.io.now() - at:.0f} s)"
                     for name, at in self.answers.standing.items()]
@@ -415,6 +435,17 @@ class Answers:
                     if a["do"] == "raise" and a["job"] == job.name:
                         best = max(best, a["to"])
         return best
+
+    def covers(self, jobs, job, ctx):
+        """Whether an answer that is given covers a job's failure now: the
+        situation that names it, if its sign holds; else the catch-all,
+        if it lists the job."""
+        for s in self.situations:
+            if s.get("failure_of") == job.name and s.get("sign") is not None and \
+                    ctx is not None and self.signs[s["sign"]](ctx):
+                return self.acts(jobs, s)
+        rest = next((s for s in self.situations if s.get("sign") is None), None)
+        return rest is not None and job.name in rest.get("for", []) and self.acts(jobs, rest)
 
     def failed(self, jobs, job, why, ctx=None):
         """A job has failed by its own test: unless a situation that names
