@@ -20,9 +20,10 @@ is hit by fewer (5 Scouts against 10 lose all five for one or two of his;
 a head count would have said one of his for two).
 
 The numbers of each kind are this map's (its own unit settings, with the
-game's cooldowns and reaches); the values are the owner's word, or a
-proposal by price where there is none yet (marked so). This module knows
-no country.
+game's cooldowns and reaches); the values are the owner's word, the rest
+by price, kept by the owner (4 December 2026). What we lose is what of
+ours dies and the hurt to the hulls of the rest; never the shields'
+(the owner: "Shield should never count"). This module knows no country.
 """
 
 FRAMES = 23.81                 # game frames to a real second (Fastest)
@@ -86,9 +87,9 @@ MAP_CHANGES = {}               # kind -> another map's own numbers (none)
 
 # What a unit is worth, in our Scouts (the owner: one of his fighters more
 # than one of ours, one of his Battlecruisers more than four of ours). The
-# rest are proposals by their price against a Scout's 800, to be asked of
-# the owner (this map's prices do not follow the owner's values: his
-# Battleship costs 800).
+# rest by their price against a Scout's 800 (this map's prices do not
+# follow the owner's values: his Battleship costs 800); the owner, 4
+# December 2026: "The current scoring of units should be good as it is".
 VALUES = {
     ("ours", "scout"): 1.0, ("theirs", "messerschmitt"): 1.5,  # owner: more than 1
     ("theirs", "battlecruiser"): 5.0,                           # owner: more than 4
@@ -101,9 +102,16 @@ VALUES = {
     ("theirs", "scv"): 0.125, ("theirs", "dragoon"): 0.22, ("theirs", "tank"): 1.25,
     ("theirs", "light tank"): 0.19, ("theirs", "turret"): 0.75, ("theirs", "bunker"): 1.0,
 }
+HULL_LOST = True               # the hurt to the hull of ours that live is a
+                               # loss (a Scout's hull is not mended). Shields
+                               # never are: they grow back (the owner, 4
+                               # December 2026: "Shield should never count").
+                               # Whether hull damage counts was asked the same
+                               # day; it is kept until the owner says otherwise
 EFFICIENCY = {"ours": 0.8, "theirs": 0.8}   # share of the fire that finds a
                                             # target, alike on both sides until
-                                            # the games measure it (a proposal)
+                                            # the games measure it (the owner:
+                                            # ok, 4 December 2026)
 STEP = 0.1                     # seconds a step of the simulation
 SECONDS = 20.0                 # how long a fight is played out at most
 LEAVE = 2.0                    # seconds ours are still under fire as they pull out,
@@ -206,12 +214,26 @@ def engage(ours, theirs, focus=(), seconds=SECONDS, unseen=0.0):
 
     # what he loses is what dies (a ship hurt but alive is mended; the
     # bench found strikes that killed nothing called good for the hurt
-    # alone); what we lose counts its hurt too, as a Scout's hull is not
-    # mended, and nothing gained under his guns is still a loss
-    ours_lost = sum(value("ours", u["kind"]) * min(1.0, (u["full"] - max(u["hp"], 0.0)) / u["full"])
-                    for u in us)
+    # alone); what we lose counts the hurt to the hulls of ours that live
+    # too, as a Scout's hull is not mended and nothing gained under his
+    # guns is still a loss, but never the shields' (they grow back)
+    ours_lost = sum(value("ours", u["kind"]) * lost_share(u) for u in us)
     theirs_lost = sum(value("theirs", k) * n for k, n in lost["theirs"].items())
     return {"ours": ours_lost, "theirs": theirs_lost, "lost": lost, "seconds": round(t, 1)}
+
+
+def lost_share(u):
+    """How much of one of ours a fight cost: all of it if it died; else
+    the hurt to its hull, as a share of the hull (the shields take the
+    first of the hurt, as in the game, and are never a loss), or nothing
+    without HULL_LOST."""
+    if u["hp"] <= 0:
+        return 1.0
+    if not HULL_LOST:
+        return 0.0
+    k = unit(u["kind"])
+    on_hull = max(0.0, (u["full"] - u["hp"]) - k["shields"])
+    return min(1.0, on_hull / k["hp"]) if k["hp"] else 0.0
 
 
 def ratio(result):

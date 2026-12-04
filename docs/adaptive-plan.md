@@ -680,8 +680,10 @@ to 47: 15 dogfights, 996 pictures):
 - "the trade against us" fires 23 times in four games: under his
   fighters, over his men, under bunkers (some perhaps destroyed: no eye
   reads turrets and bunkers on the screen yet). Damage that does not
-  kill counts against us, shields too, so 3 Scouts do not stay to kill
-  a lone marine (0.8): a question for the owner.
+  kill counted against us, shields too, so 3 Scouts did not stay to
+  kill a lone marine (0.8). Since the owner's answer of 4 December
+  ("Shield should never count") only the hurt to the hull counts, and
+  they do (12).
 Norway's drop signs fired on none of the three drops held.
 
 Norway's drops, by the owner's rule above (docs/norway-notes.md, 4
@@ -699,13 +701,15 @@ panel that shows Dropships alone is given their orders (an emptied key
 leaves the old selection on it). On the three recorded drops nothing
 fires (his men there: 0, 0, 3 to 5; ours with Russia's: 96 to 157).
 
-Still open: the values but the owner's three, the fire's 0.8 on both
-sides, a man to a pixel, the 1.2 and 1.0, a bunker reckoned as manned
-(four men's fire), shields counted as lost; for the drops, a seat as a
-marine, the men landing all at once (they come down over 14 s), the
-12 tiles and the 90 s; an eye for turrets and
-bunkers on the screen, and for his Dragoons and Heavy MG Infantry;
-while the fleet rests (nothing near), looks are 1.5 s apart.
+The owner answered the open numbers on 4 December ("The owner's
+answers after step 7", below): the values, the fire's 0.8, the 1.2 and
+1.0, the bunker as manned, and for the drops the seat as a marine, the
+men landing at once, the 12 tiles and the 90 s, all kept; shields no
+longer counted as lost; and no man counted from a minimap dot (a man to
+a pixel goes, step 7b). Still open: whether the hull's hurt counts; an
+eye for turrets and bunkers on the screen, and for his Dragoons and
+Heavy MG Infantry; while the fleet rests (nothing near), looks are 1.5
+s apart.
 
 ## The owner's answers after step 7 (4 December 2026)
 
@@ -778,7 +782,13 @@ The trade (`bot/trade.py`: Russia's air and Norway's drops):
 ### Step 7b: the order of the work
 
 Each part with its tests, the bench, and a build:
-1. The trade: shields not counted (both countries).
+1. The trade: shields not counted (both countries). Done: what one of
+   ours lost is all of it if it died, else the hurt past its shields as
+   a share of its hull (`trade.lost_share`; `HULL_LOST` turns the hull
+   off). On the bench only Russia's trade lines change, by a tenth or
+   so, and one "the trade against us" goes: 3 Scouts on a lone marine
+   (trial 47, 11:56), now worth staying for. Norway's drops do not
+   change (marines and Dropships have no shields).
 2. Norway: twelve Dropships; Russia's word goes with what is loaded;
    the catch-all acts; the confirmed rows marked so in the table.
 3. Men counted only where the camera sees them (14): Russia's air,

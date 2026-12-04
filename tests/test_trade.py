@@ -57,6 +57,27 @@ def test_the_owner_s_examples():
     assert fight({"scout": 12}, {"battlecruiser": 4}, ["battlecruiser"])[0] > 2
 
 
+def test_shields_are_never_a_loss(monkeypatch):
+    """The owner, 4 December 2026: "Shield should never count". Three
+    Scouts on a lone marine: its shots land on their shields, which grow
+    back, so the fight is worth taking (0.8 while shields counted, and
+    the Scouts left it alone). The hull's hurt is still a loss, as it is
+    not mended; without HULL_LOST only what dies is."""
+    r, res = fight({"scout": 3}, {"marine": 1}, ["marine"])
+    assert r > 1.2 and res["lost"]["theirs"] == {"marine": 1} and res["lost"]["ours"] == {}
+    scout = {"kind": "scout", "full": 260.0, "hp": 230.0}     # 30 off its 40 shields
+    assert trade.lost_share(scout) == 0.0
+    scout["hp"] = 165.0                 # 95 off: 40 on the shields, 55 on the hull
+    assert abs(trade.lost_share(scout) - 55 / 220) < 1e-9
+    scout["hp"] = 0.0
+    assert trade.lost_share(scout) == 1.0
+    monkeypatch.setattr(trade, "HULL_LOST", False)
+    assert trade.lost_share(dict(scout, hp=165.0)) == 0.0 and trade.lost_share(scout) == 1.0
+    # the large fights are decided by what dies, as before
+    M = "messerschmitt"
+    assert fight({"scout": 5}, {M: 10}, [M])[0] < 0.5
+
+
 def test_numbers_count_as_in_a_real_fight():
     """The larger side loses fewer: the trade falls faster than the head
     count (Lanchester's square law, which the simulation gives by itself).
