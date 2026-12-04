@@ -710,8 +710,8 @@ while the fleet rests (nothing near), looks are 1.5 s apart.
 ## The owner's answers after step 7 (4 December 2026)
 
 Asked when step 7 was built; the owner's words are quoted. What follows
-from them is step 7b (the order of the work, below). Where the owner
-has not yet answered a check, the default named is built.
+from them is step 7b (the order of the work, below). The owner answered
+every check; only whether hull damage counts (17) waits for a word.
 
 Norway, home attacked:
 1. "If Norway notices that Red Battlecruisers are in Oslo, fully load
@@ -720,10 +720,11 @@ Norway, home attacked:
    walk and drop." With Germany's Battleships at Oslo nobody walks into
    them: the Dropships are filled and drop at Oslo, and only if the
    UK's (teal) or Russia's (brown) troops fight there; if neither does,
-   Norway keeps out of the Oslo fight and carries on with its plan (a
-   default). Without Battleships the men walk there, and full Dropships
-   drop there too. The Battleships and the allies' troops are looked
-   for with the camera at Oslo (a default).
+   Norway keeps out of the Oslo fight and carries on with its plan (the
+   owner: "Norway would continue normal plan"). Without Battleships the
+   men walk there, and full Dropships drop there too. The Battleships and
+   the allies' troops are looked for with the camera at Oslo (the owner:
+   "that is ok").
 2. "It should stop until enemy is gone": the loading waits while he is
    there (as built), except to fill the Dropships for Oslo.
 3. A round every 6 s, four boxes a round: "it should be enough".
@@ -734,7 +735,8 @@ Norway's drops:
    "ok for now (just make sure that if Russia's hit happens to dissipate
    that it should also leave)". Before the landing, a drop turns home
    at once when Russia's attack at the drop point has gone, not after
-   the 90 s. Men already landed are not fetched again (a default).
+   the 90 s. Men already landed are not fetched again (the owner: "No,
+   Dropships should not come back and pick up").
 6. A bunker as two men, a turret as none, a seat as a marine, the men
    landing at once: ok.
 
@@ -742,16 +744,17 @@ Norway, when things go wrong:
 7. The Barracks landing at home when Finland is not taken: ok.
 8. The second attack on Finland "should start after the map's 48
    marines arrive at 2:31": as built, about half a minute after they
-   come, once the Vultures are taken off and the men are at Kiruna (a
-   default).
+   come, once the Vultures are taken off and the men are at Kiruna (the
+   owner: "it should be fine").
 9. "Norway should be able to build up to 12 Dropships. It should go
    with what it has whenever Russia decides to hit east." Dropships are
    ordered until twelve are out (it was nine); Russia's word goes at
    once with whatever is loaded, never waiting for more. An ally's
    other orders, while the Dropships have not come back: four or more,
-   as built (a default).
-10. The catch-all acts ("Sure"): the allies read "Norway: {job} failed
-    ({why}); holding what we have."
+   as built (the owner: "have it check first").
+10. The catch-all acts ("Sure"; "have Norway tell the allies in chat"):
+    the allies read "Norway: {job} failed ({why}); holding what we
+    have."
 11. The table: "Everything seems good", but a lost Barracks, Command
     Center or Starport is rebuilt (the bot tries to), not given up.
 
