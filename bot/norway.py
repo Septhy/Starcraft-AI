@@ -294,6 +294,10 @@ class State:
         self.turned_back = False        # the last drop came home with its men on purpose
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
+        self.field_seats = {}           # the seats seen taken in each Dropship at the
+                                        # field (with the men sent in since), by its tile
+        self.drop_men = None            # the men reckoned aboard those that flew
+                                        # (None: not known, a full load each)
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
         self.drop_sent = 0              # Dropships that flew on the last drop
         self.drop_stayed = 0            # and those on the key that stayed home
@@ -2405,6 +2409,7 @@ def load_step(io, st, watch=None, picture=None):
             continue
         served += 1
         aboard = live.cargo_seats(card)     # seats taken: a tank takes four
+        seats_at(st, tile, aboard if aboard < DROP_SEATS else None)
         if aboard:
             st.men_aboard = True        # (seen aboard: an order can be obeyed)
         if aboard >= DROP_SEATS:
@@ -2447,6 +2452,7 @@ def load_step(io, st, watch=None, picture=None):
             io.click(p[0] + dx, p[1] + dy, button="right")
             io.sleep(0.05)
         st.load_memory.append({"tile": tile, "at": io.now(), "sent": count})
+        seats_at(st, tile, min(DROP_SEATS - 1, aboard + count))    # (walking in)
         st.drop_boardings += 1
         st.load_orders += 1
         st.men_aboard = True
@@ -2522,6 +2528,24 @@ def call_men(io, st, watch, picture):
         io.log(f"norway: at {x:.0f}, {y:.0f}: {seen} of ours seen, none who can "
                f"board ({'; '.join(held_all) or 'no box drawn'}): left there")
     return bool(sent)
+
+
+def seats_at(st, tile, seats):
+    """What is known of the seats taken in the Dropship at a tile of the
+    field (None: it flew to the full ones' place, counted with them)."""
+    for t in [t for t in st.field_seats
+              if abs(t[0] - tile[0]) <= SAME_SHIP and abs(t[1] - tile[1]) <= SAME_SHIP]:
+        del st.field_seats[t]
+    if seats is not None:
+        st.field_seats[tile] = seats
+
+
+def seats_believed(st):
+    """The men believed aboard the Dropships on the key: a full load for
+    each known full, and what was seen (and sent) aboard those at the
+    field (the review: an empty Dropship that flies is no eight men)."""
+    full = max(len(st.drop_full), st.sent_full)
+    return full * DROP_SEATS + sum(st.field_seats.values())
 
 
 def muster(io, st):
@@ -3079,7 +3103,7 @@ def unload_at(io, st, px, py):
     off from)"""
     clear_modes(io)
     sent, n = False, 0
-    st.flight_key, st.drop_key_at = None, -1e9
+    st.flight_key, st.drop_key_at, st.drop_men = None, -1e9, None
     if st.sent_full or st.drop_full:
         view = look(io, *FULL_SPOT)
         a = on_view(FULL_SPOT[0] - FULL_BOX, FULL_SPOT[1] - FULL_BOX, view)
@@ -3108,6 +3132,7 @@ def unload_at(io, st, px, py):
                     io.sleep(0.05)
                     st.flight_key = st.spare_flight
                 st.drop_key_at, st.drop_shown = io.now(), n    # (they are selected)
+                st.drop_men = n * DROP_SEATS                    # (full, each)
             clear_modes(io)
     if sent:
         return sent, n, FULL_SPOT
@@ -3125,17 +3150,22 @@ def unload_at(io, st, px, py):
             st.drop_sent_at = io.now()
             io.sleep(0.05)
             st.drop_key_at, st.drop_shown = io.now(), n    # (they are selected)
+            # (every one on the key flies, the empty among them: the men
+            # are those believed aboard, not a full load each)
+            believed = seats_believed(st)
+            st.drop_men = min(n * DROP_SEATS, believed) if believed else None
         else:
             # (the group took no Unload: one Dropship at a time, and those
             # that took it put on a key of their own, so that an order on
             # the way goes to them, not to the empty ones left at home)
             clear_modes(io)
             st.spare_flight = st.spare_flight or flight_spare(st)
-            n, first = one_by_one(io, st, st.drop_key, st.drop_count, px, py,
-                                  st.spare_flight)
+            n, first, seats = one_by_one(io, st, st.drop_key, st.drop_count, px, py,
+                                         st.spare_flight)
             sent = n > 0
             if sent:
                 st.drop_sent_at = first
+                st.drop_men = seats     # (read on each card)
                 if st.spare_flight:
                     st.flight_key = st.spare_flight
     return sent, n, DROP_RALLY
@@ -3145,11 +3175,13 @@ def one_by_one(io, st, key, most, px, py, spare=None):
     """Each Dropship of a key selected alone, U and a click at a tile
     point (a group that takes no Unload); those that took it put on
     `spare` if given, the first with Ctrl, the rest added with Shift.
-    (How many took it, when the first did)"""
-    n, first = 0, None
+    (How many took it, when the first did, the seats taken in them, as
+    each one's card shows them)"""
+    n, first, seats = 0, None, 0
     for i in range(most):
         if not one_dropship(io, st, i, key):
             break
+        aboard = live.cargo_seats(io.shot("ship", keep=False))
         io.key("u")
         io.sleep(0.15)
         if live.placing_shown(io.card()):
@@ -3160,8 +3192,9 @@ def one_by_one(io, st, key, most, px, py, spare=None):
                 io.combo("shift" if n else "ctrl", spare)
                 io.sleep(0.05)
             n += 1
+            seats += aboard
         clear_modes(io)
-    return n, first
+    return n, first, seats
 
 
 def unload_flight(io, st, px, py):
@@ -3356,14 +3389,33 @@ def where_flying(st, now):
     return along(st.drop_from or DROP_RALLY, st.drop_at, st.drop_sent_at, now)
 
 
+def allied_units_px(watch, picture, mapdata):
+    """Our allies' units on the minimap (drawn pixels): Britain's and
+    France's colours, Russia's brown read as strictly as the board and
+    the drop point read it (the land is brownish too: taken loosely, bare
+    land was taken for Russian men by the drop zone, the review), the
+    buildings they start with left out (a city's buildings are no men)."""
+    if watch is None or picture is None:
+        return set()
+    try:
+        out = set(watch.others(picture, [s for s in BOARD_ALLIES if s not in RUSSIA]))
+        out |= set(watch.russia(picture) if hasattr(watch, "russia")
+                   else watch.others(picture, RUSSIA))
+    except Exception:
+        return set()
+    return out - trial.slot_building_pixels(mapdata, BOARD_ALLIES)
+
+
 def zone_trade(st, watch, picture, mapdata, now):
     """The landing at the drop point taken now, as a trade: (what he would
     lose for what we would, in words, whether the drop zone is in sight,
-    his men there as map points). Our men are the seats of the Dropships
-    still flying, each a marine; our allies' and his are their units on
-    the minimap within DROP_ZONE_REACH of the point, a man to a pixel
-    (trial.MINIMAP_MAN), his buildings and the beacons left out; a
-    standing bunker there counts as DROP_BUNKER_MEN of his men."""
+    his men there as map points). Our men are those reckoned aboard the
+    Dropships still flying (a seat a marine, no more than were seen or
+    sent aboard); our allies' and his are their units on the minimap
+    within DROP_ZONE_REACH of the point, a man to a pixel
+    (trial.MINIMAP_MAN), the buildings they start with and the beacons
+    left out; a standing bunker there counts as DROP_BUNKER_MEN of his
+    men."""
     px, py = st.drop_at
     reach = DROP_ZONE_REACH * T
 
@@ -3372,16 +3424,14 @@ def zone_trade(st, watch, picture, mapdata, now):
         return [(x, y) for x, y in pts
                 if (x - px * T) ** 2 + (y - py * T) ** 2 <= within ** 2]
     his_here = near(trial.enemy_units_px(watch, picture, mapdata), reach)
-    try:
-        allies = near(watch.others(picture, BOARD_ALLIES), DROP_ZONE_REACH * T) \
-            if watch is not None and picture is not None else []
-    except Exception:
-        allies = []
+    allies = near(allied_units_px(watch, picture, mapdata), reach)
     _, guns = trial.guns_standing(watch, picture, mapdata)
     bunkers = sum(1 for g in guns if trial.gun_kind(mapdata, g) == "bunker"
                   and (g[0] - px * T) ** 2 + (g[1] - py * T) ** 2 <= reach ** 2)
     ships = st.drop_last if st.drop_last is not None else st.drop_flew
-    ours = {"marine": ships * DROP_SEATS + int(len(allies) * trial.MINIMAP_MAN)}
+    aboard = ships * DROP_SEATS if st.drop_men is None else \
+        min(ships * DROP_SEATS, st.drop_men)
+    ours = {"marine": aboard + int(len(allies) * trial.MINIMAP_MAN)}
     theirs = {"marine": int(len(his_here) * trial.MINIMAP_MAN) + bunkers * DROP_BUNKER_MEN}
     theirs = {k: n for k, n in theirs.items() if n}
     if not ours["marine"]:
@@ -3505,7 +3555,10 @@ def drop_reflexes(io, st, mapdata):
         return f"the landing's trade is not ours ({q:.1f}): {said}"
 
     def wait_short(look):
-        _, guns = trial.guns_standing(look.watch, look.picture, mapdata)
+        # (every gun that stands, those under the view's rectangle among
+        # them: the trade counts only the bunkers seen, the wait keeps off
+        # all of them, the review)
+        guns, _ = trial.guns_standing(look.watch, look.picture, mapdata)
         his = [live.from_drawn(c, r) for c, r in
                trial.enemy_units_px(look.watch, look.picture, mapdata)] \
             if look.watch is not None and look.picture is not None else []
@@ -3641,6 +3694,7 @@ def cycle_step(io, watch, mapdata, st, picture):
         st.drop_full, st.field_ship = set(), None
         st.sent_full, st.load_memory = 0, []
         st.men_aboard = False
+        st.field_seats = {}
         st.load_idle = 0
         st.drop_skip = set()
         st.drop_boardable, st.drop_stage = True, "making"

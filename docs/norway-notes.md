@@ -1367,10 +1367,11 @@ the main one; when the drop zone is not safe, wait for another opening.
 So the gun's reflex above is gone, and:
 
 - **The landing is a trade** (`bot/trade.py`, as Russia's air): our men
-  aboard (each seat of the Dropships still flying a marine) and our
-  allies' men near the drop point, against his men there, as their
-  units on the minimap show them (8 tiles round it, a man to a pixel,
-  his buildings and the beacons left out). A standing bunker by the
+  aboard (those seen aboard the Dropships still flying, a seat a
+  marine) and our allies' men near the drop point, against his men
+  there, as their units on the minimap show them (8 tiles round it, a
+  man to a pixel, the buildings they start with and the beacons left
+  out; Russia's brown read strictly, as the board reads it). A standing bunker by the
   point counts as two of his men; a turret not at all (it cannot fire on
   men).
 - **On the way**, judged at every turn of the main loop: the trade under
@@ -1441,14 +1442,49 @@ Fixed after the second review (4 December):
   home only once they can have put the men down (before, two or three
   men in eight could be flown home again).
 
+Fixed after a third look, at the judgement (4 December):
+
+- **Russia read strictly.** By the drop zone, Russia's brown was taken
+  as loosely as the other colours, and the grey-brown of the land fits
+  it: on the recording of trial 32, 7 to 14 pixels of bare land by a
+  drop point nobody could see were taken for Russian men, and for eyes
+  on the zone (an opening could have been taken there unseen). Russia is
+  now read as the board and the drop point read it, and the buildings
+  our allies start with are no men either (a drop at a Russian city
+  counted some 44 building pixels as men).
+- **The men aboard.** Every Dropship that flew counted as eight men.
+  When none is known full, every Dropship on the key flies, the empty
+  ones too: three with one load aboard were reckoned 24 men, and took
+  on his 16 and a bunker. Now the men reckoned aboard are those seen
+  aboard at the field (each Dropship's seats by where it stands, with
+  the men sent in since), and a full load for each known full; sent one
+  at a time, what each one's card shows.
+- **Guns that cannot be seen.** Where they wait kept off only the guns
+  whose colour shows on the minimap: a turret under the view's
+  rectangle was not kept off (they waited 3.6 tiles from one, in its
+  reach). Now every gun that still stands is kept off; the trade still
+  counts only the bunkers seen.
+- **The bench's flight** is reckoned from the recorded U and its click,
+  from the rally point or the full ones' place as the inputs show, to
+  its arrival over the drop point, and probed from the drop's line (the
+  look at the zone comes in between). Before, it ran from the line,
+  always from the full ones' place, and could judge them flying for up
+  to ten seconds after the landing. Where they would have waited is now
+  said with each wait the bench finds.
+
 Still as it was: the way out and the way back are straight lines, and
 his men on them, away from the drop point, are not looked for.
 
 On the recordings (trials 31 and 32, three drops) none of it fires: his
-men by the drop points were 0, 0 and 3 to 5, against 96 to 157 of ours
-with Russia's. Tested in the simulated game: a bunker alone by the
+men by the drop points were 0, 0 and 3 to 5, against 96 to 158 of ours
+with Russia's. Read strictly, Russia's men by the first two drop points
+were 0 to 3 (the loose read had 0 to 12 and 0 to 16: bare land), and the
+flights probed are 4 seconds shorter each (reckoned from the rally
+point, where those drops set off, and from the click that sent them). Tested in the simulated game: a bunker alone by the
 point, his men round it, an opening, none in 90 s, the key of their
 own, an emptied key with the army selected, Dropships sent one at a
-time, his men seen late, a false opening. The numbers (1.0, 1.2, 12
+time, his men seen late, a false opening, three Dropships with one load
+among them, the land's brown and a Russian city by the drop point, a
+turret under the view's rectangle. The numbers (1.0, 1.2, 12
 tiles, 90 s, a bunker as two men, a seat as a marine) are proposals for
 the owner.

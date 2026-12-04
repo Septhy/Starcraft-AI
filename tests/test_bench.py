@@ -4,12 +4,13 @@ change to the code alters. Here on small recordings made up in a
 temporary folder; the real ones stay out of the repository."""
 import json
 import os
+import re
 import sys
 
 import numpy as np
 from PIL import Image
 
-from bot import trial
+from bot import norway, trial
 from eyes import live
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "replay_tools"))
@@ -274,11 +275,17 @@ def test_a_turret_with_nothing_to_fight_is_found_and_one_hidden_is_not(tmp_path,
 def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, monkeypatch):
     """The owner: a gun by the drop zone is a minor thing, his men there
     are not. Over a recorded flight a bunker alone by the drop point fires
-    nothing; his men round it, many more than ours aboard, show where the
-    Dropships would have waited for an opening (and the probe of that
-    flight ends there: the recording went on to the drop)."""
+    nothing; his men round it, many more than ours aboard, fire the wait,
+    and the bench says where the Dropships would have waited: out of his
+    men's reach (the probe of that flight ends there: the recording went
+    on to the drop). The flight is reckoned from the recorded U and its
+    click, from the rally point (the drop key was pressed), to its
+    arrival over the drop point, and probed from the drop's line."""
     log = ("   0.00  playing Norway\n"
            "   1.00  norway: 3 Dropships out, on key 5\n"
+           "   1.20  key 5\n"
+           "   1.40  key u\n"
+           "   1.50  click left 142,893\n"
            "   2.00  norway: drop 1: 3 loaded Dropships fly to unload at 133, 91 for "
            "Berlin 1000 (gone east; just behind Russia's front)\n")
     base = our_screen("4")
@@ -288,7 +295,11 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     monkeypatch.setattr(trial, "gun_kind", lambda m, g: "bunker")
     lines, stats = bench.bench_one("n1", path)
     assert not [l for l in lines if " reflex " in l]
-    assert stats["drops"] == 1 and stats["probed pictures"] >= 25
+    rx, ry = norway.DROP_RALLY
+    sent, line = 1.50 - bench.LOG_AHEAD, 2.00 - bench.LOG_AHEAD
+    arrive = sent + ((133 - rx) ** 2 + (91 - ry) ** 2) ** 0.5 / norway.DROP_SPEED
+    assert stats["drops"] == 1
+    assert stats["probed pictures"] == sum(1 for i in range(40) if line <= i * 0.5 < arrive)
     his = {live.to_drawn((133 + dx) * 32, (91 + dy) * 32)
            for dx in range(-6, 7) for dy in range(-6, 7)}
     monkeypatch.setattr(trial, "enemy_units_px", lambda w, pic, m: set(his))
@@ -298,4 +309,25 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     assert "reflex the drop zone not safe: the landing's trade is not ours (" in fired[0]
     assert "24 marine against " in fired[0] and "(a bunker as 2 men)" in fired[0]
     assert stats["probed pictures"] <= 3
+    qx, qy = (float(v) for v in re.search(r"they would wait at (-?\d+), (-?\d+)",
+                                           fired[0]).groups())
+    for c, r in his:
+        x, y = live.from_drawn(c, r)
+        assert ((x / 32 - qx) ** 2 + (y / 32 - qy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1.5
+    assert (qx - rx) ** 2 + (qy - ry) ** 2 < (133 - rx) ** 2 + (91 - ry) ** 2   # (homeward)
+
+
+def test_a_drop_is_reckoned_from_its_recorded_unload():
+    """When a drop was sent, and from where, is read off the inputs before
+    its line: the U and its click; from the full ones' place when a box
+    was drawn just before the U, else from the rally point; the line's
+    own time and the full ones' place if no U is found."""
+    full, rally = (171.5, 26.5), (155.5, 33.5)
+    boxed = [(10.0, "drag 600,100 to 1300,700"), (10.3, "key u"), (10.4, "click left 142,893"),
+             (16.0, "key u"), (16.1, "click left 150,890")]          # (and aimed again)
+    assert bench.drop_sent(boxed, 17.0, full, rally) == (10.4, full)
+    keyed = [(3.0, "key 5"), (3.2, "key u"), (3.3, "click left 142,893")]
+    assert bench.drop_sent(keyed, 4.0, full, rally) == (3.3, rally)
+    assert bench.drop_sent(keyed, 30.0, full, rally) == (30.0, full)    # (too long before)
+    assert bench.drop_sent([], 4.0, full, rally) == (4.0, full)
 

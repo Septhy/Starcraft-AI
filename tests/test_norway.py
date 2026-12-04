@@ -3382,3 +3382,113 @@ def test_one_wait_a_drop_and_the_landing_reckoned_from_where_they_are(monkeypatc
     for c, r in allies.foe:
         x, y = live.from_drawn(c, r)
         assert ((x / 32 - qx) ** 2 + (y / 32 - qy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1
+
+
+def test_the_men_reckoned_aboard_are_those_seen_aboard_not_a_full_load_each(monkeypatch):
+    """The review: every Dropship on the key flies when none is known
+    full, the empty ones too; reckoned eight men each, three Dropships
+    with one load aboard took on his sixteen men and a bunker. The men
+    reckoned aboard are those seen (and sent) aboard at the field, each
+    Dropship's seats by its tile; sent one at a time, those each card
+    shows; sent from the full ones' place, a full load each."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    w.units[1]["cargo"] = 0                         # one loaded of three
+    st.drop_full, st.men_aboard = set(), True
+    st.field_seats = {(150, 30): 8, (151, 30): 0}   # (as the field loader saw them)
+    allies = Allies([])                             # (nobody of Russia's near)
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.drop_sent == 3 and st.drop_men == 8
+    w.units[0]["cargo"] = 8                         # (still aboard, in the game)
+    px, py = st.drop_at
+    c, r = (int(v) for v in live.to_drawn(px * 32, py * 32))
+    his = {(c + dc, r + dr) for dc in range(-2, 2) for dr in range(-2, 2)}     # 16
+    monkeypatch.setattr(trial, "enemy_units_px", lambda watch, pic, mapdata: set(his))
+    gun = ((px + 3) * 32, py * 32)
+    monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: ([gun], [gun]))
+    monkeypatch.setattr(trial, "gun_kind", lambda mapdata, g: "bunker")
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe"
+    said = [l for l in w.lines if l.startswith("reflex: the drop zone not safe: ")]
+    assert "8 marine against 18 marine" in said[0]
+    # what the field loader sees is what it reckons
+    st2 = norway.State()
+    norway.seats_at(st2, (150, 30), 3)
+    norway.seats_at(st2, (150.4, 30.2), 5)          # (the same Dropship, seen again)
+    norway.seats_at(st2, (160, 30), 2)
+    assert norway.seats_believed(st2) == 7
+    norway.seats_at(st2, (160, 30), None)           # (full: flown to the full ones)
+    st2.sent_full = 1
+    assert norway.seats_believed(st2) == 5 + 8
+
+
+def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings():
+    """The review: Russia's brown taken loosely fits the land's grey-brown
+    (recording n32: 7 to 14 such pixels by a drop point nobody could
+    see), and each was taken for an allied man and for the zone in
+    sight. Russia is read as strictly as the board reads it, and the
+    buildings our allies start with are no men either."""
+    m = trial.load_map()
+    st = norway.State()
+    st.drop_at, st.drop_flew, st.drop_men = (115.0, 67.0), 3, 16
+    st.drop_from, st.drop_sent_at = norway.DROP_RALLY, 0.0
+    land = {live.to_drawn((115 + dx) * 32, (67 + dy) * 32)
+            for dx in (-2, 0, 2) for dy in (-2, 0, 2)}
+
+    class Loose:                    # the land's brown, taken loosely for Russia's
+        def __init__(self, strict=()):
+            self.strict = set(strict)
+
+        def others(self, picture, slots):
+            return set(land) if norway.RUSSIA[0] in slots else set()
+
+        def russia(self, picture):
+            return set(self.strict)
+    q, said, seen, _ = norway.zone_trade(st, Loose(), "pic", m, 1.0)
+    assert not seen and q == 99.0                   # (none of his: nothing to count)
+    his = {live.to_drawn((115 + dx) * 32, (67 + dy) * 32) for dx in (-1, 1) for dy in (-1, 1)}
+    hostile = trial.enemy_units_px
+
+    def foe(watch, pic, mapdata):
+        return set(his)
+    try:
+        trial.enemy_units_px = foe
+        _, said, seen, _ = norway.zone_trade(st, Loose(), "pic", m, 1.0)
+        assert said.startswith("16 marine against ") and not seen
+        # a Russian city's buildings: no men, no eyes on the zone
+        b = m["slots"]["5"]["buildings"][0]
+        st.drop_at = (b["x"] / 32, b["y"] / 32)
+        town = {live.to_drawn(c["x"], c["y"]) for c in m["slots"]["5"]["buildings"]}
+        _, said, seen, _ = norway.zone_trade(st, Loose(town), "pic", m, 1.0)
+        assert not seen
+        # Russia's men seen there, strictly: ours, and the zone in sight
+        st.drop_at = (115.0, 67.0)
+        men = {live.to_drawn((115 + dx) * 32, (67 + 3) * 32) for dx in (-1, 0, 1)}
+        _, said, seen, _ = norway.zone_trade(st, Loose(men), "pic", m, 1.0)
+        assert said.startswith(f"{16 + len(men)} marine against ") and seen
+    finally:
+        trial.enemy_units_px = hostile
+
+
+def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):
+    """The review: a turret under the view's rectangle stands, though its
+    colour cannot be seen there; the trade counts only the bunkers seen,
+    but where the Dropships wait keeps out of reach of every gun that
+    stands."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    his_men(allies, (px, py))
+    his = [live.from_drawn(c, r) for c, r in allies.foe]
+    hx, hy = norway.hold_point(st.drop_at, st.drop_origin, his, [])
+    gun = (hx * 32, hy * 32)                        # where they would have waited
+    monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: ([gun], []))
+    for _ in range(2):
+        w.sleep(0.4)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe"
+    qx, qy = st.hold_at
+    reach = norway.trades.unit("turret")["air"][4] + 1
+    assert ((qx - hx) ** 2 + (qy - hy) ** 2) ** 0.5 >= reach - 0.5

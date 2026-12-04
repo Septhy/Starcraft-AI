@@ -6789,6 +6789,21 @@ MINIMAP_MAN = 1.0              # of his units on the minimap (his colour, his
                                # show are counted (the bench: in every fight with
                                # his mass, more fired than one picture showed)
 _building_px = None
+_slot_building_px = {}
+
+
+def slot_building_pixels(mapdata, slots):
+    """The minimap pixels of the buildings these slots start with (the
+    map's), each with the pixels round it."""
+    key = tuple(sorted(slots))
+    if key not in _slot_building_px:
+        out = set()
+        for slot in key:
+            for b in mapdata["slots"].get(str(slot), {}).get("buildings", []):
+                c, r = (int(v) for v in live.to_drawn(b["x"], b["y"]))
+                out.update((c + dc, r + dr) for dc in (-1, 0, 1) for dr in (-1, 0, 1))
+        _slot_building_px[key] = frozenset(out)
+    return _slot_building_px[key]
 
 
 def axis_building_pixels(mapdata):
@@ -6796,12 +6811,8 @@ def axis_building_pixels(mapdata):
     beacons): what of his colour there is no army."""
     global _building_px
     if _building_px is None:
-        out = set(beacon_pixels(mapdata))
-        for slot in HOSTILE:
-            for b in mapdata["slots"].get(str(slot), {}).get("buildings", []):
-                c, r = (int(v) for v in live.to_drawn(b["x"], b["y"]))
-                out.update((c + dc, r + dr) for dc in (-1, 0, 1) for dr in (-1, 0, 1))
-        _building_px = frozenset(out)
+        _building_px = frozenset(set(beacon_pixels(mapdata)) |
+                                 slot_building_pixels(mapdata, HOSTILE))
     return _building_px
 
 

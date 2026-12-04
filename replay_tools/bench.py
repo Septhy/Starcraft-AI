@@ -554,37 +554,63 @@ class ReplayIO:
         self.lines.append(text)
 
 
+DROP_SENT_WITHIN = 15.0        # seconds before a drop's line its U is looked for
+
+
+def drop_sent(inputs, t, full_spot, rally):
+    """When a drop logged at `t` was sent, and from where: the first U
+    with a click after it in the seconds before the line (the look at
+    the drop zone comes after that click and before the line: trial 70,
+    6.5 s), from the full ones' place if a box was drawn just before the
+    U (they were boxed there), else from the rally point (the drop key
+    was pressed). (seconds, tile point); the line's own time and the full
+    ones' place if no U is found."""
+    near = [(u, x) for u, x in inputs if t - DROP_SENT_WITHIN <= u <= t]
+    for i, (u, x) in enumerate(near):
+        if x == "key u" and i + 1 < len(near) and near[i + 1][1].startswith("click "):
+            boxed = i > 0 and near[i - 1][1].startswith("drag ")
+            return near[i + 1][0], (full_spot if boxed else rally)
+    return t, full_spot
+
+
 def probe_drops(fights, frames, picture, watch, mapdata):
     """Norway's drop reflexes over every picture of each logged drop's
     flight out, by the signs of the code under test (norway.drop_reflexes)
     with their rests: the Dropships counted on the panel the recording
-    shows, the drop zone judged on its minimap. A fire of "lost" ends the
-    flight (the bot would have turned back), and so does one that would
-    have held the Dropships short of the drop point (the recording went
-    on to the drop). ([(recorder seconds, words)], counts)."""
+    shows, the drop zone judged on its minimap. The flight is reckoned
+    from when and where it was sent (the recorded U and click) to its
+    arrival over the drop point, and probed from the drop's line (the bot
+    looks at nothing in between). A fire of "lost" ends the flight (the
+    bot would have turned back), and so does one that would have held the
+    Dropships short of the drop point (the recording went on to the
+    drop): where they would have waited is said with it. ([(recorder
+    seconds, words)], counts)."""
     import types
-    from bot import norway
+    from bot import norway, trial
+    from eyes import live
     counts = collections.Counter()
     if not hasattr(norway, "drop_reflexes"):
         return [], counts
     said = []
-    for t0, n, x, y, key in fights["drops"]:
+    for t_line, n, x, y, key in fights["drops"]:
         counts["drops"] += 1
-        # (from the full ones' place, where a drop sets off)
-        fx, fy = getattr(norway, "FULL_SPOT", norway.DROP_RALLY)
+        t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
+                                 getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
+                                 norway.DROP_RALLY)
         t1 = t0 + ((x - fx) ** 2 + (y - fy) ** 2) ** 0.5 / norway.DROP_SPEED
         st = norway.State()
         st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
         st.drop_at, st.drop_home, st.drop_flew = (float(x), float(y)), (float(x), float(y)), n
         st.cycle, st.cycle_at = "out", t1 + norway.UNLOAD_TIME
         st.drop_most, st.drop_counted = None, -1e9
-        st.drop_from, st.drop_sent_at = (fx, fy), t0
+        st.drop_from, st.drop_sent_at, st.drop_arrive = (fx, fy), t0, t1
+        st.drop_origin = (fx, fy)
         io = ReplayIO()
         refl = norway.drop_reflexes(io, st, mapdata)
         rested = {}
         for frame in frames:
             secs = frame["seconds"]
-            if not t0 <= secs < t1:
+            if not t_line <= secs < t1:
                 continue
             pic = picture(frame["files"][0])
             if pic is None:
@@ -604,6 +630,13 @@ def probe_drops(fights, frames, picture, watch, mapdata):
                 if words:
                     rested[r.name], fired = secs, r.name
                     counts["reflex " + r.name] += 1
+                    if r.name == "the drop zone not safe" and hasattr(norway, "hold_point"):
+                        # (where the code under test would have had them wait)
+                        his = [live.from_drawn(c, r_) for c, r_ in
+                               trial.enemy_units_px(watch, pic, mapdata)]
+                        guns, _ = trial.guns_standing(watch, pic, mapdata)
+                        qx, qy = norway.hold_point(st.drop_at, (fx, fy), his, guns)
+                        words += f"; they would wait at {qx:.0f}, {qy:.0f}"
                     said.append((secs, f"{r.name}: {words}"))
                     break
             if fired is not None and fired != "an opening at the drop zone":
