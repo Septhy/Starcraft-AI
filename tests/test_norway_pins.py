@@ -207,22 +207,40 @@ def test_the_opening_keeps_its_times():
         assert at is not None and at <= today + SLACK, (words, at, today)
 
 
-def test_the_table_written_down_only_changes_nothing_in_the_play():
+def written_down_only(tmp_path):
+    """Norway's table with every row written down only (as it was in step
+    7.4, before any row acted)."""
+    with open(os.path.join(os.path.dirname(norway.__file__), "..", "data",
+                           norway.ANSWERS), encoding="utf-8") as f:
+        table = json.load(f)
+    for s in table["situations"]:
+        s["act"] = False
+    path = os.path.join(str(tmp_path), "answers_written_down.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(table, f)
+    return path
+
+
+def never_cleared(table, seconds=170):
+    """Finland never cleared, played with a table of answers (a path; or
+    a name that is not there: none)."""
+    mp = MonkeyPatch()
+    try:
+        mp.setattr(norway, "ANSWERS", table)
+        return play_opening(mp, {"red_looks": 10 ** 6}, seconds, None)
+    finally:
+        mp.undo()
+
+
+def test_the_table_written_down_only_changes_nothing_in_the_play(tmp_path):
     """Step 7.4 (docs/adaptive-plan.md): with the owner's table of answers
     written down only, Finland never cleared plays exactly as it does
     with no table at all, key for key, picture for picture, line for
     line; only the jobs' lines say more: past 2:30 the Finland job fails
     by its own test and goes on as the script has it, and the situation
     'Finland not taken' is written down, not acted on."""
-    runs = {}
-    for table in (True, False):
-        mp = MonkeyPatch()
-        try:
-            if not table:
-                mp.setattr(norway, "ANSWERS", "no_such_table.json")
-            runs[table] = play_opening(mp, {"red_looks": 10 ** 6}, 170, None)
-        finally:
-            mp.undo()
+    runs = {True: never_cleared(written_down_only(tmp_path)),
+            False: never_cleared("no_such_table.json")}
     assert first_difference(kept(runs[False]["events"]), kept(runs[True]["events"])) is None
     assert runs[True]["state"] == runs[False]["state"]
     said = [e[2] for e in runs[True]["events"] if e[1] == "log" and e[2].startswith("jobs:")]
@@ -233,6 +251,23 @@ def test_the_table_written_down_only_changes_nothing_in_the_play():
     assert len(fail) == 1 and fail[0].endswith("; it goes on as the script has it")
     assert len(situation) == 1 and situation[0].endswith("(written down, not acted on)")
     assert "of Germany's pixels in Finland at 2:3" in situation[0]
+
+
+def test_the_table_acting_changes_nothing_before_finland_is_known_lost():
+    """Step 7.5: the two Finland rows act. Up to the moment Finland is
+    known not taken (2:30 here: the army stands in Finland, so few of it
+    are not left, and the deadline alone says it), the play is the
+    script's, key for key; from then on the answer is given."""
+    acting = never_cleared(norway.ANSWERS)
+    none = never_cleared("no_such_table.json")
+    said = next(e for e in acting["events"] if e[1] == "log" and
+                e[2].startswith("jobs: situation 'Finland not taken' (a proposed answer): "))
+    assert "written down" not in said[2] and said[0] >= norway.FINLAND_LAST
+    before = [e for e in kept(acting["events"]) if e[0] < said[0]]
+    assert first_difference(kept(none["events"])[:len(before)], before) is None
+    assert first_difference(kept(none["events"]), kept(acting["events"])) is not None
+    assert any(e[1] == "log" and e[2].startswith("norway: Finland not taken: ")
+               for e in acting["events"])
 
 
 def write():

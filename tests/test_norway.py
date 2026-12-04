@@ -36,7 +36,12 @@ class Game:
         self.port_attacked = 0
         self.red_looks = red_looks
         self.attacks = 0
+        self.attack_at = []             # when each attack-move was given
+        self.lost_at = None             # the army lost in Finland from then on
         self.targeting = False          # after U: the game asks for a target
+
+    def army_lost(self):
+        return self.lost_at is not None and self.t >= self.lost_at
 
     def now(self):
         return self.t
@@ -64,8 +69,9 @@ class Game:
     def key(self, name):
         self.keys.append(name)
         self.t += 0.05
-        if name in self.on_key:
-            self.selected = self.on_key[name]
+        if name in self.on_key and not (self.on_key[name] == "units" and self.army_lost()):
+            self.selected = self.on_key[name]   # (the game: a key that holds
+                                                # nothing leaves the selection)
         if name == "esc":
             self.placing = False
             self.targeting = False
@@ -119,6 +125,7 @@ def setup(monkeypatch, **kw):
 
     def attack_move(io, x, y):
         io.attacks += 1
+        io.attack_at.append(io.t)
     monkeypatch.setattr(trial, "attack_move", attack_move)
     monkeypatch.setattr(live, "units_selected",
                         lambda card: card == "units" or card in game.up)
@@ -175,13 +182,13 @@ def setup(monkeypatch, **kw):
             if game.port_attacked >= 2:
                 game.port_blocks = False    # destroyed
     game.key = key
-    ours = blob(norway.heavy_industry(m), 3) | \
-        blob((120 * 32, 20 * 32), 3)       # troops in the north
+    in_finland = blob(norway.heavy_industry(m), 3)
+    ours = in_finland | blob((120 * 32, 20 * 32), 3)    # troops in the north
     red = blob((143 * 32, 31 * 32), 2)       # Germany's Barracks in Finland
 
     class Watch:
         def units(self, picture):
-            return set(ours)
+            return set(ours) - (in_finland if game.army_lost() else set())
 
         def others(self, picture, slots):
             if slots == norway.RED and game.attacks < game.red_looks:
@@ -192,6 +199,12 @@ def setup(monkeypatch, **kw):
             pass
     monkeypatch.setattr(norway, "red_near", lambda pic, sx, sy, reach=0:
                         20 if game.attacks < game.red_looks else 0)
+
+    def men_on_key(io, key, ordered=None):  # (the World tests the real one)
+        io.key(key)
+        alive = io.on_key.get(key) == "units" and not io.army_lost()
+        return (12 if alive else 0), key
+    monkeypatch.setattr(norway, "men_on_key", men_on_key)
     st = norway.State()
     st.clock = Clock(game)
     return game, m, Watch(), st
@@ -897,6 +910,8 @@ class Snap:
             self.card = "menu"
         elif self.sel:
             self.card = "move"
+        elif w.building in w.flying:    # (a building in the air shows Move)
+            self.card = "move"
         elif w.building:
             self.card = "building"
         else:
@@ -956,6 +971,7 @@ class World:
         self.group_unload = True        # several Dropships together take U
         self.queue = []                 # when each Dropship in the making is out
         self.buildings = {}             # name -> tile, picked by a click
+        self.flying = set()             # buildings on keys that are in the air
         self.rallies = {}               # building -> its rally tile
         self.money = 1000
         self.build_time = 31.0
@@ -1191,6 +1207,7 @@ class World:
                 self.mode = "mine"
         elif name == "esc":
             assert not (self.building in ("Starport", "Barracks") and self.mode is None
+                        and self.building not in self.flying    # (in the air: making nothing)
                         and (self.queue or self.building == "Barracks")), \
                 "Esc with a building that is making units selected: it cancels one"
             self.mode = {"placing": "menu"}.get(self.mode)
@@ -3497,19 +3514,21 @@ def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):
 
 
 # ------------------------------------------------- the table of answers (step 7.4)
-def test_norway_s_table_of_answers_fits_and_is_written_down_only():
+def test_norway_s_table_of_answers_fits_and_only_finland_acts():
     """Step 7 (docs/adaptive-plan.md): the owner's answers for Norway are a
     table (data/answers_norway.json). It fits Norway's signs, jobs and
-    settings, every row is a proposal not yet confirmed by the owner, and
-    every row is written down only: the log says what comes, the play
-    stays as the script has it."""
+    settings, and every row is a proposal not yet confirmed by the owner.
+    The two Finland rows act (step 7.5); every other row is written down
+    only: the log says what comes, the play stays as the script has it."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
     rows = jobs.answers.situations
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "nothing listed fits"}
-    assert all(s.get("proposed") and s.get("act") is False for s in rows)
+    assert all(s.get("proposed") for s in rows)
+    acting = {s["name"] for s in rows if s.get("act") is not False}
+    assert acting == {"Finland not taken", "Finland taken late"}
     assert any("situations in the table of answers" in l and "proposed" in l for l in w.lines)
 
 
@@ -3567,3 +3586,237 @@ def test_the_signs_of_the_table_are_read_off_norway_s_state():
     assert norway.finland_taken_late(c) is None
     st.finland_clear, st.finland_again_at = True, 160.0
     assert norway.finland_taken_late(c) == "Finland cleared by the second attack"
+
+
+# ------------------------------------------- Finland not taken (step 7.5)
+def finland_lost(monkeypatch, seconds=420, taken_late=False):
+    """The opening in the small game with Germany's red in Finland for
+    good and the army lost there at 1:00: its keys then hold nothing (the
+    game leaves the old selection shown) and the minimap shows none of
+    ours in Finland. The marines and the keying of the next
+    reinforcements stand in for themselves (the World tests the real
+    keying): the marines are ordered every TRAIN_EVERY seconds once the
+    Barracks is down, and the reinforcements put on keys 1 and 2 make an
+    army again. `taken_late`: Finland falls to that second army."""
+    game, m, watch, st = setup(monkeypatch, red_looks=10 ** 6)
+    game.lost_at = 60.0
+    monkeypatch.setattr(norway, "OPENING_TIME", seconds)
+    said, trained, keyed = [], [], []
+    real_log, real_click = game.log, game.click
+
+    def log(text):
+        said.append((game.t, text))
+        real_log(text)
+    game.log = log
+
+    def click(x, y, button="left"):
+        game.clicked.append((game.t, x, y, button))
+        real_click(x, y, button)
+    game.clicked, game.click = [], click
+
+    def train(io, m_, st_, pic, t0):
+        if "Barracks" not in st_.landed or io.now() - st_.trained_at < norway.TRAIN_EVERY:
+            return 0
+        st_.trained_at = io.now()
+        trained.append((io.now(), st_.camp_home or norway.HOME_FIELD))
+        return 5
+    monkeypatch.setattr(norway, "train_marines", train)
+
+    def key_men(io, st_, places):
+        keyed.append((io.now(), tuple(places)))
+        game.lost_at = None
+        if taken_late:
+            game.red_looks = game.attacks + 3
+        st_.army_keys = ["1", "2"]
+        return 2
+    monkeypatch.setattr(norway, "key_men_at", key_men)
+    norway.opening(game, watch, m, st, "first")
+    return game, st, said, trained, keyed
+
+
+def when(said, words, after=-1.0):
+    return next((t for t, text in said if words in text and t > after), None)
+
+
+def test_finland_not_taken_norway_still_does_useful_things_five_minutes_later(monkeypatch):
+    """Step 7.5 (docs/adaptive-plan.md, phase 2's test): Finland is not
+    taken, and five minutes later Norway is still doing useful things.
+    The table's answer acts: the attack stops (no more orders to keys that
+    hold nothing, so whatever happens to be selected is not sent into
+    Finland), whoever is left walks back to Kiruna, the Barracks lands at
+    home by the camp and makes marines that gather at Kiruna, the allies
+    are told, and the army goes again with the next reinforcements (the
+    map's 48 marines at 2:31). That attack is given its 150 s; it does
+    not take Finland either, and the survivors walk back."""
+    game, st, said, trained, keyed = finland_lost(monkeypatch)
+    lines = [text for _, text in said]
+    first = when(said, "jobs: Finland: running -> failed (")
+    deadline = norway.FINLAND_DEADLINE + norway.FINLAND_GRACE
+    assert first is not None and deadline <= first < deadline + 3
+    assert "0 of ours there" in next(l for l in lines if l.startswith("jobs: Finland: running -> failed"))
+    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken' (a proposed answer): ")]
+    assert len(acted) == 2 and not any("written down" in l for l in acted)
+    assert "norway: Finland not taken: 0 men on 0 of the 2 army keys walk back to Kiruna; " \
+        "the Barracks back by the camp" in lines
+    # the attack stops: no order from the failure until the reinforcements
+    again = keyed[0][0]
+    assert not [t for t in game.attack_at if first < t < again]
+    assert not [t for t, l in said if first < t < again and l.startswith("norway: the army attacks")]
+    kiruna = live.minimap_point(norway.KIRUNA[0] * norway.T, norway.KIRUNA[1] * norway.T)
+    assert not [c for c in game.clicked if first < c[0] < again and c[1:] == (*kiruna, "right")]
+    # the Barracks at home, making marines that gather at Kiruna
+    assert "norway: Barracks down at home by the camp (Finland not taken)" in lines
+    bx, by = st.at["Barracks"]
+    assert abs(bx - 126) < 6 and abs(by - 24) < 6 and "Barracks" in st.landed
+    assert trained and trained[0][0] < first + 30
+    assert all(rally == norway.KIRUNA for _, rally in trained)
+    gaps = [b - a for (a, _), (b, _) in zip(trained, trained[1:])]
+    assert max(gaps) < norway.TRAIN_EVERY + 3     # (a pass with a long turn in it)
+    # the allies are told; the second attack with the next reinforcements
+    chat = [l for l in lines if l.startswith("chat to allies: ")]
+    assert chat.count("chat to allies: Norway: Finland not taken. Regrouping at Kiruna.") == 2
+    assert chat.count("chat to allies: Norway: we go again with the next reinforcements.") == 1
+    assert len(keyed) == 1 and keyed[0][1] == (norway.CAMP, norway.KIRUNA)
+    due = (225 + norway.AGAIN_AFTER) / trial.COUNTDOWN_RATE
+    assert due <= again < due + 2
+    assert [t for t in game.attack_at if t > again]
+    second = when(said, "jobs: Finland: running -> failed (", after=again)
+    assert second is not None and second >= again + norway.AGAIN_MOST
+    assert "norway: Finland not taken: 24 men on 2 of the 2 army keys walk back to Kiruna" in lines
+    assert not [t for t in game.attack_at if t > second]
+    assert not [t for t, l in said if t > second and l.startswith("norway: the army attacks")]
+    # five minutes after the first failure: still at work
+    assert [t for t, _ in trained if first + 240 <= t <= first + 300]
+    assert {"Command Center", "Barracks"} <= st.landed and st.depots_ordered
+    assert "Finland failed" in st.jobs.facts()
+    assert not st.finland_clear and "Starport" not in st.landed
+
+
+def test_finland_taken_by_the_second_attack_the_script_goes_on(monkeypatch):
+    """Step 7.5: Finland falls to the second attack. The table's answer
+    for it puts back what the first answer changed: new marines walk to
+    the field in Finland again, money is kept for the Dropships, and the
+    allies are told; the script goes on from there (Russia's Starport,
+    ours down at Murmansk, Shetland). The Barracks stays at home."""
+    game, st, said, trained, keyed = finland_lost(monkeypatch, taken_late=True)
+    lines = [text for _, text in said]
+    cleared = when(said, "norway: Finland cleared of Germany's buildings")
+    assert cleared is not None and cleared > keyed[0][0]
+    assert "jobs: situation 'Finland taken late' (a proposed answer): " \
+        "Finland cleared by the second attack" in lines
+    assert "chat to allies: Norway: Finland taken." in lines
+    assert st.finland_clear and st.camp_home is None and not st.no_dropship_budget
+    assert when(said, "Starport landed at Murmansk", after=cleared) is not None
+    assert all(rally == norway.HOME_FIELD for t, rally in trained if t > cleared + 1)
+    assert all(rally == norway.KIRUNA for t, rally in trained if t < cleared)
+    assert not [l for l in lines if l.startswith("norway: Barracks told to land")
+                and "126, 24" not in l]
+    assert any(l.startswith("norway: opening over after ") for l in lines)
+    assert len([l for l in lines if l.startswith("jobs: Finland: running -> failed")]) == 1
+
+
+def test_the_regroup_orders_only_keys_that_show_men(monkeypatch):
+    """A key whose men are all dead holds nothing, and the game leaves the
+    old selection shown: the regroup reads the screen once it has caught
+    up and orders only men. An SCV at its depot, or a Dropship, left
+    selected is not sent to Kiruna; a key whose men were selected
+    already is ordered all the same."""
+    eyes_on(monkeypatch)
+    kx, ky = norway.KIRUNA
+    units = [("marine", 140 + 0.6 * i, 30.0) for i in range(3)] + \
+        [("scv", 100.0, 40.0), ("dropship", 150.0, 10.0)]
+    w = World(units)
+    w.lag = 0.2                         # (the screen answers late)
+    w.groups["1"], w.groups["2"] = [0, 1, 2], []
+    st = norway.State()
+    st.army_keys = ["1", "2"]
+    for leftover in ([3], [4]):         # the SCV, then the Dropship, selected
+        w.orders, w.sel = [], leftover
+        w.t += 1.0
+        norway._regroup(types.SimpleNamespace(io=w, st=st))
+        moved = [o for o in w.orders if o[0] == "move"]
+        assert len(moved) == 1 and moved[0][1] == (0, 1, 2)
+        tx, ty = moved[0][2]
+        assert abs(tx - kx) <= 2 and abs(ty - ky) <= 2
+        assert w.lines[-1] == "norway: Finland not taken: 3 men on 1 of the 2 army keys " \
+            "walk back to Kiruna"
+    st.army_keys = ["1"]                # its men selected already
+    w.orders, w.sel = [], [0, 1, 2]
+    w.t += 1.0
+    norway._regroup(types.SimpleNamespace(io=w, st=st))
+    assert [o[1] for o in w.orders if o[0] == "move"] == [(0, 1, 2)]
+    st.army_keys = ["2"]                # nobody left: the SCV stays at work
+    w.orders, w.sel = [], [3]
+    w.t += 1.0
+    norway._regroup(types.SimpleNamespace(io=w, st=st))
+    assert w.orders == [] and w.lines[-1].startswith("norway: Finland not taken: 0 men on 0 of")
+    # the Barracks in the air goes back by the camp; shot down, its key
+    # holds nothing and the men above stay shown: they are not sent there.
+    # (The game's card is only the first button: Move, with no panel.)
+    w.card = lambda: types.SimpleNamespace(card=Snap(w).card, kinds=[], sel=[])
+    st.army_keys, st.lifted = ["1"], {"Barracks": 0.0}
+    camp = (*live.minimap_point(*norway.BARRACKS_WAIT), "right")
+    w.building_keys["6"], w.flying = "Barracks", {"Barracks"}
+    w.orders, w.sel, w.building, before = [], [3], None, len(w.clicks)
+    w.t += 1.0
+    norway._regroup(types.SimpleNamespace(io=w, st=st))
+    assert w.clicks[before:].count(camp) == 1
+    assert [o[1] for o in w.orders] == [(0, 1, 2)]
+    assert w.lines[-1].endswith("walk back to Kiruna; the Barracks back by the camp")
+    del w.building_keys["6"]            # shot down
+    w.orders, w.sel, w.building, before = [], [3], None, len(w.clicks)
+    w.t += 1.0
+    norway._regroup(types.SimpleNamespace(io=w, st=st))
+    assert camp not in w.clicks[before:]
+    assert [o[1] for o in w.orders] == [(0, 1, 2)]
+    assert w.lines[-1].endswith("walk back to Kiruna")
+
+
+def test_the_next_reinforcements_are_keyed_men_only(monkeypatch):
+    """The second attack: the men seen at the camp and at Kiruna go on the
+    army keys afresh, box after box; of each box only the men are kept,
+    so the Vultures stay for the mines, and the SCV stays at work."""
+    eyes_on(monkeypatch)
+    cx, cy = norway.CAMP
+    kx, ky = norway.KIRUNA
+    units = [("marine", cx - 3 + 0.6 * (i % 8), cy - 1 + 0.6 * (i // 8)) for i in range(16)] + \
+        [("vulture", cx + 2.5, cy + 0.2), ("vulture", cx + 3.1, cy + 0.2)] + \
+        [("marine", kx - 1 + 0.6 * i, ky) for i in range(4)] + [("scv", kx + 2.0, ky + 0.5)]
+    w = World(units)
+    st = norway.State()
+    n = norway.key_men_at(w, st, (norway.CAMP, norway.KIRUNA))
+    keyed = [i for k in st.army_keys for i in w.groups[k]]
+    assert n == len(st.army_keys) >= 2
+    assert sorted(w.units[i]["kind"] for i in set(keyed)) == ["marine"] * 20
+    assert all(len(w.groups[k]) <= 12 for k in st.army_keys)
+    assert sum(st.army_held.values()) == 20
+
+
+def test_our_men_in_finland_leave_out_kiruna_the_camp_and_our_buildings():
+    """Finland not taken is judged by how few of ours are left in the
+    fight. Finland's box holds Kiruna and the camp, where men wait, and
+    the minimap draws our buildings in our colour, which the watcher
+    takes for units once they have left their place at the start: the
+    Barracks floating over Finland, and wherever one of ours has landed.
+    None of these count."""
+    T = norway.T
+
+    def at(tile, n=3):
+        return blob((tile[0] * T, tile[1] * T), n)
+    fight = at((147, 30))
+    floating = at((norway.BARRACKS_NEAR[0] / T, norway.BARRACKS_NEAR[1] / T))
+    shown = fight | floating | at(norway.KIRUNA) | at(norway.CAMP) | at((133, 44))
+    watch = types.SimpleNamespace(units=lambda pic: set(shown))
+    st = norway.State()
+    c = types.SimpleNamespace(st=st, watch=watch, picture="mm")
+    everything = len(norway.in_box(shown, norway.FINLAND))
+    st.at["Starport"] = (133.0, 44.0)   # (as if one of ours had landed there)
+    # the Barracks has not flown in yet: what is there is taken for men
+    assert norway.ours_in_finland(c) == len(fight | floating)
+    st.barracks_in = True                # now it floats there
+    assert norway.ours_in_finland(c) == len(fight) < everything
+    st.landed.add("Barracks")            # (it landed: it is in st.at instead)
+    st.at["Barracks"] = (143.0, 28.0)
+    assert norway.ours_in_finland(c) == len(fight)
+    assert norway.ours_at(c, norway.AGAIN_AREA) == \
+        len(norway.in_box(at(norway.KIRUNA) | at(norway.CAMP), norway.AGAIN_AREA))

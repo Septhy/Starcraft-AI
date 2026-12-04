@@ -368,9 +368,23 @@ enemy was ordered to do (his commands, with places) is for foresight
   leaves the old selection shown; or the board's alarm); the Dropships
   not back (half or fewer of those that flew, until there are enough
   again).
-- Next: the rows act one at a time, Finland first, each with a test
-  game where that failure is forced; then the defence of home and the
-  points where a long job can be cut into (phase 3).
+- The two Finland rows act (step 7.5, still proposals): phase 2's test
+  passes. In the small simulated game the army is lost in Finland at
+  1:00 and Germany's red stays; at 1:17 the Finland job fails, the
+  attack stops, the regroup orders only keys that still show men (a key
+  whose men are all dead leaves the old selection shown, and an SCV at
+  its depot must not be sent into Finland), the Barracks lands at home
+  by the camp and makes marines that gather at Kiruna, the allies are
+  told, and at 3:01 the next reinforcements are keyed (men only: the
+  Vultures stay for the mines) and go again. Five minutes after the
+  failure Norway is still making marines and holding Kiruna. If the
+  second attack takes Finland, the other row puts back what the first
+  changed and the script goes on (Russia's Starport, Murmansk,
+  Shetland). Up to the moment Finland is known lost, the play is the
+  script's key for key (tested).
+- Next: the other rows act one at a time, each with a test game where
+  that failure is forced; then the defence of home and the points where
+  a long job can be cut into (phase 3).
 
 ## Phase 3: the chooser
 

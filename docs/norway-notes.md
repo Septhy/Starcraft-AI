@@ -1528,3 +1528,57 @@ The situations, how they are known, and the answers proposed:
 
 A row acts only with `"act": true`. That comes one row at a time, each
 with a test game in which its failure is forced, Finland first.
+
+## 4 December 2026: Finland not taken, acted on
+
+The two Finland rows act now (still proposals, flagged in the table).
+In a game where Finland is lost the log says, for example:
+
+    jobs: Finland: running -> failed (4 of Germany's pixels in Finland at 1:17, 0 of ours there (18 at the start))
+    jobs: situation 'Finland not taken' (a proposed answer): 4 of Germany's pixels in Finland at 1:17, 0 of ours there (18 at the start)
+    norway: Finland not taken: 0 men on 0 of the 2 army keys walk back to Kiruna; the Barracks back by the camp
+    norway: Barracks down at home by the camp (Finland not taken)
+    chat to allies: Norway: Finland not taken. Regrouping at Kiruna.
+    chat to allies: Norway: we go again with the next reinforcements.
+    norway: Finland again, with the next reinforcements (2 army keys, 9 of our pixels at the camp and Kiruna)
+
+What it does, and what to look at in the next game that goes wrong:
+
+- **When it is known.** From 1:17 on the clock, with Germany's red
+  still in Finland on two looks and a quarter or less of the army's
+  start left in the fight there; or at 2:30 whatever is left. "Ours in
+  the fight" leaves out Kiruna and the camp (both lie inside Finland's
+  box) and our own buildings: the minimap draws the Barracks floating
+  over Finland in our colour, and the watcher would take it for men.
+  In the five newest games Finland fell between 1:03 and 1:10, so this
+  does not come in a game that goes well. Measured over their pictures:
+  while Germany's red was there, the fewest of ours in the fight was 25
+  to 42 % of the start, at 0:35 to 0:39 as the army came in (from 0:44
+  on, 60 % and more); what is left out at Kiruna, the camp and the
+  floating Barracks came to as much as 50 pixels of the 171.
+- **The regroup.** Each army key is pressed and the screen read once it
+  has caught up; only men are ordered back to Kiruna. A key whose men
+  are all dead holds nothing, and the game leaves the old selection
+  shown: before this, the attack's orders every few seconds went to
+  whatever that was (an SCV at its depot would have walked into
+  Finland). The Barracks, if still in the air, goes back by the camp.
+- **Carrying on.** The Barracks lands at home by the camp (126, 24:
+  untried live) and makes marines, which gather at Kiruna; no money is
+  kept back for Dropships (our Starport lands only after Finland). The
+  depots, the Command Center and the mines go on as before.
+- **Again.** 45 game seconds after the map's 48 marines come to the
+  camp (2:31), once the mines' turn has taken the Vultures and sent the
+  camp's men to Kiruna, the men seen at the camp and at Kiruna are boxed
+  onto the army keys (men only: Vultures, fighters and SCVs stay) and
+  the attack starts again at the Finland spot. It is given 150 s (or
+  less, if few are left after 40 s). Failing again, the survivors walk
+  back and Norway holds Kiruna; it does not go a third time.
+- **Taken late.** New marines walk to the field in Finland again, money
+  is kept for the Dropships, "Norway: Finland taken." is said, and the
+  script goes on: Russia's Starport, ours down at Murmansk, Shetland.
+  The Barracks stays at home.
+
+Still a question for the owner: whether the Barracks should land at
+home at all (the plan's phase 0 said the marines need the Barracks,
+which lands only in Finland), and whether the second attack should
+wait for more than the 48.

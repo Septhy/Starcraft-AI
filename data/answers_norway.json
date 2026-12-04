@@ -1,16 +1,16 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": false is only written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows, from step 7.5); a row with \"act\": false is only written in the log when it comes.",
   "situations": [
     {
       "name": "Finland not taken",
       "proposed": true,
-      "act": false,
+      "act": true,
       "kind": "once",
       "sign": "finland_not_taken",
       "failure_of": "Finland",
-      "known_by": "Finland not clear, the clock past the map's deadline for Helsinki (1:07, when the map gives Germany 24 elite marines there if a building of its stands) and 10 s more, Germany's red in Finland on two looks, and a quarter or less of the army's start left there (or past 2:30, whatever is left). A second attack: the same, from 40 s after it set off, and 150 s after it at the latest.",
+      "known_by": "Finland not clear, the clock past the map's deadline for Helsinki (1:07, when the map gives Germany 24 elite marines there if a building of its stands) and 10 s more, Germany's red in Finland on two looks, and a quarter or less of the army's start left in the fight there (by the minimap: not counting Kiruna, the camp or our buildings) (or past 2:30, whatever is left). A second attack: the same, from 40 s after it set off, and 150 s after it at the latest.",
       "answer": [
         {
           "do": "start",
@@ -43,7 +43,7 @@
           "what": "again_when",
           "to": true,
           "times": 1,
-          "says": "go again with the next reinforcements (data/schedule.json: Norway's 48 marines at 2:31)"
+          "says": "go again with the next reinforcements (data/schedule.json: Norway's 48 marines at the camp at 2:31), once the mines' turn has taken the Vultures and sent the camp's men to Kiruna"
         },
         {
           "do": "start",
@@ -64,7 +64,7 @@
     {
       "name": "Finland taken late",
       "proposed": true,
-      "act": false,
+      "act": true,
       "kind": "once",
       "sign": "finland_taken_late",
       "known_by": "Finland cleared by the second attack.",
