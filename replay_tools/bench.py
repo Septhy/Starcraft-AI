@@ -269,14 +269,17 @@ def bench_one(name, path, keep_log=True):
             return None if i < 0 else clocks[i][1] + (secs - clocks[i][0])
         probe = probe_air if slot == "5" else probe_drops
         said, counts = probe(fights, info["frames"], picture, watch, m)
-        lines += [(game_clock(secs), "reflex", text) for secs, text in said]
+        # (a probe's line is a reflex's, unless it names its kind)
+        lines += [(game_clock(x[0]), x[2] if len(x) > 2 else "reflex", x[1]) for x in said]
         stats.update(counts)
         header.append("# reflexes probed: " + (", ".join(
             f"{k[len('reflex '):]} {v}" for k, v in sorted(counts.items())
             if k.startswith("reflex ")) or "none fired")
             + f" ({counts.get('probed pictures', 0)} pictures"
             + (f" of {counts.get('dogfights', 0)} dogfights)" if slot == "5"
-               else f" of {counts.get('drops', 0)} drops in flight)"))
+               else f" of {counts.get('drops', 0)} drops in flight"
+               + (f", {counts['drop zone looks']} of them looks at the drop zone)"
+                  if "drop zone looks" in counts else ")")))
     stats["looks"] = b.looks
     stats["passed over"] = b.skipped
     stats["seconds"] = round(time.time() - began, 1)
@@ -624,12 +627,15 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     look on toward the city is read off the same picture if it shows
     that place, which it seldom does), or on its minimap (older code).
     The flight is reckoned from when and where it was sent (the recorded
-    U and click) to its arrival over the drop point, and probed from the
-    drop's line. A fire of "lost" ends the flight (the bot would have
-    turned back), and so does one that would have held the Dropships
-    short of the drop point or turned them home (the recording went on
-    to the drop): where they would have waited is said with it.
-    ([(recorder seconds, words)], counts)."""
+    U and click) to its arrival over the drop point, and probed from
+    then (code that looks with the camera: it looks as they go; the
+    recorded bot looked at the zone before its line) or from the drop's
+    line (older code: nothing was judged in between). A fire of "lost"
+    ends the flight (the bot would have turned back), and so does one
+    that would have held the Dropships short of the drop point or turned
+    them home (the recording went on to the drop): where they would have
+    waited is said with it. What each look at the zone reads is said
+    when it changes. ([(recorder seconds, words[, kind])], counts)."""
     from bot import norway
     counts = collections.Counter()
     if not hasattr(norway, "drop_reflexes"):
@@ -680,10 +686,29 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     st.zone_looked, st.russia_most, st.russia_gone = -1e9, 0, 0
     io = ReplayIO()
     refl = norway.drop_reflexes(io, st, mapdata)
-    rested = {}
+    rested, read = {}, None
+    if zoned:
+        counts["drop zone looks"] += 0
+        # (the code under test looks at the zone just after it sends them;
+        # the recorded bot looked in the seconds before: that picture
+        # stands in for the first look, if its view is at the drop point)
+        first = None
+        for frame in frames:
+            secs = frame["seconds"]
+            if t0 - DROP_SENT_WITHIN <= secs <= t0:
+                pic = picture(frame["files"][0])
+                zone = zone_seen(pic, st.drop_at, mapdata, secs) if pic is not None else None
+                first = zone or first
+        if first is not None:
+            counts["drop zone looks"] += 1
+            st.zone_look, st.zone_looked, st.russia_most = first, t0, first.brown
+            read = norway.zone_words(first)
+            said.append((first.at, f"the drop zone at {x}, {y}, looked at as they were sent: "
+                                   f"{read}", "eyes"))
+    start = t0 if zoned else t_line
     for frame in frames:
         secs = frame["seconds"]
-        if not t_line <= secs < t1:
+        if not start <= secs < t1:
             continue
         pic = picture(frame["files"][0])
         if pic is None:
@@ -697,6 +722,10 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
                 counts["drop zone looks"] += 1
                 st.zone_looked, st.zone_look = secs, zone
                 st.russia_most = max(st.russia_most, zone.brown)
+                words = norway.zone_words(zone)
+                if words != read:
+                    read = words
+                    said.append((secs, f"the drop zone at {x}, {y}: {words}", "eyes"))
         look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
                                      all_guns=[], his=(), flying=True, zone=zone)
         fired = None

@@ -277,16 +277,18 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     are not; and men are counted only where the camera sees them. Over a
     recorded flight whose pictures look at the drop zone (a picture is
     taken for one of the bot's looks there, every DROP_LOOK_EVERY seconds,
-    only if its view has the drop point near its middle) a bunker alone
-    by the drop point fires nothing; his men seen round it, many more
-    than ours aboard, fire the wait on the second look, and the bench
-    says where the Dropships would have waited: out of his men's reach
-    (the probe of that flight ends there: the recording went on to the
-    drop). A flight whose pictures look elsewhere is not judged: what
-    the minimap shows of his men is no count. The flight is reckoned
-    from the recorded U and its click, from the rally point (the drop
-    key was pressed), to its arrival over the drop point, and probed
-    from the drop's line."""
+    only if its view has the drop point near its middle; the recorded
+    bot's look in the seconds before it sent them stands in for the
+    look made as they are sent) a bunker alone by the drop point fires
+    nothing; his men seen round it, many more than ours aboard, fire the
+    wait on the second look in flight, and the bench says where the Dropships
+    would have waited: out of his men's reach (the probe of that flight
+    ends there: the recording went on to the drop). What the looks read
+    is said when it changes. A flight whose pictures look elsewhere is
+    not judged: what the minimap shows of his men is no count. The
+    flight is reckoned from the recorded U and its click, from the rally
+    point (the drop key was pressed), to its arrival over the drop
+    point, and probed from when it was sent."""
     from eyes import foes
     log = ("   0.00  playing Norway\n"
            "   1.00  norway: 3 Dropships out, on key 5\n"
@@ -312,15 +314,19 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     lines, stats = bench.bench_one("n1", path)
     assert not [l for l in lines if " reflex " in l]     # (his dots on the minimap: none seen)
     rx, ry = norway.DROP_RALLY
-    sent, line = 1.50 - bench.LOG_AHEAD, 2.00 - bench.LOG_AHEAD
+    sent = 1.50 - bench.LOG_AHEAD
     arrive = sent + ((133 - rx) ** 2 + (91 - ry) ** 2) ** 0.5 / norway.DROP_SPEED
-    probed = [i * 0.5 for i in range(40) if line <= i * 0.5 < arrive]
+    probed = [i * 0.5 for i in range(40) if sent <= i * 0.5 < arrive]
     assert stats["drops"] == 1 and stats["probed pictures"] == len(probed)
-    looks = [probed[0]]
+    looks = [sent]                                       # (the look as they were sent)
     for t in probed:
         if t - looks[-1] >= norway.DROP_LOOK_EVERY:
             looks.append(t)
     assert stats["drop zone looks"] == len(looks) > 5
+    said = [l for l in lines if " eyes " in l and "the drop zone at" in l]
+    assert len(said) == 1 and said[0].endswith(
+        "the drop zone at 133, 91, looked at as they were sent: 0 of his men, 0 tanks, "
+        "0 Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the UK's seen")
     # sixty of his men seen round the drop point
     men[:] = [(mx + dx * 30, my + dy * 30, 1) for dx in range(-5, 5) for dy in range(-3, 3)]
     lines, stats = bench.bench_one("n1", path)
@@ -328,8 +334,8 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     assert len(fired) == 1, fired
     assert "reflex the drop zone not safe: the landing's trade is not ours (" in fired[0]
     assert "24 marine against 62 marine" in fired[0] and "(a bunker as 2 men)" in fired[0]
-    assert stats["drop zone looks"] == 2                 # (two looks running)
-    assert stats["probed pictures"] == sum(1 for t in probed if t <= looks[1])
+    assert stats["drop zone looks"] == 3     # (the one as they were sent, then two running)
+    assert stats["probed pictures"] == sum(1 for t in probed if t <= looks[2])
     qx, qy = (float(v) for v in re.search(r"they would wait at (-?\d+), (-?\d+)",
                                            fired[0]).groups())
     for c, r in his:
@@ -340,6 +346,7 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     view[0] = (at_zone[0] + 10, at_zone[1])
     lines, stats = bench.bench_one("n1", path)
     assert not [l for l in lines if " reflex " in l] and not stats["drop zone looks"]
+    assert not [l for l in lines if "the drop zone at" in l]
 
 
 def test_a_drop_is_reckoned_from_its_recorded_unload():

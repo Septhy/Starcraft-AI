@@ -1861,3 +1861,16 @@ while they wait; its front moved on, and a drop with no Russian there,
 which do not turn home. On a real picture of trial 70's second drop
 zone: Russia's men read (nine within reach), and none of his men on
 Germany's buildings.
+
+On the bench (`replay_tools/bench.py`), code that looks with the camera
+is probed from the moment the Dropships were sent, and a recorded
+picture counts as one of its looks only where its view has the drop
+point in the middle; what each look reads is said when it changes. The
+recorded bot looked at the zone in the seconds before it sent them, so
+that picture stands in for the look made as they are sent. In the
+recordings held, only trial 70's two drops have such a picture: at the
+first drop point (115, 67) the look sees nothing, none of his men and
+none of Russia's; at the second (117, 92) ten of Russia's men and none
+of his. After that the recorded camera was at home, so no reflex can
+be judged in flight, and none fires. Trial 69's look was not at the
+point its drop logged.
