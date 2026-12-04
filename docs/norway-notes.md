@@ -1783,3 +1783,81 @@ allies in chat".
   back, home attacked and the catch-all. The Starport lost and the
   Barracks lost stay proposals: the owner wants them rebuilt (step
   7b.5).
+
+## 4 December 2026: the drop zone looked at with the camera; home when Russia's attack has gone
+
+The owner's answers after step 7 (docs/adaptive-plan.md, step 7b.3):
+"don't count men from mini map dots"; a look every "1.5s should be
+ok"; if Russia's hit dissipates, "it should also leave"; and "No,
+Dropships should not come back and pick up".
+
+- **The Dropships leave at once**, as before, and the drop zone is
+  looked at with the camera as they go: the camera is brought to the
+  drop point, and the picture is read only once the minimap's box shows
+  the view there (within a tile: the game answers a click a little
+  late); if it does not, it is taken again, three times at most
+  (`zone_look`). A look takes about 0.56 s of the game (the clicks and
+  the wait) and about 0.12 s of reading.
+- **Again every 1.5 s** while they fly out and while they wait; none
+  once they are over the drop point. Every sign about the zone is read
+  off the latest look only, each look once.
+- **What a look counts**, within 8 tiles of the drop point: his men,
+  his German Medium Tanks, his Battlecruisers and his fighters, as the
+  eyes read them on the game screen (`foes.read`), and our allies' men
+  (Russia's brown read strictly, the UK's teal: `live.allies_seen`). A
+  circle of 100 pixels round every building the map places, every
+  slot's, is left out (`trial.BUILDING_CLEAR`): lamps and red panels
+  on buildings read as men (in trial 70's looks at Berlin, 3 to 5 of
+  his men a picture on Germany's buildings there).
+- **The landing's trade**: our men aboard and our allies' men seen
+  there, against his men, tanks, Battlecruisers and fighters seen
+  there, and his bunkers still standing there as two men each (whether
+  a bunker stands is still told by the minimap's colour at its place:
+  noticing, not counting men). His Firebats cannot be told from his
+  other men yet, so all count alike. The units' values are the trade's
+  own (the owner: "the current scoring of units should be good as it
+  is now").
+- **The first look sets the aim**: twenty or more of his men and tanks
+  under the drop point, and they are aimed again 6 tiles back, away
+  from the city; a Battlecruiser seen there, and they are aimed under
+  it (the owner's rules, as before). If the look cannot be read they go
+  on to the drop point.
+- **The model's count of the zone is gone** (`team.count_scene`): it
+  read Norway's own marines as Firebats (trial 69) and Russia's men as
+  his (trial 70), and it held an ordered drop 6.5 s while it counted.
+- **Russia's attack gone: home with the men aboard.** A drop made for
+  Russia's word ("gone east", "gone balks"), where three or more of
+  Russia's men were seen at the drop point at this drop, turns home at
+  once, before landing, when fewer than three are seen there and a look
+  7 tiles on toward the city sees fewer than three as well (its front
+  moved on is not its attack gone), on two looks running. The log says,
+  for example:
+
+      reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point and 0 7 tiles on toward Berlin 1000, on 2 looks running (16 were seen there at this drop); the Dropships turn home with the men aboard
+
+  Only before the men are put down: landed men are not picked up
+  again. A drop made for an ally's order ("@N drop") is not turned home
+  so; whether it should be is a question for the owner.
+- **The minimap still notices**, as allowed: where Russia's front is
+  (the drop point), where to wait out of his reach (12 tiles from every
+  one of his units' pixels), whether his bunkers stand, and whether
+  home is attacked. It counts no men.
+
+The numbers are proposals for the owner: three of the allies' men seen
+for the zone to be in sight (`DROP_ALLIES_SEEN`), three of Russia's men
+for its attack to be there and fewer than three for it to be gone
+(`DROP_RUSSIA_THERE`, `DROP_RUSSIA_LEFT`), 7 tiles on toward the city
+(`DROP_AHEAD`), 100 pixels round a building (`trial.BUILDING_CLEAR`),
+twenty under the drop point for 6 tiles back (`DROP_GROUND`,
+`DROP_SHIFT`), three pictures a look and a tile's slack for the view
+(`DROP_LOOK_TRIES`, `VIEW_SLACK`).
+
+Tested in the simulated game, whose eyes now read each side's units in
+the view: a quiet zone, a crowd under the drop point, men far off not
+counted, a Battlecruiser, a look the minimap's box does not confirm;
+the Dropships sent before the look; a bunker alone and his men round
+it; an opening, and none in 90 s; Russia's attack gone on the way and
+while they wait; its front moved on, and a drop with no Russian there,
+which do not turn home. On a real picture of trial 70's second drop
+zone: Russia's men read (nine within reach), and none of his men on
+Germany's buildings.

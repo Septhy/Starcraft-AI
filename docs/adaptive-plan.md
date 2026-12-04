@@ -807,8 +807,7 @@ Each part with its tests, the bench, and a build:
    proposals until 7b.5.
 3. Men counted only where the camera sees them (14): Russia's air,
    and Norway's drop zone looked at with the camera; the drop leaves
-   when Russia's attack there has gone (5). Needs the allies' troops
-   (teal, brown) read on the screen, which no eye does yet.
+   when Russia's attack there has gone (5).
    Russia's air: done. Its trades (the strike, the trade against us,
    a target's, a hop's) count his men read on the screen only
    (`minimap_men` is gone). The bench never had the floor in its
@@ -817,8 +816,23 @@ Each part with its tests, the bench, and a build:
    go rule on 18, bolder, as the floor had counted his tanks and the
    buildings in view as men. What shoots at aircraft and is not read
    (Germany's Dragoon and Heavy MG Infantry, Italy's marines) is left
-   to the hidden-loss reckoning. Norway's drop zone counts minimap
-   pixels until its camera look is built (`norway.MINIMAP_MAN`).
+   to the hidden-loss reckoning.
+   The allies' men on the screen: done (`live.allies_seen`, Russia's
+   brown read strictly and the UK's teal; docs/eyes-notes.md).
+   Norway's drop zone: done (docs/norway-notes.md, "the drop zone
+   looked at with the camera"). The Dropships leave at once; the zone
+   is looked at with the camera as they go and every 1.5 s while they
+   fly out or wait, and the landing's trade is what those looks see
+   within 8 tiles: his men, tanks, Battlecruisers and fighters against
+   ours aboard and our allies' men, a circle round every building of
+   the map left out. The model's count of the zone is gone. The minimap
+   still notices where Russia's front is, where to wait, whether his
+   bunkers stand.
+   The drop leaves when Russia's attack has gone: done. A drop for
+   Russia's word, where three or more of its men were seen at this
+   drop, turns home with the men aboard before landing when fewer than
+   three are seen there and 7 tiles on toward the city, on two looks
+   running. Landed men are not picked up. The numbers are proposals.
 4. Oslo with Germany's Battleships (1): the camera at Oslo, his
    Battleships and the allies' troops read on the screen, and the
    drop at Oslo.
@@ -1105,6 +1119,7 @@ Each step ends with a test game.
    - 7b. **The owner's answers after step 7** (above): the trade without
      shields, twelve Dropships, men counted only where the camera sees
      them, Oslo with Germany's Battleships, lost buildings rebuilt.
+     *The first three built 4 December 2026; not yet played live.*
 8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.

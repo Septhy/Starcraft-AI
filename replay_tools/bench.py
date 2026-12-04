@@ -327,6 +327,7 @@ FOCUS = re.compile(r"^dogfight: focus fire on an? ")
 HIDDEN = re.compile(r"an unseen enemy is reckoned with \((\d+) damage a second\)")
 DROP_GONE = re.compile(r"^norway: drop \d+: (\d+) (?:loaded )?Dropships fly to unload at "
                        r"(-?\d+), (-?\d+) for ")
+DROP_FOR = re.compile(r" for (.+?) \(([^;)]*)[;)]")    # the city and the word (older lines: none)
 DROP_KEY = re.compile(r"Dropships out, on key (\d)")
 CLICK = re.compile(r"^click (\S+) (\d+),(\d+)")
 
@@ -336,7 +337,8 @@ def read_fights(path, slot):
     recorder's seconds (the log's less LOG_AHEAD): the inputs (keys and
     clicks), the dogfights (start, end), the fleet keys, the Scouts last
     counted, the focus fire with its click (Russia); the drops (when, how
-    many flew, the unload point, the drop key) (Norway)."""
+    many flew, the unload point, the drop key, the city and the word it
+    was for, None if the line does not say) (Norway)."""
     out = {"inputs": [], "fights": [], "air_keys": [], "scouts": [], "focus": [], "drops": [],
            "hidden": []}
     log = os.path.join(path, "log.txt")
@@ -378,8 +380,10 @@ def read_fights(path, slot):
                 drop_key = d.group(1)
             d = DROP_GONE.match(text)
             if d:
+                w = DROP_FOR.search(text, d.end() - 5)
                 out["drops"].append((t, int(d.group(1)), int(d.group(2)), int(d.group(3)),
-                                     drop_key))
+                                     drop_key, w.group(1) if w else None,
+                                     w.group(2).strip() if w else None))
     return out
 
 
@@ -584,75 +588,139 @@ def drop_sent(inputs, t, full_spot, rally):
     return t, full_spot
 
 
+ZONE_IN_VIEW = (3.0, 1.0)      # tiles across and down from the middle of the free view
+                               # (where the bot's look at a place brings it) within which a
+                               # recorded picture is taken for a look at the drop zone
+
+
+def zone_seen(pic, point, mapdata, secs):
+    """The drop zone round a tile point read off a recorded picture as
+    the bot's look at it reads it (norway.read_zone), if the picture's
+    view (its minimap's box) has the point within ZONE_IN_VIEW of the
+    middle, where the bot's own look would have put it; else None (the
+    recorded bot was looking elsewhere)."""
+    from bot import norway
+    from eyes import live
+    view = live.view_shown(pic)
+    if view is None:
+        return None
+    sx, sy = live.tile_xy(point[0], point[1], view)
+    mx, my = norway.FREE_MIDDLE
+    if abs(sx - mx) > ZONE_IN_VIEW[0] * live.TILE_PX or \
+            abs(sy - my) > ZONE_IN_VIEW[1] * live.TILE_PX:
+        return None
+    zone = norway.read_zone(pic, view, point, mapdata)
+    zone.at = secs
+    return zone
+
+
 def probe_drops(fights, frames, picture, watch, mapdata):
     """Norway's drop reflexes over every picture of each logged drop's
     flight out, by the signs of the code under test (norway.drop_reflexes)
     with their rests: the Dropships counted on the panel the recording
-    shows, the drop zone judged on its minimap. The flight is reckoned
-    from when and where it was sent (the recorded U and click) to its
-    arrival over the drop point, and probed from the drop's line (the bot
-    looks at nothing in between). A fire of "lost" ends the flight (the
-    bot would have turned back), and so does one that would have held the
-    Dropships short of the drop point (the recording went on to the
-    drop): where they would have waited is said with it. ([(recorder
-    seconds, words)], counts)."""
-    import types
-    from bot import norway, trial
-    from eyes import live
+    shows; the drop zone judged on the pictures that look at it (code
+    with norway.read_zone: one every DROP_LOOK_EVERY seconds, as the bot
+    looks, where the recorded view has the drop point in its middle; the
+    look on toward the city is read off the same picture if it shows
+    that place, which it seldom does), or on its minimap (older code).
+    The flight is reckoned from when and where it was sent (the recorded
+    U and click) to its arrival over the drop point, and probed from the
+    drop's line. A fire of "lost" ends the flight (the bot would have
+    turned back), and so does one that would have held the Dropships
+    short of the drop point or turned them home (the recording went on
+    to the drop): where they would have waited is said with it.
+    ([(recorder seconds, words)], counts)."""
+    from bot import norway
     counts = collections.Counter()
     if not hasattr(norway, "drop_reflexes"):
         return [], counts
+    zoned = hasattr(norway, "read_zone")
     said = []
-    for t_line, n, x, y, key in fights["drops"]:
-        counts["drops"] += 1
-        t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
-                                 getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
-                                 norway.DROP_RALLY)
-        t1 = t0 + ((x - fx) ** 2 + (y - fy) ** 2) ** 0.5 / norway.DROP_SPEED
-        st = norway.State()
-        st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
-        st.drop_at, st.drop_home, st.drop_flew = (float(x), float(y)), (float(x), float(y)), n
-        st.cycle, st.cycle_at = "out", t1 + norway.UNLOAD_TIME
-        st.drop_most, st.drop_counted = None, -1e9
-        st.drop_from, st.drop_sent_at, st.drop_arrive = (fx, fy), t0, t1
-        st.drop_origin = (fx, fy)
-        io = ReplayIO()
-        refl = norway.drop_reflexes(io, st, mapdata)
-        rested = {}
-        for frame in frames:
-            secs = frame["seconds"]
-            if not t_line <= secs < t1:
-                continue
-            pic = picture(frame["files"][0])
-            if pic is None:
-                continue
-            counts["probed pictures"] += 1
-            io.t, io.pic = secs, pic
-            look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
-                                         all_guns=[], his=(), flying=True)
-            fired = None
-            # (a panel that shows no Dropship is what the recorded bot had
-            # selected, not what the code under test would have: no loss)
-            st.drop_none = 0
-            for r in refl.reflexes:
-                if secs - rested.get(r.name, -1e9) < r.rest:
-                    continue
-                words = r.sign(look)
-                if words:
-                    rested[r.name], fired = secs, r.name
-                    counts["reflex " + r.name] += 1
-                    if r.name == "the drop zone not safe" and hasattr(norway, "hold_point"):
-                        # (where the code under test would have had them wait)
-                        his = [live.from_drawn(c, r_) for c, r_ in
-                               trial.enemy_units_px(watch, pic, mapdata)]
-                        guns, _ = trial.guns_standing(watch, pic, mapdata)
-                        qx, qy = norway.hold_point(st.drop_at, (fx, fy), his, guns)
-                        words += f"; they would wait at {qx:.0f}, {qy:.0f}"
-                    said.append((secs, f"{r.name}: {words}"))
-                    break
-            if fired is not None and fired != "an opening at the drop zone":
-                break                   # (the bot would have turned back, or waited)
+    held = getattr(norway, "zone_look", None)
+    if zoned:
+        # (a look the code under test makes elsewhere: what the recorded
+        # picture of the moment shows there, if it shows it)
+        norway.zone_look = lambda io_, st_, m_, point, label="", keep=False: \
+            zone_seen(io_.pic, point, m_, io_.t)
+    try:
+        for drop in fights["drops"]:
+            probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, counts)
+    finally:
+        if zoned:
+            norway.zone_look = held
     return said, counts
+
+
+def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, counts):
+    """probe_drops for one drop (a line of read_fights' drops)."""
+    import types
+    from bot import norway, trial
+    from eyes import live
+    t_line, n, x, y, key = drop[:5]
+    city, why = drop[5:7] if len(drop) >= 7 else (None, None)
+    counts["drops"] += 1
+    t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
+                             getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
+                             norway.DROP_RALLY)
+    t1 = t0 + ((x - fx) ** 2 + (y - fy) ** 2) ** 0.5 / norway.DROP_SPEED
+    st = norway.State()
+    st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
+    st.drop_at, st.drop_home, st.drop_flew = (float(x), float(y)), (float(x), float(y)), n
+    if city and zoned:
+        # (the city's place, for the look on toward it; the word, for
+        # the sign that Russia's attack there has gone)
+        c = next((p for p in mapdata["places"] if p["name"] == city), None)
+        if c is not None:
+            st.drop_home = (c["x"] / 32, c["y"] / 32)
+        st.last_go = (city, t_line, why)
+    st.cycle, st.cycle_at = "out", t1 + norway.UNLOAD_TIME
+    st.drop_most, st.drop_counted = None, -1e9
+    st.drop_from, st.drop_sent_at, st.drop_arrive = (fx, fy), t0, t1
+    st.drop_origin = (fx, fy)
+    st.zone_looked, st.russia_most, st.russia_gone = -1e9, 0, 0
+    io = ReplayIO()
+    refl = norway.drop_reflexes(io, st, mapdata)
+    rested = {}
+    for frame in frames:
+        secs = frame["seconds"]
+        if not t_line <= secs < t1:
+            continue
+        pic = picture(frame["files"][0])
+        if pic is None:
+            continue
+        counts["probed pictures"] += 1
+        io.t, io.pic = secs, pic
+        zone = None
+        if zoned and secs - st.zone_looked >= norway.DROP_LOOK_EVERY:
+            zone = zone_seen(pic, st.drop_at, mapdata, secs)
+            if zone is not None:
+                counts["drop zone looks"] += 1
+                st.zone_looked, st.zone_look = secs, zone
+                st.russia_most = max(st.russia_most, zone.brown)
+        look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
+                                     all_guns=[], his=(), flying=True, zone=zone)
+        fired = None
+        # (a panel that shows no Dropship is what the recorded bot had
+        # selected, not what the code under test would have: no loss)
+        st.drop_none = 0
+        for r in refl.reflexes:
+            if secs - rested.get(r.name, -1e9) < r.rest:
+                continue
+            words = r.sign(look)
+            if words:
+                rested[r.name], fired = secs, r.name
+                counts["reflex " + r.name] += 1
+                if r.name == "the drop zone not safe" and hasattr(norway, "hold_point"):
+                    # (where the code under test would have had them wait)
+                    his = [live.from_drawn(c, r_) for c, r_ in
+                           trial.enemy_units_px(watch, pic, mapdata)]
+                    guns, _ = trial.guns_standing(watch, pic, mapdata)
+                    qx, qy = norway.hold_point(st.drop_at, (fx, fy), his, guns)
+                    words += f"; they would wait at {qx:.0f}, {qy:.0f}"
+                said.append((secs, f"{r.name}: {words}"))
+                break
+        if fired is not None and fired != "an opening at the drop zone":
+            break                   # (the bot would have turned back, or waited)
 
 
 def _work(job):

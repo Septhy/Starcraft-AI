@@ -30,7 +30,7 @@ Russia bot's (bot/trial.py); nothing of Russia's play is changed.
 """
 import types
 
-from eyes import live
+from eyes import foes, live
 from bot import board as situation
 from bot import jobs as job_rules
 from bot import reflexes as reflex_rules
@@ -335,6 +335,11 @@ class State:
         self.drop_counted = self.drop_key_at = -1e9
         self.drop_shown = None          # the Dropships the flight's key showed then
         self.zone_bad = self.zone_good = 0
+        # the camera's looks at the drop zone (step 7b.3): the last one, when
+        # one was last tried, the most of Russia's men one saw there at this
+        # drop, and the looks running that found Russia's attack gone
+        self.zone_look, self.zone_looked = None, -1e9
+        self.russia_most = self.russia_gone = 0
         self.hold_at, self.hold_since, self.hold_from = None, -1e9, None
         self.wait_until = None          # the drop's one deadline for its waits
         self.drop_reflexes = None
@@ -3134,41 +3139,111 @@ def drop_point(watch, picture, mapdata, city):
     return point, len(theirs)
 
 
-DROP_FIREBATS = 3              # enemy Firebats in view of the drop zone: too many
-DROP_GROUND = 20               # enemy ground units there in all: too many
+DROP_GROUND = 20               # his ground units in the drop zone: too many (the
+                               # owner's rule says "above all Firebats", but the
+                               # eyes do not tell his Firebats from his men yet:
+                               # all count alike)
 DROP_SHIFT = 6                 # tiles the drop is moved back, away from the city
+# The camera at the drop zone (step 7b.3 of docs/adaptive-plan.md): the
+# owner, 4 December 2026, "don't count men from mini map dots". The men at
+# the drop zone, his and our allies', are counted only where the camera
+# sees them; the minimap still says where to look (Russia's front, the
+# drop point) and where the Dropships keep off his units while they wait.
+DROP_LOOK_EVERY = 1.5          # seconds between looks at the drop zone while the
+                               # Dropships fly out or wait (the owner, 4 December
+                               # 2026: "1.5s should be ok")
+DROP_LOOK_TRIES = 3            # pictures taken for one look at most, until one
+                               # shows the view clicked for
+VIEW_SLACK = 1.0               # tiles the minimap's view box may be off that view
+
+
+def zone_look(io, st, mapdata, point, label="drop-look", keep=False):
+    """The camera at the drop zone: the view moved so that the tile point
+    comes to the free middle of the screen, a picture taken once it shows
+    that view (as the minimap's view box says: the game moves the view a
+    little late, and the flight's count may have jumped it to the
+    Dropships; never a picture of somewhere else), and what it shows read
+    (read_zone), with the time of the picture. None if no picture showed
+    the view."""
+    clear_modes(io)
+    view = look(io, point[0], point[1])
+    for _ in range(DROP_LOOK_TRIES):
+        pic = io.shot(label, keep=keep)
+        at = io.now()
+        shown = live.view_shown(pic) if pic is not None else None
+        if shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
+                abs(shown[1] - view[1]) <= VIEW_SLACK:
+            zone = read_zone(pic, view, point, mapdata)
+            zone.at = at
+            return zone
+        io.sleep(0.1)
+    return None
+
+
+def read_zone(pic, view, point, mapdata):
+    """What a picture of the drop zone shows within DROP_ZONE_REACH of the
+    drop point (a tile point; `view` the picture's top-left tile): his
+    men, machines, Battlecruisers and fighters, as the eyes read them
+    (eyes/foes.py: Germany's), and our allies' men, Russia's brown and
+    the UK's teal (live.allies_seen); none of it in the circles round the
+    buildings the map places (trial 70: Germany's buildings at Berlin
+    read as 3 to 5 of his men)."""
+    sx, sy = live.tile_xy(point[0], point[1], view)
+    reach = DROP_ZONE_REACH * live.TILE_PX
+    skip = trial.buildings_on_view(mapdata, view)
+
+    def near(x, y):
+        return (x - sx) ** 2 + (y - sy) ** 2 <= reach ** 2
+
+    def free(x, y):
+        return near(x, y) and not any((x - cx) ** 2 + (y - cy) ** 2 <= r * r
+                                      for cx, cy, r in skip)
+    seen = foes.read(pic, skip)
+    allies = live.allies_seen(pic)
+    ships = sorted(((x, y) for x, y, k in seen.bodies if near(x, y) for _ in range(k)),
+                   key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
+    return types.SimpleNamespace(
+        at=None, view=view, point=tuple(point),
+        men=sum(k for x, y, k in seen.soldiers if near(x, y)),
+        tanks=sum(m[2] for m in seen.machines if near(m[0], m[1])),
+        ships=ships,
+        fighters=sum(k for x, y, k in seen.flyers if near(x, y)),
+        brown=sum(1 for x, y in allies.get("brown", ()) if free(x, y)),
+        teal=sum(1 for x, y in allies.get("teal", ()) if free(x, y)))
+
+
+def zone_words(zone):
+    """A look at the drop zone in words, for the log."""
+    his = (f"{zone.men} of his men, {zone.tanks} tanks, {len(zone.ships)} "
+           f"Battlecruisers, {zone.fighters} fighters")
+    return f"{his}; {zone.brown} of Russia's men and {zone.teal} of the UK's seen"
 
 
 def judge_drop(io, mapdata, st, point, city):
-    """The owner's rules for the drop zone, in a first form: the place is
-    looked at and the model counts what stands there. Under Germany's
-    Battlecruisers if there are any; not among many enemy ground troops,
-    above all Firebats: then the drop goes some tiles back. Returns the
-    point to use and a word for the log."""
-    ears = st.ears
-    if ears is None or not hasattr(ears, "count_scene"):
+    """The owner's rules for the drop zone, as the camera sees it: under
+    Germany's Battlecruisers if there are any; not among many of his
+    ground troops (then the drop goes DROP_SHIFT tiles back, away from
+    the city). The place is looked at (zone_look) and the eyes read it;
+    the model that counted it before misread both drop zones it was
+    shown (trial 69: three of Norway's own men as Firebats; trial 70:
+    Russia's men as his) and held an ordered drop 6.5 s. Returns the
+    point to use and a word for the log; the look is the drop's first
+    (st.zone_look)."""
+    zone = zone_look(io, st, mapdata, point, label="drop-zone", keep=True)
+    st.zone_look = zone
+    if zone is None:
         return point, "not looked at"
-    clear_modes(io)
-    view = look(io, point[0], point[1])
-    pic = io.shot("drop-zone")          # (kept: to check the count against)
-    scene = ears.count_scene(pic) if pic is not None else None
-    if scene is None:
-        return point, "could not be counted"
-    ground = scene["firebats"] + scene["infantry"] + scene["vehicles"]
-    said = (f"{scene['firebats']} Firebats, {scene['infantry']} infantry, "
-            f"{scene['vehicles']} vehicles, {scene['fighters']} fighters, "
-            f"{len(scene['battlecruisers'])} Battlecruisers, "
-            f"{scene['allies']} of ours seen")
-    if scene["firebats"] >= DROP_FIREBATS or ground >= DROP_GROUND:
+    said = zone_words(zone)
+    if zone.men + zone.tanks >= DROP_GROUND:
         c = trial.place(mapdata, city)
         cx, cy = c["x"] / T, c["y"] / T
         d = ((point[0] - cx) ** 2 + (point[1] - cy) ** 2) ** 0.5 or 1.0
         back = (point[0] + (point[0] - cx) / d * DROP_SHIFT,
                 point[1] + (point[1] - cy) / d * DROP_SHIFT)
         return back, said + f": too many under it, {DROP_SHIFT} tiles back"
-    if scene["battlecruisers"]:
-        bx, by = scene["battlecruisers"][0]
-        under = (view[0] + bx / live.TILE_PX, view[1] + by / live.TILE_PX)
+    if zone.ships:
+        bx, by = zone.ships[0]          # (the one nearest the drop point)
+        under = (zone.view[0] + bx / live.TILE_PX, zone.view[1] + by / live.TILE_PX)
         return under, said + ": under a Battlecruiser"
     return point, said
 
@@ -3325,6 +3400,7 @@ def launch(io, watch, mapdata, st, picture):
     if not sent:
         return False
     held = io.now() - st.drop_key_at <= 1.0     # (those sent still selected)
+    st.zone_look = None
     (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city)
     (qx, qy), moved = to_land((qx, qy), home)
     if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 >= REAIM:
@@ -3354,6 +3430,11 @@ def launch(io, watch, mapdata, st, picture):
     st.drop_from = st.drop_origin = start
     st.drop_most, st.drop_counted = None, io.now() - DROP_COUNT_EVERY
     st.drop_lost_seen = st.drop_none = st.zone_bad = st.zone_good = 0
+    # (the look made at launch is the drop's first: the next one in
+    # DROP_LOOK_EVERY seconds; Russia's men it saw there are its attack)
+    st.zone_looked = io.now()
+    st.russia_most = st.zone_look.brown if st.zone_look is not None else 0
+    st.russia_gone = 0
     st.hold_at, st.hold_from, st.wait_until, st.turned_back = None, None, None, False
     # (a drop made again, once, for the word before: not again after it)
     again = st.go[2] == "again"
@@ -3409,15 +3490,23 @@ def fewest_to_go(st, why):
 # his marines and Firebats the main one; when the drop zone is not safe,
 # wait for another opening. So the landing is a trade (bot/trade.py): our
 # men aboard, and our allies' men near the drop point, against his men
-# there as his units on the minimap show them, a bunker counted as a few
-# men and a turret not at all (it cannot fire on men).
+# there, a bunker counted as a few men and a turret not at all (it cannot
+# fire on men). Since step 7b.3 the men on both sides are those the camera
+# sees at the drop zone (zone_look, every DROP_LOOK_EVERY seconds), never
+# the minimap's dots (the owner, 4 December 2026); and a drop made for
+# Russia's word turns home at once when Russia's attack there has gone
+# (the owner: "if Russia hits happens to dissipate that it should also
+# leave"), before the men are put down: once down, they are not fetched.
 DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
                                # and our allies', count in the landing
-MINIMAP_MAN = 1.0              # the men a unit's pixel on the minimap stands
-                               # for here (until the drop zone is looked at with
-                               # the camera, step 7b.3 of docs/adaptive-plan.md:
-                               # the owner, 4 December 2026, "don't count men
-                               # from mini map dots"; Russia's air no longer does)
+DROP_ALLIES_SEEN = 3           # of our allies' men seen in the drop zone: it is
+                               # in their sight (one or two may be misread)
+DROP_RUSSIA_THERE = 3          # of Russia's men seen there at a look: its attack
+                               # is at the drop point
+DROP_RUSSIA_LEFT = 3           # fewer than this seen there, and DROP_AHEAD tiles
+                               # on toward the city: its attack there has gone
+DROP_AHEAD = 7                 # tiles toward the city the second look goes (its
+                               # front may have moved on, not gone)
 DROP_TAKE = 1.2                # the landing's trade, to land after a wait
 DROP_KEEP = 1.0                # below it, on the way: wait for an opening
                                # (as Russia's air goes in and stays: proposals)
@@ -3516,65 +3605,49 @@ def where_flying(st, now):
     return along(st.drop_from or DROP_RALLY, st.drop_at, st.drop_sent_at, now)
 
 
-def allied_units_px(watch, picture, mapdata):
-    """Our allies' units on the minimap (drawn pixels): Britain's and
-    France's colours, Russia's brown read as strictly as the board and
-    the drop point read it (the land is brownish too: taken loosely, bare
-    land was taken for Russian men by the drop zone, the review), the
-    buildings they start with left out (a city's buildings are no men)."""
-    if watch is None or picture is None:
-        return set()
-    try:
-        out = set(watch.others(picture, [s for s in BOARD_ALLIES if s not in RUSSIA]))
-        out |= set(watch.russia(picture) if hasattr(watch, "russia")
-                   else watch.others(picture, RUSSIA))
-    except Exception:
-        return set()
-    return out - trial.slot_building_pixels(mapdata, BOARD_ALLIES)
-
-
-def zone_trade(st, watch, picture, mapdata, now):
-    """The landing at the drop point taken now, as a trade: (what he would
-    lose for what we would, in words, whether the drop zone is in sight,
-    his men there as map points). Our men are those reckoned aboard the
-    Dropships still flying (a seat a marine, no more than were seen or
-    sent aboard); our allies' and his are their units on the minimap
-    within DROP_ZONE_REACH of the point, a man to a pixel
-    (MINIMAP_MAN), the buildings they start with and the beacons
-    left out; a standing bunker there counts as DROP_BUNKER_MEN of his
-    men."""
+def bunkers_by(st, watch, picture, mapdata):
+    """His bunkers standing within DROP_ZONE_REACH of the drop point: those
+    the map places there whose place still shows his colour on the
+    minimap (a building noticed, not men counted)."""
     px, py = st.drop_at
     reach = DROP_ZONE_REACH * T
-
-    def near(pixels, within):
-        pts = [live.from_drawn(c, r) for c, r in pixels]
-        return [(x, y) for x, y in pts
-                if (x - px * T) ** 2 + (y - py * T) ** 2 <= within ** 2]
-    his_here = near(trial.enemy_units_px(watch, picture, mapdata), reach)
-    allies = near(allied_units_px(watch, picture, mapdata), reach)
     _, guns = trial.guns_standing(watch, picture, mapdata)
-    bunkers = sum(1 for g in guns if trial.gun_kind(mapdata, g) == "bunker"
-                  and (g[0] - px * T) ** 2 + (g[1] - py * T) ** 2 <= reach ** 2)
+    return sum(1 for g in guns if trial.gun_kind(mapdata, g) == "bunker"
+               and (g[0] - px * T) ** 2 + (g[1] - py * T) ** 2 <= reach ** 2)
+
+
+def zone_trade(st, zone, now, bunkers=0):
+    """The landing at the drop point taken now, as a trade, from a look at
+    the drop zone (zone_look): (what he would lose for what we would, in
+    words, whether the drop zone is in sight). Ours are the men reckoned
+    aboard the Dropships still flying (a seat a marine, no more than were
+    seen or sent aboard) and our allies' men the look saw there; his are
+    the men, machines (his German Medium Tanks), Battlecruisers and
+    fighters it saw there, and `bunkers` standing there, DROP_BUNKER_MEN
+    of his men each. In sight: the Dropships within DROP_SIGHT of the
+    point, or DROP_ALLIES_SEEN of our allies' men seen there (what the
+    camera shows of a place nobody of ours sees is nothing)."""
+    px, py = st.drop_at
     ships = st.drop_last if st.drop_last is not None else st.drop_flew
     aboard = ships * DROP_SEATS if st.drop_men is None else \
         min(ships * DROP_SEATS, st.drop_men)
-    ours = {"marine": aboard + int(len(allies) * MINIMAP_MAN)}
-    theirs = {"marine": int(len(his_here) * MINIMAP_MAN) + bunkers * DROP_BUNKER_MEN}
+    allies = zone.brown + zone.teal
+    ours = {"marine": aboard + allies}
+    theirs = {"marine": zone.men + bunkers * DROP_BUNKER_MEN, "dragoon": zone.tanks,
+              "battlecruiser": len(zone.ships), "messerschmitt": zone.fighters}
     theirs = {k: n for k, n in theirs.items() if n}
     if not ours["marine"]:
-        return 0.0, "no men of ours", False, his_here
+        return 0.0, "no men of ours", False
     if not theirs:
-        q, said = 99.0, "none of his men near the drop point"
+        q, said = 99.0, "none of his men seen near the drop point"
     else:
         r = trades.engage(ours, theirs, ("marine",))
         q, said = trades.ratio(r), trades.words(ours, theirs, r)
         if bunkers:
             said += f" (a bunker as {DROP_BUNKER_MEN} men)"
     sx, sy = where_flying(st, now)
-    sight = (DROP_SIGHT * T) ** 2
-    seen = (sx - px) ** 2 + (sy - py) ** 2 <= DROP_SIGHT ** 2 or \
-        any((x - px * T) ** 2 + (y - py * T) ** 2 <= sight for x, y in allies)
-    return q, said, seen, his_here
+    seen = (sx - px) ** 2 + (sy - py) ** 2 <= DROP_SIGHT ** 2 or allies >= DROP_ALLIES_SEEN
+    return q, said, seen
 
 
 def hold_point(point, start, his, guns):
@@ -3627,11 +3700,27 @@ def turn_home(io, st, words):
     return words
 
 
+RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
+
+
+def ahead_of(st):
+    """The tile point DROP_AHEAD tiles on from the drop point toward the
+    city the drop is for (all the way, if it is nearer); None if the drop
+    point is the city."""
+    (px, py), (cx, cy) = st.drop_at, st.drop_home or st.drop_at
+    d = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
+    if d < 1:
+        return None
+    k = min(DROP_AHEAD, d) / d
+    return px + (cx - px) * k, py + (cy - py) * k
+
+
 def drop_reflexes(io, st, mapdata):
     """The drop's reflexes, most important first: Dropships lost on the
-    way (the rest turn back home), the landing's trade not ours on the
-    way (they wait short of the drop point, out of his reach) and, while
-    they wait, an opening (they land). One set a game."""
+    way (the rest turn back home), Russia's attack at the drop point gone
+    (they turn home with the men aboard), the landing's trade not ours on
+    the way (they wait short of the drop point, out of his reach) and,
+    while they wait, an opening (they land). One set a game."""
     if st.drop_reflexes is not None:
         return st.drop_reflexes
 
@@ -3641,13 +3730,14 @@ def drop_reflexes(io, st, mapdata):
             return None
         st.drop_counted = look.now
         n = dropships_on_key(io, st)    # (they stay selected for the answer)
-        look.at = io.now()              # (the panel read is this sign's look)
+        read = io.now()                 # (the panel read is this sign's look)
         if n is None:
             # (their key shows no Dropship, its old selection still on the
             # panel: all of them lost, the review; two counts running)
             st.drop_none += 1
             if st.drop_none < DROP_AGREE:
                 return None
+            look.at = read
             return (f"none of the {st.drop_flew or st.drop_most or 0} Dropships "
                     f"that flew shows on their key ({st.drop_none} counts running)")
         st.drop_none = 0
@@ -3664,6 +3754,7 @@ def drop_reflexes(io, st, mapdata):
         st.drop_lost_seen += 1          # (two counts running: one misread is no loss)
         if st.drop_lost_seen < DROP_AGREE:
             return None
+        look.at = read
         return (f"{gone} of the {flew} Dropships that flew lost on the way "
                 f"({most} to {n} on their key)")
 
@@ -3671,10 +3762,43 @@ def drop_reflexes(io, st, mapdata):
         return turn_home(io, st, "the drop is over" if st.drop_none >= DROP_AGREE
                          else "the rest turn back home")
 
-    def not_safe(look):
-        if st.cycle != "out" or not look.flying or look.picture is None:
+    def russia_gone(look):
+        # (a drop for Russia's word, Russia's men seen at the drop point at
+        # this drop, and now fewer than DROP_RUSSIA_LEFT seen there and on
+        # toward the city, on looks running; before the men are put down.
+        # An ally's order is not left for it: whether it should be is the
+        # owner's to say)
+        zone = look.zone
+        if zone is None or not (look.flying or st.cycle == "hold") or \
+                not st.last_go or st.last_go[2] not in RUSSIA_WORDS or \
+                st.russia_most < DROP_RUSSIA_THERE:
             return None
-        q, said, _, _ = zone_trade(st, look.watch, look.picture, mapdata, look.now)
+        if zone.brown >= DROP_RUSSIA_LEFT:
+            st.russia_gone = 0
+            return None
+        ahead = ahead_of(st)
+        far = zone_look(io, st, mapdata, ahead, label="drop-ahead") if ahead else zone
+        if far is None:
+            return None                 # (not looked at: neither way)
+        if far.brown >= DROP_RUSSIA_LEFT:
+            st.russia_gone = 0          # (its front has moved on, not gone)
+            return None
+        st.russia_gone += 1
+        if st.russia_gone < DROP_AGREE:
+            return None
+        st.russia_gone = 0
+        return (f"{zone.brown} of Russia's men seen at the drop point and {far.brown} "
+                f"{DROP_AHEAD} tiles on toward {st.last_go[0]}, on {DROP_AGREE} looks "
+                f"running ({st.russia_most} were seen there at this drop)")
+
+    def go_home(look):
+        return turn_home(io, st, "the Dropships turn home with the men aboard")
+
+    def not_safe(look):
+        if st.cycle != "out" or not look.flying or look.zone is None:
+            return None
+        q, said, _ = zone_trade(st, look.zone, look.now,
+                                bunkers_by(st, look.watch, look.picture, mapdata))
         st.zone_bad = st.zone_bad + 1 if q < DROP_KEEP else 0
         if st.zone_bad < DROP_AGREE:
             return None
@@ -3709,9 +3833,10 @@ def drop_reflexes(io, st, mapdata):
                 f"another opening ({max(0.0, st.wait_until - io.now()):.0f} s at most)")
 
     def opening(look):
-        if st.cycle != "hold" or look.picture is None:
+        if st.cycle != "hold" or look.zone is None:
             return None
-        q, said, seen, _ = zone_trade(st, look.watch, look.picture, mapdata, look.now)
+        q, said, seen = zone_trade(st, look.zone, look.now,
+                                   bunkers_by(st, look.watch, look.picture, mapdata))
         if not seen:                    # (what is not seen is no opening)
             st.zone_good = 0
             return None
@@ -3743,6 +3868,8 @@ def drop_reflexes(io, st, mapdata):
 
     st.drop_reflexes = reflex_rules.Reflexes(io, [
         reflex_rules.Reflex("Dropships lost on the way", lost, turn_back, rest=5.0),
+        reflex_rules.Reflex("Russia's attack at the drop point gone", russia_gone,
+                            go_home, rest=5.0),
         reflex_rules.Reflex("the drop zone not safe", not_safe, wait_short, rest=5.0),
         reflex_rules.Reflex("an opening at the drop zone", opening, land, rest=5.0),
     ])
@@ -3752,14 +3879,26 @@ def drop_reflexes(io, st, mapdata):
 def drop_reflex_step(io, watch, mapdata, st, picture):
     """The drop's reflexes, once a turn of the main loop while the
     Dropships fly out (until they should be over the drop point) or wait
-    for an opening."""
+    for an opening. First, every DROP_LOOK_EVERY seconds, a look at the
+    drop zone with the camera (zone_look): the signs about the zone are
+    read off that look only, each look once (none in a turn without
+    one); none once the Dropships are over the drop point."""
     if st.cycle not in ("out", "hold") or st.drop_at is None:
         return None
     arrive = st.drop_arrive if st.drop_arrive > 0 else st.cycle_at - UNLOAD_TIME
     now = io.now()
+    zone = None
+    if (st.cycle == "hold" or now < arrive) and now - st.zone_looked >= DROP_LOOK_EVERY:
+        st.zone_looked = now
+        zone = zone_look(io, st, mapdata, st.drop_at)
+        if zone is not None:
+            st.zone_look = zone
+            st.russia_most = max(st.russia_most, zone.brown)
+    now = io.now()
     look = types.SimpleNamespace(
-        at=st.picture_at if 0 <= now - st.picture_at <= 5 else now,
-        now=now, watch=watch, picture=picture, his=(),
+        at=zone.at if zone is not None else
+        st.picture_at if 0 <= now - st.picture_at <= 5 else now,
+        now=now, watch=watch, picture=picture, his=(), zone=zone,
         flying=st.cycle == "out" and now < arrive)
     return drop_reflexes(io, st, mapdata).check(look)
 
@@ -5446,7 +5585,10 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         mapdata, watch, first, SLOT, BOARD_HOSTILE, BOARD_ALLIES,
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st, mapdata), round_of=trial.round_timer,
-        schedule=timetable.load(), quick=True)     # (quick looks: home attacked)
+        schedule=timetable.load(), quick=True,     # (quick looks: home attacked)
+        # (the map's buildings are no men where the camera looks: Germany's
+        # at Berlin were read as his men while Norway looked at a drop zone)
+        skip_of=lambda cam: trial.buildings_on_camera(mapdata, cam))
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

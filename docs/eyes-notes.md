@@ -13,10 +13,10 @@ recorder's (minutes:seconds into the game).
 | Our men on the screen | orange shoulder pads (`live.men_seen`) | trial 68: 56 of about 60 | Norway's boxes |
 | Our allies' men on the screen | Russia's brown and the UK's teal pads (`live.allies_seen`; the colours are data, `live.TEAM_COLOURS`) | see "Our allies on the screen" below | Norway's drop zone |
 | What a selection holds | the small pictures on the panel (`live.frame_kinds`) | eight kinds | Norway's loading, Russia's fleet |
-| Germany's Battlecruisers | solid blocks of red paint, a row of pods (`foes.ships`) | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46 | the fleet's strike |
-| Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike |
-| Germany's fighters (gold Scouts) | red paint with gold on its rim (`foes.craft`) | fitted: 68 of 78 bodies read, none of 145 other red things. Held out: 61 read, 60 of them Scouts, one a Dragoon | the fleet's strike; the board |
-| Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board only |
+| Germany's Battlecruisers | solid blocks of red paint, a row of pods (`foes.ships`) | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46 | the fleet's strike; Norway's drop zone |
+| Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike; Norway's drop zone |
+| Germany's fighters (gold Scouts) | red paint with gold on its rim (`foes.craft`) | fitted: 68 of 78 bodies read, none of 145 other red things. Held out: 61 read, 60 of them Scouts, one a Dragoon | the fleet's strike; the board; Norway's drop zone |
+| Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board; Norway's drop zone |
 | Italy's tanks | the same in blue | fitted: 33 of 45, none of 36 other blue things. Held out: 30 read, 28 tanks and two a building with blue panels | the board only |
 | Minerals, supply, the game clock | the digits (`eyes/numbers.py`, `eyes/clock.py`) | in use since the first trials | everything |
 
@@ -104,6 +104,32 @@ trim or a ship's pods count as one or two men).
 All were measured on the recorder's JPEG pictures; the bot reads its
 own lossless shots, so the first drops played will be checked against
 the pictures they keep.
+
+## A look's picture, and the buildings left out (4 December 2026)
+
+Norway's drop zone is counted only where the camera sees it (the owner:
+"don't count men from mini map dots"), on looks the bot makes there.
+
+- **Where the view is, as a look gives it** (`live.view_shown`): the
+  minimap's view box read off a picture, as the top-left tile the look
+  at a place returns (`live.view_after_click`). The box's middle lies
+  13.0 tiles across and 5.2 down from that tile (`live.VIEW_MIDDLE`;
+  trial 70, two views after a click: 12.9 to 13.1 across, 5.1 to 5.2
+  down). A look at the drop zone is read only once the box shows the
+  view there, within a tile (the game answers a click a little late);
+  otherwise the picture is taken again, three times at most.
+- **Buildings are no men.** Lamps and red panels on buildings read as
+  men: in trial 70's looks at Berlin, 3 to 5 of his men a picture on
+  Germany's buildings, none of them 80 pixels or more from a building's
+  place. So a circle of 100 pixels round every building and structure
+  the map places, every slot's, is left out of the count
+  (`trial.BUILDING_CLEAR`, `trial.buildings_on_view`), and out of
+  Norway's board's counts on the screen (Russia's board leaves out its
+  own buildings, as before). A man standing by a building is not
+  counted either: the circles cover about a fifth of that view.
+- **What a look reads**, within 8 tiles of the drop point: his men,
+  tanks, Battlecruisers and fighters (`foes.read`) and our allies' men
+  (`live.allies_seen`), about 0.12 s a picture.
 
 ## Seen in the recordings, not yet read
 
@@ -208,10 +234,13 @@ The plan's measure: every fact read in under a tenth of a second.
 | Minerals, supply | 13 ms each | under 1 ms each |
 | Where the view is (`camera_from_minimap`) | 21 ms | 2.5 ms |
 | The enemy on the game screen (`foes.read`), with fighters and tanks added | 70 ms | 75 ms |
+| Our allies' men on the screen (`live.allies_seen`, both colours; Norway's own men read the same way) | 150 ms | 52 ms |
 | A whole look of the board without the game screen | - | 5 ms |
 
 The first three turned the whole screen into numbers before cutting
-their part out; they cut first now. The same numbers come out (checked
+their part out; they cut first now. So do the pads of each side's men
+(`live.team_pads`), in 16-bit numbers: on 300 recorded pictures every
+colour's pixels came out the same. The same numbers come out (checked
 on 718 pictures for the camera, 123 for the colours, 38 for the digits).
 About thirty other readings in `eyes/` and `bot/` still convert the
 whole screen first (12 to 20 ms each); they are left for when one of

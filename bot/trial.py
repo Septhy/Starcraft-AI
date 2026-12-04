@@ -6338,6 +6338,43 @@ def own_buildings_on_screen(cam, reach=OWN_GOLD):
     return [(*live.on_screen(x, y, cam), reach) for x, y in _own_buildings]
 
 
+BUILDING_CLEAR = 100           # screen pixels round each building the map places
+                               # (every slot's): its lamps and red panels are no
+                               # men. Recording n32 (trial 70), Norway's looks at
+                               # Berlin: 3 to 5 of his men read on Germany's
+                               # buildings there, none with circles of 80 px or
+                               # more; 100 covers a fifth of that view
+_map_buildings = {}
+
+
+def buildings_on_view(mapdata, view, reach=BUILDING_CLEAR):
+    """Screen circles (x, y, reach) round every building and structure the
+    map gives any slot, for an exact view (its top-left tile, as
+    live.view_after_click gives it); only those that reach the game
+    view."""
+    held = _map_buildings.get(id(mapdata))
+    if held is None or held[0] is not mapdata:
+        pts = []
+        for side in mapdata["slots"].values():
+            pts += [(b["x"], b["y"]) for b in side.get("buildings", [])]
+            pts += [tuple(p) for p in side.get("structures", [])]
+        held = _map_buildings[id(mapdata)] = (mapdata, pts)
+    l, t, r, b = live.GAME_AREA
+    out = []
+    for x, y in held[1]:
+        sx, sy = live.tile_xy(x / 32, y / 32, view)
+        if l - reach <= sx <= r + reach and t - reach <= sy <= b + reach:
+            out.append((int(round(sx)), int(round(sy)), reach))
+    return out
+
+
+def buildings_on_camera(mapdata, cam, reach=BUILDING_CLEAR):
+    """buildings_on_view for a camera read off the minimap (map pixels, the
+    middle of its view box): good to about a tile."""
+    return buildings_on_view(mapdata, (cam[0] / 32 - live.VIEW_MIDDLE[0],
+                                       cam[1] / 32 - live.VIEW_MIDDLE[1]), reach)
+
+
 def near_point(p, q, reach):
     return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 <= reach ** 2
 

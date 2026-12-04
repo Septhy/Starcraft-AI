@@ -222,7 +222,7 @@ def test_the_log_gives_the_fights_the_keys_and_the_drops_in_the_recorder_s_time(
     assert f["air_keys"] == ["9", "0"]
     assert f["focus"] == [(5.03 - ahead, (700, 300))]
     assert f["scouts"] == [(0.20 - ahead, 5), (6.00 - ahead, 7)]
-    assert f["drops"] == [(8.00 - ahead, 3, 133, 91, "5")]
+    assert f["drops"] == [(8.00 - ahead, 3, 133, 91, "5", "Berlin 1000", "gone east")]
     assert not any("chat" in x or x == "key 9" for _, x in f["inputs"])
     # what the panel shows: the fleet key after an order; a target click is
     # no selection; a key of another group is
@@ -274,13 +274,20 @@ def test_a_turret_with_nothing_to_fight_is_found_and_one_hidden_is_not(tmp_path,
 
 def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, monkeypatch):
     """The owner: a gun by the drop zone is a minor thing, his men there
-    are not. Over a recorded flight a bunker alone by the drop point fires
-    nothing; his men round it, many more than ours aboard, fire the wait,
-    and the bench says where the Dropships would have waited: out of his
-    men's reach (the probe of that flight ends there: the recording went
-    on to the drop). The flight is reckoned from the recorded U and its
-    click, from the rally point (the drop key was pressed), to its
-    arrival over the drop point, and probed from the drop's line."""
+    are not; and men are counted only where the camera sees them. Over a
+    recorded flight whose pictures look at the drop zone (a picture is
+    taken for one of the bot's looks there, every DROP_LOOK_EVERY seconds,
+    only if its view has the drop point near its middle) a bunker alone
+    by the drop point fires nothing; his men seen round it, many more
+    than ours aboard, fire the wait on the second look, and the bench
+    says where the Dropships would have waited: out of his men's reach
+    (the probe of that flight ends there: the recording went on to the
+    drop). A flight whose pictures look elsewhere is not judged: what
+    the minimap shows of his men is no count. The flight is reckoned
+    from the recorded U and its click, from the rally point (the drop
+    key was pressed), to its arrival over the drop point, and probed
+    from the drop's line."""
+    from eyes import foes
     log = ("   0.00  playing Norway\n"
            "   1.00  norway: 3 Dropships out, on key 5\n"
            "   1.20  key 5\n"
@@ -290,31 +297,49 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
            "Berlin 1000 (gone east; just behind Russia's front)\n")
     base = our_screen("4")
     path = fight_recording(str(tmp_path / "n1"), "4", [base] * 40, log)
+    mx, my = norway.FREE_MIDDLE
+    at_zone = (133 - mx / live.TILE_PX, 91 - my / live.TILE_PX)    # (the drop point there)
+    view, men = [at_zone], []
+    monkeypatch.setattr(live, "view_shown", lambda pic: view[0])
+    monkeypatch.setattr(live, "allies_seen", lambda pic: {})
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(): foes.Reading(soldiers=men))
     gun = ((133 + 3) * 32, 91 * 32)
     monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([gun], [gun]))
     monkeypatch.setattr(trial, "gun_kind", lambda m, g: "bunker")
-    lines, stats = bench.bench_one("n1", path)
-    assert not [l for l in lines if " reflex " in l]
-    rx, ry = norway.DROP_RALLY
-    sent, line = 1.50 - bench.LOG_AHEAD, 2.00 - bench.LOG_AHEAD
-    arrive = sent + ((133 - rx) ** 2 + (91 - ry) ** 2) ** 0.5 / norway.DROP_SPEED
-    assert stats["drops"] == 1
-    assert stats["probed pictures"] == sum(1 for i in range(40) if line <= i * 0.5 < arrive)
     his = {live.to_drawn((133 + dx) * 32, (91 + dy) * 32)
            for dx in range(-6, 7) for dy in range(-6, 7)}
     monkeypatch.setattr(trial, "enemy_units_px", lambda w, pic, m: set(his))
     lines, stats = bench.bench_one("n1", path)
+    assert not [l for l in lines if " reflex " in l]     # (his dots on the minimap: none seen)
+    rx, ry = norway.DROP_RALLY
+    sent, line = 1.50 - bench.LOG_AHEAD, 2.00 - bench.LOG_AHEAD
+    arrive = sent + ((133 - rx) ** 2 + (91 - ry) ** 2) ** 0.5 / norway.DROP_SPEED
+    probed = [i * 0.5 for i in range(40) if line <= i * 0.5 < arrive]
+    assert stats["drops"] == 1 and stats["probed pictures"] == len(probed)
+    looks = [probed[0]]
+    for t in probed:
+        if t - looks[-1] >= norway.DROP_LOOK_EVERY:
+            looks.append(t)
+    assert stats["drop zone looks"] == len(looks) > 5
+    # sixty of his men seen round the drop point
+    men[:] = [(mx + dx * 30, my + dy * 30, 1) for dx in range(-5, 5) for dy in range(-3, 3)]
+    lines, stats = bench.bench_one("n1", path)
     fired = [l for l in lines if " reflex " in l]
     assert len(fired) == 1, fired
     assert "reflex the drop zone not safe: the landing's trade is not ours (" in fired[0]
-    assert "24 marine against " in fired[0] and "(a bunker as 2 men)" in fired[0]
-    assert stats["probed pictures"] <= 3
+    assert "24 marine against 62 marine" in fired[0] and "(a bunker as 2 men)" in fired[0]
+    assert stats["drop zone looks"] == 2                 # (two looks running)
+    assert stats["probed pictures"] == sum(1 for t in probed if t <= looks[1])
     qx, qy = (float(v) for v in re.search(r"they would wait at (-?\d+), (-?\d+)",
                                            fired[0]).groups())
     for c, r in his:
         x, y = live.from_drawn(c, r)
         assert ((x / 32 - qx) ** 2 + (y / 32 - qy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1.5
     assert (qx - rx) ** 2 + (qy - ry) ** 2 < (133 - rx) ** 2 + (91 - ry) ** 2   # (homeward)
+    # the recorded camera elsewhere: the zone is not judged
+    view[0] = (at_zone[0] + 10, at_zone[1])
+    lines, stats = bench.bench_one("n1", path)
+    assert not [l for l in lines if " reflex " in l] and not stats["drop zone looks"]
 
 
 def test_a_drop_is_reckoned_from_its_recorded_unload():

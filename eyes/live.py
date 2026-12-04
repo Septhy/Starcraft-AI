@@ -336,6 +336,25 @@ def camera_from_minimap(screen):
     return (left + right) / 2, (top + bottom) / 2
 
 
+VIEW_MIDDLE = (13.0, 5.2)      # tiles from a view's top-left tile to the middle of
+                               # the minimap's view box (trial 70, views (104, 86)
+                               # and (158, 20) after a click: 12.9 to 13.1 across,
+                               # 5.1 to 5.2 down)
+
+
+def view_shown(screen):
+    """The view's top-left tile (as view_after_click gives it) read off the
+    minimap's view box, or None if the box is not found: whether a
+    picture shows the view clicked for (to within a tile)."""
+    try:
+        cam = camera_from_minimap(screen)
+    except Exception:
+        return None
+    if cam is None:
+        return None
+    return cam[0] / 32 - VIEW_MIDDLE[0], cam[1] / 32 - VIEW_MIDDLE[1]
+
+
 def view_outline(a, grow=2, rect=False):
     """The pixels of the drawn minimap on the view's white rectangle (and
     `grow` pixels either side of its lines: the lines are two pixels
@@ -1060,7 +1079,10 @@ def team_pads(screen, colour):
         return []
     spec = TEAM_COLOURS[colour]
     l, t, r, b = GAME_AREA
-    a = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    # (the game view cut out first, in 16 bits: every colour rule's sums
+    # stay under 26,000; 150 ms to 60 for both allies' colours, the same
+    # pads, 4.12.2026)
+    a = np.asarray(screen.convert("RGB"))[t:b, l:r].astype(np.int16)
     m = spec["mask"](a)
     m[:260, :32] = False            # the kills list's coloured squares
     for hl, ht, hr, hb in HUD_CORNERS:  # the panels' corners: not the game
