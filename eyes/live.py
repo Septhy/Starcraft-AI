@@ -993,28 +993,108 @@ def window_open(screen):
     return True
 
 
-def men_seen(screen, away=(), clear=(66, 56)):
-    """Our men on the game screen, as the bot sees them: one screen point
-    for each, from the orange of their shoulder pads (two pads close
-    together are one man). Points within `clear` of an `away` point (the
-    Dropships' bodies, whose stripes are orange too) are left out. Tried
-    on trial 68's field: 56 found of some 60 marines, 2 on the Barracks'
-    panels and 2 on white mechs with orange lamps."""
+def _brown(a):
+    """Russia's brown as it shows on its men, read strictly (measured on
+    Norway's trials 67 and 70: shoulder pads about (86-93, 39-46, 18-23),
+    a tank's trim (87, 43, 23)): dark, well saturated, red over green by
+    two to three. Taken loosely, Norway's dark orange shading, blood and
+    bare dirt fit it too (4.12.2026: at Oslo with no Russian there, a
+    looser rule found six or more in 182 of 294 pictures, this one at
+    most four)."""
+    R, G, B = a[..., 0], a[..., 1], a[..., 2]
+    return (R >= 62) & (R <= 150) & (100 * G >= 33 * R) & (100 * G <= 53 * R) & \
+        (100 * B <= 36 * R) & (R - G >= 30)
+
+
+def _teal(a):
+    """The UK's teal as it shows on its units (measured: men's pads about
+    (33, 100, 84), hue 164; tanks, bunkers and ships 166 to 168; its
+    planes darker): green over red by half or more, blue a little under
+    green (hue 146 to 176, the pad's median then held to its band)."""
+    R, G, B = a[..., 0], a[..., 1], a[..., 2]
+    return (G >= B) & (G > R) & (60 * (B - R) >= 26 * (G - R)) & \
+        (60 * (B - R) <= 56 * (G - R)) & (G >= 50) & (G <= 200) & \
+        (100 * (G - R) >= 45 * G)
+
+
+def _hue(q):
+    """The median hue (degrees) of an n by 3 array of colours."""
+    q = q.astype(float)
+    R, G, B = q[:, 0], q[:, 1], q[:, 2]
+    mx, mn = q.max(axis=1), q.min(axis=1)
+    d = np.maximum(mx - mn, 1)
+    h = np.where(mx == R, ((G - B) / d) % 6,
+                 np.where(mx == G, (B - R) / d + 2, (R - G) / d + 4))
+    return float(np.median(60 * h))
+
+
+# Each side's men as data (CLAUDE.md: what differs between factions is
+# data): the colour's pixels, the least lit pixels of a pad, and for the
+# allies (whom Norway counts at a drop zone, and never boxes) the band
+# their pads' median hue falls in, the least median blue, whether a pad
+# by a white-hot core is a weapon's spark, not a man, and whether the
+# chat's lines (written in the players' colours) are left out. Norway's
+# orange is read exactly as before.
+TEAM_COLOURS = {
+    # Norway (slot 4): its own men, boxed and loaded
+    "orange": {"mask": _orange, "least": PAD_LEAST, "hue": None, "blue": 0,
+               "spark": False, "chat": False},
+    # Russia (slot 5): shoulder pads hue 17.5 to 19.8; blood on grass is
+    # 12 to 14, Norway's dark orange 23.6 to 28.9 with no blue in it
+    "brown": {"mask": _brown, "least": 10, "hue": (15.0, 22.5), "blue": 12,
+              "spark": False, "chat": True},
+    # the UK (slot 2): a man's pad is 25 lit pixels or more; a Missile
+    # Turret's lights (teal on every turret) and the beacon's specks are
+    # smaller, and a weapon's spark has a white core
+    "teal": {"mask": _teal, "least": 24, "hue": (150.0, 172.0), "blue": 0,
+             "spark": True, "chat": True},
+}
+CHAT_AREA = (0, 470, 720, 700)  # screen box where chat lines show (as trial.CHAT_BAND)
+SPARK_CORE = 3                 # white-hot pixels by a pad that make it a spark
+
+
+def team_pads(screen, colour):
+    """The pads of one side's colour on the game screen: (x, y, lit
+    pixels) for each, the kills list and the panels' corners left out."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
         return []
+    spec = TEAM_COLOURS[colour]
     l, t, r, b = GAME_AREA
-    m = _orange(np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r])
+    a = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r]
+    m = spec["mask"](a)
     m[:260, :32] = False            # the kills list's coloured squares
     for hl, ht, hr, hb in HUD_CORNERS:  # the panels' corners: not the game
         m[max(0, ht - t - 12):hb - t, max(0, hl - l - 12):hr - l + 12] = False
+    if spec["chat"]:
+        x0, y0, x1, y1 = CHAT_AREA
+        m[max(0, y0 - t):y1 - t, max(0, x0 - l):x1 - l] = False
     pads = []
     for n, x0, y0, x1, y1 in _patches(m):
         w, h = x1 - x0, y1 - y0
-        if n >= PAD_LEAST and w <= PAD_MOST and h <= PAD_MOST and \
-                n >= PAD_FILL * w * h:
-            pads.append(((x0 + x1) // 2 + l, (y0 + y1) // 2 + t))
+        if not (n >= spec["least"] and w <= PAD_MOST and h <= PAD_MOST and
+                n >= PAD_FILL * w * h):
+            continue
+        if spec["hue"] is not None or spec["blue"]:
+            q = a[y0:y1, x0:x1][m[y0:y1, x0:x1]]
+            if spec["hue"] is not None and \
+                    not spec["hue"][0] <= _hue(q) <= spec["hue"][1]:
+                continue
+            if spec["blue"] and float(np.median(q[:, 2])) < spec["blue"]:
+                continue
+        if spec["spark"]:
+            box = a[max(0, y0 - 4):y1 + 4, max(0, x0 - 4):x1 + 4]
+            if int(((box[..., 1] > 215) & (box[..., 2] > 180)).sum()) >= SPARK_CORE:
+                continue
+        pads.append(((x0 + x1) // 2 + l, (y0 + y1) // 2 + t, n))
+    return pads
+
+
+def join_pads(pads, away=(), clear=(66, 56)):
+    """One screen point for each man: pads within PAD_JOIN of each other
+    are one man's two shoulders. Men within `clear` of an `away` point
+    are left out."""
     men = []
-    left = sorted(pads)
+    left = sorted((p[0], p[1]) for p in pads)
     while left:
         p = left.pop(0)
         grp = [p]
@@ -1029,3 +1109,28 @@ def men_seen(screen, away=(), clear=(66, 56)):
             continue
         men.append((int(x), int(y)))
     return men
+
+
+def men_seen(screen, away=(), clear=(66, 56)):
+    """Our men on the game screen, as the bot sees them: one screen point
+    for each, from the orange of their shoulder pads (two pads close
+    together are one man). Points within `clear` of an `away` point (the
+    Dropships' bodies, whose stripes are orange too) are left out. Tried
+    on trial 68's field: 56 found of some 60 marines, 2 on the Barracks'
+    panels and 2 on white mechs with orange lamps."""
+    return join_pads(team_pads(screen, "orange"), away, clear)
+
+
+def allies_seen(screen, colours=("brown", "teal")):
+    """Our allies' men on the game screen, by colour: {colour: [screen
+    points]}, one a man (a tank's trim or a ship's pods count as one or
+    two). Roughly how many, for a trade: never a box is drawn round them.
+    Tried on the recordings (4.12.2026): Russia's men at Norway's second
+    drop zone of trial 70, 16 read (about 11 men, two tanks and blood);
+    the UK's base, 37; at Oslo with no ally there, 294 pictures: brown 0
+    in 240 and never more than 4, teal 0 in 268 and never more than 2. In
+    Russia's heaviest fights a few of the cyan hit sparks still read as
+    teal (1 to 7 a picture, among 30 to 50 of Russia's men). A second
+    picture does not sort them out: walking men and planes move too far
+    between two."""
+    return {colour: join_pads(team_pads(screen, colour)) for colour in colours}

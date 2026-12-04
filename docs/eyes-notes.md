@@ -11,6 +11,7 @@ recorder's (minutes:seconds into the game).
 | Our own units on the minimap | our colour, less the buildings of the start (`live.Watch`) | in use since the first trials | everything |
 | Other players on the minimap | each player's colour (`Watch.others`) | exact colours; see "Three things that are not the enemy" | targets, tax, the board |
 | Our men on the screen | orange shoulder pads (`live.men_seen`) | trial 68: 56 of about 60 | Norway's boxes |
+| Our allies' men on the screen | Russia's brown and the UK's teal pads (`live.allies_seen`; the colours are data, `live.TEAM_COLOURS`) | see "Our allies on the screen" below | Norway's drop zone |
 | What a selection holds | the small pictures on the panel (`live.frame_kinds`) | eight kinds | Norway's loading, Russia's fleet |
 | Germany's Battlecruisers | solid blocks of red paint, a row of pods (`foes.ships`) | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46 | the fleet's strike |
 | Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike |
@@ -68,6 +69,41 @@ What this does not show:
   the screen or standing in a row.
 - The top left of the game view (400 by 240 pixels, where the kills
   list is) is not read at all.
+
+## Our allies on the screen (4 December 2026)
+
+The owner: "don't count men from mini map dots". Norway counts our
+allies' men at a drop zone off the game screen, with the pad reading
+that finds its own men: each side's colour is data (`live.TEAM_COLOURS`:
+the colour's pixels, the least pixels of a pad, the band of its median
+hue, the least blue, whether a pad by white-hot pixels is a spark).
+Never a box is drawn round an ally's men; the count is rough (a tank's
+trim or a ship's pods count as one or two men).
+
+- Russia's brown, read strictly (shoulder pads about (86-93, 39-46,
+  18-23), hue 17.5 to 19.8; blood on grass is 12 to 14, Norway's dark
+  orange 23.6 to 28.9 with no blue). Trial 70's second drop zone: 16
+  read (about 11 men, two tanks, a little blood; the minimap had 55
+  allied pixels within 8 tiles there, and the model counting the
+  picture said none). Trial 67, Russia's men by Norway's field: 6. At
+  Oslo with no Russian there, 294 pictures: 0 in 240, never more than
+  4. Norway's own men at trial 69's drop zone: none.
+- The UK's teal (men's pads about (33, 100, 84), hue 164; tanks,
+  bunkers and ships 166 to 168). Its base: 37; seven Goliaths by a
+  bunker: 17. A Missile Turret's lights are teal on every turret, and
+  the beacon has specks of the hue: a pad of fewer than 24 pixels is
+  left out (they are 8 to 22), so at Oslo 0 in 268 of 294 pictures,
+  never more than 2. In Russia's heaviest fights cyan hit sparks have
+  the same hue: those with a white-hot core are left out, and 1 to 7 a
+  picture still read as teal among 30 to 50 of Russia's men. A second
+  picture does not sort them out (walking men and planes move too far
+  between two: the UK's six Spitfires went from 6 to 0).
+- France's purple is not read (it is too near the ground's colours, as
+  for its planes).
+
+All were measured on the recorder's JPEG pictures; the bot reads its
+own lossless shots, so the first drops played will be checked against
+the pictures they keep.
 
 ## Seen in the recordings, not yet read
 
