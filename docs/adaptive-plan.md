@@ -707,6 +707,88 @@ marine, the men landing all at once (they come down over 14 s), the
 bunkers on the screen, and for his Dragoons and Heavy MG Infantry;
 while the fleet rests (nothing near), looks are 1.5 s apart.
 
+## The owner's answers after step 7 (4 December 2026)
+
+Asked when step 7 was built; the owner's words are quoted. What follows
+from them is step 7b (the order of the work, below). Where the owner
+has not yet answered a check, the default named is built.
+
+Norway, home attacked:
+1. "If Norway notices that Red Battlecruisers are in Oslo, fully load
+   the drops (however it must make sure teal or brown participate -
+   otherwise don't get involved in defending Oslo). Otherwise it can
+   walk and drop." With Germany's Battleships at Oslo nobody walks into
+   them: the Dropships are filled and drop at Oslo, and only if the
+   UK's (teal) or Russia's (brown) troops fight there; if neither does,
+   Norway keeps out of the Oslo fight and carries on with its plan (a
+   default). Without Battleships the men walk there, and full Dropships
+   drop there too. The Battleships and the allies' troops are looked
+   for with the camera at Oslo (a default).
+2. "It should stop until enemy is gone": the loading waits while he is
+   there (as built), except to fill the Dropships for Oslo.
+3. A round every 6 s, four boxes a round: "it should be enough".
+4. 1.5 s of sightings before a raid is believed: "should be ok".
+
+Norway's drops:
+5. Go at 1.2, hold back under 1.0, wait 12 tiles off, home after 90 s:
+   "ok for now (just make sure that if Russia's hit happens to dissipate
+   that it should also leave)". Before the landing, a drop turns home
+   at once when Russia's attack at the drop point has gone, not after
+   the 90 s. Men already landed are not fetched again (a default).
+6. A bunker as two men, a turret as none, a seat as a marine, the men
+   landing at once: ok.
+
+Norway, when things go wrong:
+7. The Barracks landing at home when Finland is not taken: ok.
+8. The second attack on Finland "should start after the map's 48
+   marines arrive at 2:31": as built, about half a minute after they
+   come, once the Vultures are taken off and the men are at Kiruna (a
+   default).
+9. "Norway should be able to build up to 12 Dropships. It should go
+   with what it has whenever Russia decides to hit east." Dropships are
+   ordered until twelve are out (it was nine); Russia's word goes at
+   once with whatever is loaded, never waiting for more. An ally's
+   other orders, while the Dropships have not come back: four or more,
+   as built (a default).
+10. The catch-all acts ("Sure"): the allies read "Norway: {job} failed
+    ({why}); holding what we have."
+11. The table: "Everything seems good", but a lost Barracks, Command
+    Center or Starport is rebuilt (the bot tries to), not given up.
+
+The trade (`bot/trade.py`: Russia's air and Norway's drops):
+12. The values stay as they are. (Raising his units' values makes the
+    bot commit more readily; raising our Scout's, less.)
+13. The fire 80 % effective on both sides: ok.
+14. Men are not counted from minimap dots. The minimap still serves to
+    notice things (who holds a city, the enemy by our buildings,
+    Finland), but men are counted only where the camera sees them:
+    Russia's air drops its "a man a pixel" floor, and Norway's drop zone
+    is looked at with the camera before the landing.
+15. 1.2 to go in, 1.0 to stay in: ok.
+16. A bunker reckoned as manned, four men's fire: ok.
+17. "Shield should never count (also I don't think hull damage should
+    count either if that makes it easier for the AI to calculate and
+    respond quicker)." Shields are no longer counted as lost. Counting
+    hull damage costs no time (the fight's estimate takes about 4 ms
+    either way), so it stays counted until the owner says otherwise.
+
+### Step 7b: the order of the work
+
+Each part with its tests, the bench, and a build:
+1. The trade: shields not counted (both countries).
+2. Norway: twelve Dropships; Russia's word goes with what is loaded;
+   the catch-all acts; the confirmed rows marked so in the table.
+3. Men counted only where the camera sees them (14): Russia's air,
+   and Norway's drop zone looked at with the camera; the drop leaves
+   when Russia's attack there has gone (5). Needs the allies' troops
+   (teal, brown) read on the screen, which no eye does yet.
+4. Oslo with Germany's Battleships (1): the camera at Oslo, his
+   Battleships and the allies' troops read on the screen, and the
+   drop at Oslo.
+5. A lost Barracks, Command Center or Starport rebuilt (11): what the
+   map needs for each is checked first (money, a place, an SCV, and
+   for the Starport whether a Factory must stand).
+
 ## Phase 4: Russia on the same pieces
 
 - Massing, the hit, the air, tax, defending home and the upgrades as
@@ -983,6 +1065,9 @@ Each step ends with a test game.
    and its own table of answers. Needs the answers of phase 0 for
    Norway. *Built 4 December 2026 (phases 2 and 3, "As built"); every
    answer still a proposal; not yet played live.*
+   - 7b. **The owner's answers after step 7** (above): the trade without
+     shields, twelve Dropships, men counted only where the camera sees
+     them, Oslo with Germany's Battleships, lost buildings rebuilt.
 8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.
