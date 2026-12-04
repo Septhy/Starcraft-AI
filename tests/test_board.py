@@ -598,9 +598,15 @@ def test_the_trouble_signs_of_phase_0_that_were_missing():
     back = signs["the Dropships did not come back"]
     assert back(b) is None
     ns.drops, ns.cycle, ns.drop_sent, ns.drop_count = 1, "home", 8, 3
-    assert back(b) == "3 on the key after drop 1, of 8 that flew"
+    assert back(b) == "3 of the 8 that flew back on the key after drop 1 (3 on it)"
     ns.drop_count = 6
     assert back(b) is None
+    # those that stayed home are on the key as well: 3 flew of 9, none back
+    ns.drop_sent, ns.drop_stayed, ns.drop_count = 3, 6, 6
+    assert back(b) == "0 of the 3 that flew back on the key after drop 1 (6 on it)"
+    ns.drop_count = 8
+    assert back(b) is None
+    ns.drop_sent, ns.drop_stayed, ns.drop_count = 8, 0, 3
     ns.cycle, ns.drop_count = "out", 3
     assert back(b) is None                          # still away
     # a building gone: none of our colour where it came down

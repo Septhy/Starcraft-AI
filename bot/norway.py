@@ -35,6 +35,7 @@ from bot import board as situation
 from bot import reflexes as reflex_rules
 from bot import schedule as timetable
 from bot import team as team_rules
+from bot import trade as trades
 from bot import trial
 
 SLOT = "4"
@@ -287,15 +288,26 @@ class State:
         self.ally_names = set()         # names read in an ally's colour
         self.last_go, self.redrop = None, False   # the last word obeyed; tried again
         self.home_at, self.came_full = -1e9, 0    # home from a drop; found full after
+        self.turned_back = False        # the last drop came home with its men on purpose
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
-        self.drop_sent = 0              # Dropships on the key when the last drop flew
+        self.drop_sent = 0              # Dropships that flew on the last drop
+        self.drop_stayed = 0            # and those on the key that stayed home
         # the drop's reflexes (phase 3c): where it unloads, the city it is
-        # for, how many flew and the most counted on the key in flight
-        self.drop_at = self.drop_home = self.drop_most = None
-        self.drop_short, self.drop_flew = False, 0
+        # for, how many flew, the most counted on the key in flight and of
+        # them those still flying; where and when they set off; the key of
+        # those flying (None: the drop key); where they wait for an opening
+        self.drop_at = self.drop_home = self.drop_most = self.drop_last = None
+        self.drop_flew = self.drop_lost_seen = self.drop_none = 0
+        self.drop_from, self.drop_sent_at, self.drop_arrive = None, -1e9, -1e9
+        self.drop_origin = None         # where the drop set off from home
+        self.flight_key = self.spare_flight = None
         self.drop_counted = self.drop_key_at = -1e9
+        self.drop_shown = None          # the Dropships the flight's key showed then
+        self.zone_bad = self.zone_good = 0
+        self.hold_at, self.hold_since, self.hold_from = None, -1e9, None
+        self.wait_until = None          # the drop's one deadline for its waits
         self.drop_reflexes = None
         self.drops = self.marines = self.repairs = self.repair_i = 0
         self.trained_at = self.repair_at = -1e9
@@ -661,6 +673,7 @@ def land(io, kind, spots, st):
     for x, y in spots:
         if kind in st.land_tried and is_down(io, key):
             st.landed.add(kind)
+            io.log(f"norway: {kind} found down (it landed after an earlier click)")
             return True                 # down already (from an earlier try)
         io.key(key)
         io.sleep(0.15)
@@ -1749,13 +1762,22 @@ def kind_selected(io, kind, label):
 
 def leave_building(io, st):
     """Select some of our units instead of the building that is selected
-    (an Esc with a building selected cancels what it is making)."""
-    key = st.army_keys[0] if st.army_keys else SCV_KEY
-    io.key(key)
-    io.sleep(0.08)
-    if live.building_card(io.card()):
-        io.key(SCV_KEY)                 # (that key was empty: the SCVs')
+    (an Esc with a building selected cancels what it is making). A key
+    that holds nothing leaves the building selected (the army all aboard
+    the Dropships, the SCVs lost): the next is tried, the Dropships' and
+    the Vultures' last. False if none took it off the building."""
+    tried = []
+    for key in (st.army_keys[0] if st.army_keys else None, SCV_KEY,
+                st.drop_key, st.vulture_key):
+        if key is None or key in tried:
+            continue
+        tried.append(key)
+        io.key(key)
         io.sleep(0.08)
+        if not live.building_card(io.card()):
+            return True
+    io.log("norway: no key of ours took the selection off the building")
+    return False
 
 
 def order_dropships(io, st, n, quiet=False):
@@ -1849,10 +1871,10 @@ def gather_dropships(io, st):
     return st.drop_count
 
 
-def one_dropship(io, st, i):
-    """Dropship i of the key selected alone. False if the key does not
-    hold that many."""
-    io.key(st.drop_key)
+def one_dropship(io, st, i, key=None):
+    """Dropship i of the key (the drop key if none is given) selected
+    alone. False if the key does not hold that many."""
+    io.key(key or st.drop_key)
     io.sleep(0.2)
     if not live.move_shown(io.card()):
         return False
@@ -2805,7 +2827,7 @@ def vultures_step(io, mapdata, st, t0):
     if st.mine_stage == "wait":
         if game_seconds(io, st, t0) < SPAWN_AT or now < st.mine_next:
             return
-        st.vulture_key = st.vulture_key or spare_key(st, (st.drop_key,))
+        st.vulture_key = st.vulture_key or spare_key(st, (st.drop_key, st.spare_flight))
         if st.vulture_key is None:
             st.mine_stage = "done"
             io.log("norway: no free key for the Vultures")
@@ -3032,12 +3054,24 @@ GO_RETRY = 6                   # seconds before a word that could not be acted
                                # on (nobody aboard yet) is tried again
 
 
+def flight_spare(st):
+    """A key for the flying Dropships alone: one nothing else is on, and
+    not the one the Vultures will want if they are not keyed yet."""
+    taken = [st.drop_key, st.vulture_key]
+    if st.vulture_key is None and st.mine_stage != "done":
+        taken.append(spare_key(st, taken))      # (left for the Vultures)
+    return spare_key(st, taken)
+
+
 def unload_at(io, st, px, py):
     """The loaded Dropships ordered to unload at a tile point: those at
-    the full ones' place, taken by one box (nothing else stands there);
-    if none are there, every Dropship on the key. (sent, how many)"""
+    the full ones' place, taken by one box (nothing else stands there),
+    and put on a key of their own if one is free; if none are there,
+    every Dropship on the key. (sent, how many, the tile point they set
+    off from)"""
     clear_modes(io)
     sent, n = False, 0
+    st.flight_key, st.drop_key_at = None, -1e9
     if st.sent_full or st.drop_full:
         view = look(io, *FULL_SPOT)
         a = on_view(FULL_SPOT[0] - FULL_BOX, FULL_SPOT[1] - FULL_BOX, view)
@@ -3055,37 +3089,90 @@ def unload_at(io, st, px, py):
             io.sleep(0.15)
             if live.placing_shown(io.card()):
                 io.click(*live.mm_point(px, py))
+                st.drop_sent_at = io.now()
                 io.sleep(0.05)
                 sent = True
+                # (an order on the way goes to those flying alone: the
+                # drop key holds those left at home as well)
+                st.spare_flight = st.spare_flight or flight_spare(st)
+                if st.spare_flight:
+                    io.combo("ctrl", st.spare_flight)
+                    io.sleep(0.05)
+                    st.flight_key = st.spare_flight
+                st.drop_key_at, st.drop_shown = io.now(), n    # (they are selected)
             clear_modes(io)
+    if sent:
+        return sent, n, FULL_SPOT
     if not sent:
         n = st.drop_count
         io.key(st.drop_key)
         io.sleep(0.2)
         if not live.move_shown(io.card()):
-            return False, 0
+            return False, 0, DROP_RALLY
         io.key("u")
         io.sleep(0.15)
         sent = live.placing_shown(io.card())
         if sent:
             io.click(*live.mm_point(px, py))
+            st.drop_sent_at = io.now()
             io.sleep(0.05)
+            st.drop_key_at, st.drop_shown = io.now(), n    # (they are selected)
         else:
-            # (the group took no Unload: one Dropship at a time)
+            # (the group took no Unload: one Dropship at a time, and those
+            # that took it put on a key of their own, so that an order on
+            # the way goes to them, not to the empty ones left at home)
             clear_modes(io)
-            n = 0
-            for i in range(st.drop_count):
-                if not one_dropship(io, st, i):
-                    break
-                io.key("u")
-                io.sleep(0.15)
-                if live.placing_shown(io.card()):
-                    io.click(*live.mm_point(px, py))
-                    io.sleep(0.05)
-                    sent = True
-                    n += 1
-                clear_modes(io)
-    return sent, n
+            st.spare_flight = st.spare_flight or flight_spare(st)
+            n, first = one_by_one(io, st, st.drop_key, st.drop_count, px, py,
+                                  st.spare_flight)
+            sent = n > 0
+            if sent:
+                st.drop_sent_at = first
+                if st.spare_flight:
+                    st.flight_key = st.spare_flight
+    return sent, n, DROP_RALLY
+
+
+def one_by_one(io, st, key, most, px, py, spare=None):
+    """Each Dropship of a key selected alone, U and a click at a tile
+    point (a group that takes no Unload); those that took it put on
+    `spare` if given, the first with Ctrl, the rest added with Shift.
+    (How many took it, when the first did)"""
+    n, first = 0, None
+    for i in range(most):
+        if not one_dropship(io, st, i, key):
+            break
+        io.key("u")
+        io.sleep(0.15)
+        if live.placing_shown(io.card()):
+            io.click(*live.mm_point(px, py))
+            first = io.now() if first is None else first
+            io.sleep(0.05)
+            if spare:
+                io.combo("shift" if n else "ctrl", spare)
+                io.sleep(0.05)
+            n += 1
+        clear_modes(io)
+    return n, first
+
+
+def unload_flight(io, st, px, py):
+    """The flying Dropships ordered to unload at a tile point: the flight
+    selected (only Dropships shown), U and a click; if the group takes no
+    Unload, one at a time. How many took it; None if no Dropship could be
+    selected."""
+    n = flight_selected(io, st, "drop-unload")
+    if not n:
+        return None
+    io.key("u")
+    io.sleep(0.15)
+    if live.placing_shown(io.card()):
+        io.click(*live.mm_point(px, py))
+        io.sleep(0.05)
+        return n
+    clear_modes(io)
+    st.drop_key_at = -1e9               # (the selection changes below)
+    return one_by_one(io, st, flight_key(st), n, px, py)[0]
 
 
 REAIM = 1.5                    # tiles the judged point must differ to be ordered again
@@ -3101,30 +3188,43 @@ def launch(io, watch, mapdata, st, picture):
     c = trial.place(mapdata, city)
     home = (c["x"] / T, c["y"] / T)
     (px, py), seen = drop_point(watch, picture, mapdata, city)
-    sent, n = unload_at(io, st, px, py)
+    sent, n, start = unload_at(io, st, px, py)
     if not sent:
         return False
+    held = io.now() - st.drop_key_at <= 1.0     # (those sent still selected)
     (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city)
     (qx, qy), moved = to_land((qx, qy), home)
     if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 >= REAIM:
-        # (those sent are still selected: the look moved the view only)
-        io.key("u")
-        io.sleep(0.15)
-        if live.placing_shown(io.card()):
-            io.click(*live.mm_point(qx, qy))
-            io.sleep(0.05)
+        if held:
+            st.drop_key_at = io.now()   # (the look moved the view only)
+        # (else they are selected again first: sent one at a time, the
+        # last of them was left alone selected)
+        if unload_flight(io, st, qx, qy):
             px, py = qx, qy
             zone += "; aimed again"
         clear_modes(io)
-    far = ((px - DROP_RALLY[0]) ** 2 + (py - DROP_RALLY[1]) ** 2) ** 0.5
-    st.cycle, st.cycle_at = "out", io.now() + far / DROP_SPEED + UNLOAD_TIME
-    st.cycle_far = far
+    # (over the drop point: reckoned from where they set off and when;
+    # the full ones' place is farther than the rally point. The order to
+    # fly home comes no sooner than it did, with the look at the zone
+    # counted in, and later if they had farther to fly)
+    far = ((px - start[0]) ** 2 + (py - start[1]) ** 2) ** 0.5
+    rally = ((px - DROP_RALLY[0]) ** 2 + (py - DROP_RALLY[1]) ** 2) ** 0.5
+    st.drop_arrive = st.drop_sent_at + far / DROP_SPEED
+    st.cycle = "out"
+    st.cycle_at = max(st.drop_arrive, io.now() + rally / DROP_SPEED) + UNLOAD_TIME
+    st.cycle_far = rally
     st.drops += 1
-    st.drop_sent = st.drop_count        # how many flew (for the board)
+    st.drop_sent = n                    # how many flew (for the board), and
+    st.drop_stayed = max(0, st.drop_count - n)  # those left on the key
     st.drop_at, st.drop_home = (px, py), home   # (for the drop's reflexes:
-    st.drop_short, st.drop_flew = False, n      # counted at the next turn)
+    st.drop_flew, st.drop_last = n, None        # counted at the next turn)
+    st.drop_from = st.drop_origin = start
     st.drop_most, st.drop_counted = None, io.now() - DROP_COUNT_EVERY
-    st.last_go, st.redrop = st.go, False
+    st.drop_lost_seen = st.drop_none = st.zone_bad = st.zone_good = 0
+    st.hold_at, st.hold_from, st.wait_until, st.turned_back = None, None, None, False
+    # (a drop made again, once, for the word before: not again after it)
+    again = st.go[2] == "again"
+    st.last_go, st.redrop = (st.last_go if again and st.last_go else st.go), again
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
            + (f"just behind Russia's front, {seen} of its pixels near"
@@ -3148,153 +3248,331 @@ def go_ready(io, st):
     city, when, why = st.go
     now = io.now()
     return now - when <= GO_STALE and \
-        now - when >= (0 if why == "order" else GO_DELAY) and \
+        now - when >= (0 if why in AT_ONCE else GO_DELAY) and \
         now - st.go_tried >= GO_RETRY and \
         bool(st.sent_full or st.drop_full or st.men_aboard)
 
 
 # Reflexes of the drop (phase 3c of docs/adaptive-plan.md): while the
-# Dropships fly out, at every turn of the main loop (about every half
-# second, with whatever else it does), so answered within a second or so,
-# not the 0.3 s of the air fight.
-DROP_GUN_REACH = 8             # tiles from the unload point within which a
-                               # standing turret or bunker makes it defended
-                               # (a turret reaches 7, a bunker's men 5 or 6)
-DROP_SHORT_MOST = 20           # tiles back along the way at most for a point
-                               # out of reach, on land; none: they turn back
+# Dropships fly out, or wait short of the drop point, at every turn of the
+# main loop (about every half second, with whatever else it does), so
+# answered within a second or two, not the 0.3 s of the air fight. The
+# owner, 29 November 2026: turrets and bunkers are only a minor factor,
+# his marines and Firebats the main one; when the drop zone is not safe,
+# wait for another opening. So the landing is a trade (bot/trade.py): our
+# men aboard, and our allies' men near the drop point, against his men
+# there as his units on the minimap show them, a bunker counted as a few
+# men and a turret not at all (it cannot fire on men).
+DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
+                               # and our allies', count in the landing
+DROP_TAKE = 1.2                # the landing's trade, to land after a wait
+DROP_KEEP = 1.0                # below it, on the way: wait for an opening
+                               # (as Russia's air goes in and stays: proposals)
+DROP_AGREE = 2                 # looks running that agree, either way
+DROP_BUNKER_MEN = 2            # his men a standing bunker counts as (minor)
+DROP_HOLD_OFF = 12             # tiles from his men the Dropships wait at
+DROP_SIGHT = 8                 # tiles a Dropship, or an ally's man, sees
+DROP_WAIT_MOST = 90            # seconds they wait for an opening, then home
 DROP_COUNT_EVERY = 2.0         # seconds between counts of the Dropships in flight
 DROP_LOST = 1 / 3              # this share of those that flew gone: the rest turn back
 DROP_LOST_LEAST = 2            # and at least this many
+AT_ONCE = ("order", "again")   # words obeyed without waiting for Russia's hit
 
 
-def dropships_on_key(io, st):
-    """How many Dropships the drop key holds now, read once the panel
-    shows them (the game answers a key a little late), every picture
-    named a Dropship; None if the panel shows anything else."""
-    clear_modes(io)
-    before = panel_of(io.shot("drop-count", keep=False))
-    io.key(st.drop_key)
-    st.drop_key_at = io.now()
-    pic = settled(io, before, "drop-count")
+def flight_key(st):
+    """The key of the Dropships flying: their own if they could be put on
+    one at launch, else the drop key (and then those at home with them)."""
+    return st.flight_key or st.drop_key
+
+
+def dropships_shown(pic):
+    """How many Dropships a settled panel shows, when it shows Dropships
+    and nothing else: every small picture named a Dropship, or one unit
+    alone with Move and no Attack (a Dropship has none; one with five or
+    more aboard shows them where a selection's pictures stand, trial 69).
+    None for anything else: a key that holds nothing any more leaves the
+    old selection as it was (the army, SCVs), and an order meant for the
+    Dropships must not go to it (the review)."""
+    if pic is None:
+        return None
+    alone = live.move_shown(pic) and not live.attack_shown(pic)
     n = live.frames_shown(pic)
     if n >= 2:
-        return n if live.frame_kinds(pic, n).count("dropship") == n else None
-    if live.move_shown(pic) and not live.attack_shown(pic):
-        return 1                        # one alone (a Dropship has no Attack)
-    return None
+        if live.frame_kinds(pic, n).count("dropship") == n:
+            return n
+        return 1 if alone and live.cargo_count(pic) else None
+    return 1 if alone else None
 
 
-def short_of(point, start, guns, keep=DROP_GUN_REACH, most=DROP_SHORT_MOST):
-    """The first tile point back along the way from `point` toward
-    `start` (where the Dropships came from) that is on land and out of
-    reach of every gun (map points); None within `most` tiles."""
+def dropships_on_key(io, st, key=None, label="drop-count"):
+    """How many Dropships the flight's key (or `key`) holds now, read once
+    the panel shows them (the game answers a key a little late), and only
+    Dropships shown; None if the panel shows anything else. They stay
+    selected for an order a moment later."""
+    clear_modes(io)
+    before = panel_of(io.shot(label, keep=False))
+    io.key(key or flight_key(st))
+    n = dropships_shown(settled(io, before, label))
+    st.drop_key_at = io.now() if n and key is None else -1e9
+    st.drop_shown = n if key is None else None
+    return n
+
+
+def flight_selected(io, st, label):
+    """The flying Dropships selected for an order (already, if the count
+    selected them just now): how many the panel shows, 0 if it shows
+    anything but Dropships (nothing is ordered then)."""
+    if io.now() - st.drop_key_at <= 1.0 and st.drop_shown:
+        return st.drop_shown
+    return dropships_on_key(io, st, label=label) or 0
+
+
+def along(a, b, since, now):
+    """Where a flight from tile point a to b, set off at `since`, is now:
+    straight at DROP_SPEED, and at b once there."""
+    (fx, fy), (px, py) = a, b
+    d = ((px - fx) ** 2 + (py - fy) ** 2) ** 0.5
+    if d <= 0:
+        return px, py
+    k = min(1.0, max(0.0, (now - since) * DROP_SPEED / d))
+    return fx + (px - fx) * k, fy + (py - fy) * k
+
+
+def where_flying(st, now):
+    """Where the Dropships are (tiles), reckoned from where and when they
+    set off: on their way to the drop point, or, told to wait, on their
+    way to where they wait (the review: not there the moment they were
+    told)."""
+    if st.cycle == "hold" and st.hold_at:
+        return along(st.hold_from or st.hold_at, st.hold_at, st.hold_since, now)
+    return along(st.drop_from or DROP_RALLY, st.drop_at, st.drop_sent_at, now)
+
+
+def zone_trade(st, watch, picture, mapdata, now):
+    """The landing at the drop point taken now, as a trade: (what he would
+    lose for what we would, in words, whether the drop zone is in sight,
+    his men there as map points). Our men are the seats of the Dropships
+    still flying, each a marine; our allies' and his are their units on
+    the minimap within DROP_ZONE_REACH of the point, a man to a pixel
+    (trial.MINIMAP_MAN), his buildings and the beacons left out; a
+    standing bunker there counts as DROP_BUNKER_MEN of his men."""
+    px, py = st.drop_at
+    reach = DROP_ZONE_REACH * T
+
+    def near(pixels, within):
+        pts = [live.from_drawn(c, r) for c, r in pixels]
+        return [(x, y) for x, y in pts
+                if (x - px * T) ** 2 + (y - py * T) ** 2 <= within ** 2]
+    his_here = near(trial.enemy_units_px(watch, picture, mapdata), reach)
+    try:
+        allies = near(watch.others(picture, BOARD_ALLIES), DROP_ZONE_REACH * T) \
+            if watch is not None and picture is not None else []
+    except Exception:
+        allies = []
+    _, guns = trial.guns_standing(watch, picture, mapdata)
+    bunkers = sum(1 for g in guns if trial.gun_kind(mapdata, g) == "bunker"
+                  and (g[0] - px * T) ** 2 + (g[1] - py * T) ** 2 <= reach ** 2)
+    ships = st.drop_last if st.drop_last is not None else st.drop_flew
+    ours = {"marine": ships * DROP_SEATS + int(len(allies) * trial.MINIMAP_MAN)}
+    theirs = {"marine": int(len(his_here) * trial.MINIMAP_MAN) + bunkers * DROP_BUNKER_MEN}
+    theirs = {k: n for k, n in theirs.items() if n}
+    if not ours["marine"]:
+        return 0.0, "no men of ours", False, his_here
+    if not theirs:
+        q, said = 99.0, "none of his men near the drop point"
+    else:
+        r = trades.engage(ours, theirs, ("marine",))
+        q, said = trades.ratio(r), trades.words(ours, theirs, r)
+        if bunkers:
+            said += f" (a bunker as {DROP_BUNKER_MEN} men)"
+    sx, sy = where_flying(st, now)
+    sight = (DROP_SIGHT * T) ** 2
+    seen = (sx - px) ** 2 + (sy - py) ** 2 <= DROP_SIGHT ** 2 or \
+        any((x - px * T) ** 2 + (y - py * T) ** 2 <= sight for x, y in allies)
+    return q, said, seen, his_here
+
+
+def hold_point(point, start, his, guns):
+    """Where the Dropships wait for an opening: the first tile point back
+    along the way from `point` toward `start` (where the drop set off from
+    home: the whole way, not only to where they are, which may be among
+    his men, the review) that is DROP_HOLD_OFF tiles from every one of his
+    men (map points: all he has on the minimap, not only those near the
+    drop point) and out of every gun's reach; `start` itself if there is
+    none on the way (they fly, so the sea will do)."""
     x, y = point
     d = ((start[0] - x) ** 2 + (start[1] - y) ** 2) ** 0.5 or 1.0
-    r = (keep * T) ** 2
-    for k in range(int(min(d, most)) + 1):
+    men = (DROP_HOLD_OFF * T) ** 2
+    shot = ((trades.unit("turret")["air"][4] + 1) * T) ** 2
+    for k in range(int(d) + 1):
         qx, qy = x + (start[0] - x) * k / d, y + (start[1] - y) * k / d
-        if all((g[0] - qx * T) ** 2 + (g[1] - qy * T) ** 2 > r for g in guns) and \
-                on_land(qx, qy):
+        if all((m[0] - qx * T) ** 2 + (m[1] - qy * T) ** 2 > men for m in his) and \
+                all((g[0] - qx * T) ** 2 + (g[1] - qy * T) ** 2 > shot for g in guns):
             return qx, qy
-    return None
+    return start
+
+
+def turn_home(io, st, words):
+    """The flying Dropships sent home, men and all, at once. They are not
+    sent again for the same word: they came home on purpose. Only to
+    Dropships shown on the panel: if their own key shows none, those on
+    the drop key; if none show anywhere once they are taken as lost, the
+    drop is over, and nothing is waited for."""
+    n = flight_selected(io, st, "drop-back")
+    if not n and st.flight_key:
+        # (their own key shows none: every Dropship on the drop key is
+        # called home, any that flew among them; those at home stay so)
+        n = dropships_on_key(io, st, st.drop_key, "drop-back")
+        if n:
+            words += "; their own key showed none: those on the drop key called home"
+    if not n:
+        if st.drop_none < DROP_AGREE:
+            io.log("norway: the Dropships to turn home could not be selected")
+            return None
+        # (no Dropship shows on either key: none is waited for)
+        st.cycle, st.cycle_at, st.cycle_far = "back", io.now(), 0.0
+        st.turned_back, st.hold_at = True, None
+        return words + "; none could be selected: none is waited for"
+    io.click(*live.mm_point(*DROP_RALLY), button="right")
+    io.sleep(0.05)
+    x, y = where_flying(st, io.now())
+    far = ((x - DROP_RALLY[0]) ** 2 + (y - DROP_RALLY[1]) ** 2) ** 0.5
+    st.cycle, st.cycle_at, st.cycle_far = "back", io.now() + far / DROP_SPEED, far
+    st.turned_back, st.hold_at = True, None
+    return words
 
 
 def drop_reflexes(io, st, mapdata):
     """The drop's reflexes, most important first: Dropships lost on the
-    way (the rest turn back), the drop zone defended by a turret or bunker
-    that still stands (unloaded short of it, or turned back if there is
-    no land out of its reach on the way). One set a game."""
+    way (the rest turn back home), the landing's trade not ours on the
+    way (they wait short of the drop point, out of his reach) and, while
+    they wait, an opening (they land). One set a game."""
     if st.drop_reflexes is not None:
         return st.drop_reflexes
 
     def lost(look):
-        if not look.flying or look.now - st.drop_counted < DROP_COUNT_EVERY:
+        if st.cycle not in ("out", "hold") or (st.cycle == "out" and not look.flying) or \
+                look.now - st.drop_counted < DROP_COUNT_EVERY:
             return None
         st.drop_counted = look.now
         n = dropships_on_key(io, st)    # (they stay selected for the answer)
         look.at = io.now()              # (the panel read is this sign's look)
         if n is None:
-            return None
+            # (their key shows no Dropship, its old selection still on the
+            # panel: all of them lost, the review; two counts running)
+            st.drop_none += 1
+            if st.drop_none < DROP_AGREE:
+                return None
+            return (f"none of the {st.drop_flew or st.drop_most or 0} Dropships "
+                    f"that flew shows on their key ({st.drop_none} counts running)")
+        st.drop_none = 0
         # (the first count in flight is what flew, with any that stayed
         # home on the key; a count can only rise if new ones join it)
         most = max(st.drop_most or 0, n)
         st.drop_most = most
         flew = min(st.drop_flew or most, most)
+        st.drop_last = n - (most - flew)        # (those flying, for the landing)
         gone = most - n
         if gone < max(DROP_LOST_LEAST, flew * DROP_LOST):
+            st.drop_lost_seen = 0
+            return None
+        st.drop_lost_seen += 1          # (two counts running: one misread is no loss)
+        if st.drop_lost_seen < DROP_AGREE:
             return None
         return (f"{gone} of the {flew} Dropships that flew lost on the way "
                 f"({most} to {n} on their key)")
 
-    def turn_back(look, words="the rest turn back home"):
-        if io.now() - st.drop_key_at > 1.0:
-            clear_modes(io)             # (not selected just now by the count)
-            io.key(st.drop_key)
-            st.drop_key_at = io.now()
-            settled(io, None, "drop-back")
-        io.click(*live.mm_point(*DROP_RALLY), button="right")
-        io.sleep(0.05)
-        far = ((st.drop_at[0] - DROP_RALLY[0]) ** 2 + (st.drop_at[1] - DROP_RALLY[1]) ** 2) ** 0.5
-        st.cycle, st.cycle_at = "back", io.now() + far / DROP_SPEED
-        return words
+    def turn_back(look):
+        return turn_home(io, st, "the drop is over" if st.drop_none >= DROP_AGREE
+                         else "the rest turn back home")
 
-    def defended(look):
-        if not look.flying or st.drop_short or look.picture is None:
+    def not_safe(look):
+        if st.cycle != "out" or not look.flying or look.picture is None:
             return None
-        px, py = st.drop_at
-        reach = DROP_GUN_REACH * T
-        # (it fires on a gun whose place shows the enemy's colour; the way
-        # back keeps off those under the view's rectangle as well)
-        look.all_guns, seen = trial.guns_standing(look.watch, look.picture, mapdata)
-        near = [g for g in seen
-                if (g[0] - px * T) ** 2 + (g[1] - py * T) ** 2 <= reach ** 2]
-        if not near:
+        q, said, _, _ = zone_trade(st, look.watch, look.picture, mapdata, look.now)
+        st.zone_bad = st.zone_bad + 1 if q < DROP_KEEP else 0
+        if st.zone_bad < DROP_AGREE:
             return None
-        d = min(((g[0] - px * T) ** 2 + (g[1] - py * T) ** 2) ** 0.5 for g in near) / T
-        return f"a standing turret or bunker {d:.0f} tiles from the drop point"
+        st.zone_bad = 0
+        return f"the landing's trade is not ours ({q:.1f}): {said}"
 
-    def short_of_it(look):
-        st.drop_short = True            # (once a drop, whatever comes of it)
-        spot = short_of(st.drop_at, DROP_RALLY, look.all_guns)
-        if spot is None:
-            return turn_back(look, f"no land out of its reach within "
-                                   f"{DROP_SHORT_MOST} tiles back: they turn back home")
-        qx, qy = spot
-        if io.now() - st.drop_key_at > 1.0:
-            clear_modes(io)
-            before = panel_of(io.shot("drop-short", keep=False))
-            io.key(st.drop_key)
-            st.drop_key_at = io.now()
-            if not live.move_shown(settled(io, before, "drop-short")):
-                return None
-        io.key("u")
-        io.sleep(0.15)
-        if not live.placing_shown(io.card()):
-            clear_modes(io)
+    def wait_short(look):
+        _, guns = trial.guns_standing(look.watch, look.picture, mapdata)
+        his = [live.from_drawn(c, r) for c, r in
+               trial.enemy_units_px(look.watch, look.picture, mapdata)] \
+            if look.watch is not None and look.picture is not None else []
+        qx, qy = hold_point(st.drop_at, st.drop_origin or st.drop_from or DROP_RALLY,
+                            his, guns)
+        if not flight_selected(io, st, "drop-wait"):
+            io.log("norway: the Dropships to wait could not be selected")
             return None
-        io.click(*live.mm_point(qx, qy))
+        here = where_flying(st, io.now())
+        io.click(*live.mm_point(qx, qy), button="right")
         io.sleep(0.05)
         back = ((st.drop_at[0] - qx) ** 2 + (st.drop_at[1] - qy) ** 2) ** 0.5
-        st.drop_at = (qx, qy)
-        return f"unloaded short of it, {back:.0f} tiles back, at {qx:.0f}, {qy:.0f}"
+        # (one deadline a drop for all its waits: a false opening does not
+        # start the wait again, the review)
+        if st.wait_until is None:
+            st.wait_until = io.now() + DROP_WAIT_MOST
+        st.cycle, st.cycle_at = "hold", st.wait_until
+        st.hold_at, st.hold_since, st.hold_from = (qx, qy), io.now(), here
+        st.zone_good = 0
+        return (f"they wait {back:.0f} tiles back, at {qx:.0f}, {qy:.0f}, for "
+                f"another opening ({max(0.0, st.wait_until - io.now()):.0f} s at most)")
+
+    def opening(look):
+        if st.cycle != "hold" or look.picture is None:
+            return None
+        q, said, seen, _ = zone_trade(st, look.watch, look.picture, mapdata, look.now)
+        if not seen:                    # (what is not seen is no opening)
+            st.zone_good = 0
+            return None
+        st.zone_good = st.zone_good + 1 if q >= DROP_TAKE else 0
+        if st.zone_good < DROP_AGREE:
+            return None
+        return f"the landing's trade is ours ({q:.1f}): {said}"
+
+    def land(look):
+        px, py = st.drop_at
+        n = unload_flight(io, st, px, py)
+        if n is None:
+            io.log("norway: the Dropships to land could not be selected")
+            return None
+        if not n:
+            io.log("norway: the Dropships took no Unload (are they empty?)")
+            return None
+        # (from where they are reckoned to be: on their way to wait, or
+        # there; the review: not at the waiting point before they reach it)
+        hx, hy = where_flying(st, io.now())
+        far = ((px - hx) ** 2 + (py - hy) ** 2) ** 0.5
+        waited = io.now() - st.hold_since
+        st.drop_from, st.drop_sent_at = (hx, hy), io.now()
+        st.drop_arrive = io.now() + far / DROP_SPEED
+        st.cycle, st.cycle_at = "out", st.drop_arrive + UNLOAD_TIME
+        st.cycle_far = ((px - DROP_RALLY[0]) ** 2 + (py - DROP_RALLY[1]) ** 2) ** 0.5
+        st.hold_at, st.hold_from, st.zone_bad, st.zone_good = None, None, 0, 0
+        return f"they land at {px:.0f}, {py:.0f} after {waited:.0f} s"
 
     st.drop_reflexes = reflex_rules.Reflexes(io, [
         reflex_rules.Reflex("Dropships lost on the way", lost, turn_back, rest=5.0),
-        reflex_rules.Reflex("the drop zone defended", defended, short_of_it, rest=5.0),
+        reflex_rules.Reflex("the drop zone not safe", not_safe, wait_short, rest=5.0),
+        reflex_rules.Reflex("an opening at the drop zone", opening, land, rest=5.0),
     ])
     return st.drop_reflexes
 
 
 def drop_reflex_step(io, watch, mapdata, st, picture):
     """The drop's reflexes, once a turn of the main loop while the
-    Dropships fly out (until they should be over the drop point)."""
-    if st.cycle != "out" or st.drop_at is None:
+    Dropships fly out (until they should be over the drop point) or wait
+    for an opening."""
+    if st.cycle not in ("out", "hold") or st.drop_at is None:
         return None
-    arrive = st.cycle_at - UNLOAD_TIME
+    arrive = st.drop_arrive if st.drop_arrive > 0 else st.cycle_at - UNLOAD_TIME
     now = io.now()
     look = types.SimpleNamespace(
         at=st.picture_at if 0 <= now - st.picture_at <= 5 else now,
-        now=now, watch=watch, picture=picture, all_guns=[], flying=now < arrive)
+        now=now, watch=watch, picture=picture, his=(),
+        flying=st.cycle == "out" and now < arrive)
     return drop_reflexes(io, st, mapdata).check(look)
 
 
@@ -3306,10 +3584,11 @@ def cycle_step(io, watch, mapdata, st, picture):
         return
     if st.cycle == "home":
         if st.go is None and st.came_full >= CAME_FULL and st.last_go and \
-                not st.redrop:
-            # (trial 70: the nine came home with every man still aboard)
+                not st.redrop and not st.turned_back:
+            # (trial 70: the nine came home with every man still aboard;
+            # not those that came home with their men on purpose)
             st.redrop = True
-            st.go = (st.last_go[0], now, "order")
+            st.go = (st.last_go[0], now, "again")
             io.log(f"norway: the Dropships came home still loaded: the last "
                    f"drop did not unload; they go again for {st.last_go[0]}")
         if st.go is None:
@@ -3322,7 +3601,7 @@ def cycle_step(io, watch, mapdata, st, picture):
         # its hit is on its way. With whoever is aboard by then: the count
         # of full Dropships is not waited for (trial 69: the bot's count
         # stood at none, and three orders in a row were not carried out)
-        if now - when < (0 if why == "order" else GO_DELAY) or \
+        if now - when < (0 if why in AT_ONCE else GO_DELAY) or \
                 now - st.go_tried < GO_RETRY:
             return
         if not (st.sent_full or st.drop_full or st.men_aboard):
@@ -3332,14 +3611,22 @@ def cycle_step(io, watch, mapdata, st, picture):
             io.log(f"norway: the word for {city} stands, but nobody is "
                    f"aboard a Dropship yet")
     elif st.cycle == "out" and now >= st.cycle_at:
-        clear_modes(io)
-        io.key(st.drop_key)
-        io.sleep(0.2)
-        if live.move_shown(io.card()):
+        # (every Dropship on the drop key, those that flew among them; only
+        # if the panel shows Dropships alone: a key that holds none leaves
+        # the old selection, which is not to be sent to Finland)
+        if dropships_on_key(io, st, st.drop_key, "drop-home"):
             io.click(*live.mm_point(*DROP_RALLY), button="right")
             io.sleep(0.05)
         st.cycle, st.cycle_at = "back", now + st.cycle_far / DROP_SPEED
         io.log("norway: the Dropships fly home to Finland")
+    elif st.cycle == "hold" and now >= st.cycle_at:
+        # no opening while they waited: home with the men aboard (and not
+        # sent again for this word: the next word is the next opening)
+        if turn_home(io, st, "") is None:
+            st.cycle_at = now + DROP_COUNT_EVERY    # (tried again shortly)
+            return
+        io.log(f"norway: no opening at the drop zone in {DROP_WAIT_MOST} s: "
+               f"the Dropships fly home to Finland with the men aboard")
     elif st.cycle == "back" and now >= st.cycle_at:
         # home: counted again (some may be lost), repaired, loaded again
         st.cycle = "home"
@@ -4225,13 +4512,16 @@ def board_situations(st, mapdata=None):
                 f"{b.count_in('ours', FINLAND)} of our men's")
 
     def not_back(b):
-        # home after a drop with few of those that flew still on the key
+        # home after a drop with few of those that flew back on the key
+        # (those that stayed home are on it as well)
         sent = getattr(st, "drop_sent", 0)
         if not st.drops or st.cycle != "home" or not sent:
             return None
-        if st.drop_count > sent * BACK_SHARE:
+        back = st.drop_count - getattr(st, "drop_stayed", 0)
+        if back > sent * BACK_SHARE:
             return None
-        return f"{st.drop_count} on the key after drop {st.drops}, of {sent} that flew"
+        return (f"{max(back, 0)} of the {sent} that flew back on the key after "
+                f"drop {st.drops} ({st.drop_count} on it)")
 
     def gone(kind):
         def test(b):

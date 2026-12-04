@@ -271,20 +271,31 @@ def test_a_turret_with_nothing_to_fight_is_found_and_one_hidden_is_not(tmp_path,
     assert not [l for l in lines if " reflex " in l]
 
 
-def test_a_defended_drop_zone_is_found_in_a_recorded_flight(tmp_path, monkeypatch):
-    from bot import norway
+def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, monkeypatch):
+    """The owner: a gun by the drop zone is a minor thing, his men there
+    are not. Over a recorded flight a bunker alone by the drop point fires
+    nothing; his men round it, many more than ours aboard, show where the
+    Dropships would have waited for an opening (and the probe of that
+    flight ends there: the recording went on to the drop)."""
     log = ("   0.00  playing Norway\n"
            "   1.00  norway: 3 Dropships out, on key 5\n"
            "   2.00  norway: drop 1: 3 loaded Dropships fly to unload at 133, 91 for "
            "Berlin 1000 (gone east; just behind Russia's front)\n")
     base = our_screen("4")
     path = fight_recording(str(tmp_path / "n1"), "4", [base] * 40, log)
-    gun = ((133 + 5) * 32, 91 * 32)
+    gun = ((133 + 3) * 32, 91 * 32)
     monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([gun], [gun]))
+    monkeypatch.setattr(trial, "gun_kind", lambda m, g: "bunker")
+    lines, stats = bench.bench_one("n1", path)
+    assert not [l for l in lines if " reflex " in l]
+    assert stats["drops"] == 1 and stats["probed pictures"] >= 25
+    his = {live.to_drawn((133 + dx) * 32, (91 + dy) * 32)
+           for dx in range(-6, 7) for dy in range(-6, 7)}
+    monkeypatch.setattr(trial, "enemy_units_px", lambda w, pic, m: set(his))
     lines, stats = bench.bench_one("n1", path)
     fired = [l for l in lines if " reflex " in l]
     assert len(fired) == 1, fired
-    assert "reflex the drop zone defended: a standing turret or bunker 5 tiles from the drop " \
-           "point; short of it at " in fired[0]
-    assert stats["drops"] == 1 and stats["probed pictures"] >= 25
+    assert "reflex the drop zone not safe: the landing's trade is not ours (" in fired[0]
+    assert "24 marine against " in fired[0] and "(a bunker as 2 men)" in fired[0]
+    assert stats["probed pictures"] <= 3
 

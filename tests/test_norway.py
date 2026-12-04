@@ -949,6 +949,9 @@ class World:
         self.building_keys = {}         # number key -> a building on it
         self.rally = None               # where the Starport's Dropships gather
         self.jumps = True               # a key pressed twice moves the view
+        self.empty_keeps = True         # a key that holds nothing leaves the
+                                        # selection as it was (the game)
+        self.group_unload = True        # several Dropships together take U
         self.queue = []                 # when each Dropship in the making is out
         self.buildings = {}             # name -> tile, picked by a click
         self.rallies = {}               # building -> its rally tile
@@ -1163,6 +1166,8 @@ class World:
         if name.isdigit():
             group = [i for i in self.groups.get(name, [])
                      if not self.units[i]["inside"]]
+            if not group and name not in self.building_keys and self.empty_keeps:
+                return                  # (the game: an empty key leaves the selection)
             if group and group == self.sel and self.jumps:
                 # the key of what is selected already: the game jumps there
                 u = self.units[group[0]]
@@ -1201,7 +1206,8 @@ class World:
         elif name == "u":
             if self.mode is None and self.sel and \
                     all(self.units[i]["kind"] == "dropship" for i in self.sel) and \
-                    any(self.units[i].get("cargo") for i in self.sel):
+                    any(self.units[i].get("cargo") for i in self.sel) and \
+                    (self.group_unload or len(self.sel) == 1):
                 self.mode = "unload"
         elif name == "m":
             if self.building == "Barracks" and self.money >= 50:
@@ -2309,12 +2315,16 @@ class Ears:
 
 
 class Allies:
-    """Russia's troops on the minimap."""
-    def __init__(self, tiles):
+    """Russia's troops on the minimap, and his (`foe`) if any are put there."""
+    def __init__(self, tiles, foes=()):
         self.px = {live.to_drawn(x * 32, y * 32) for x, y in tiles}
+        self.foe = {live.to_drawn(x * 32, y * 32) for x, y in foes}
 
     def others(self, picture, slots):
-        return set(self.px) if slots == norway.RUSSIA else set()
+        out = set(self.px) if norway.RUSSIA[0] in slots else set()
+        if set(slots) & set(trial.AXIS):
+            out |= self.foe
+        return out
 
 
 def test_the_word_to_go_is_an_order_or_russia_s_gone_east(monkeypatch):
@@ -2861,7 +2871,8 @@ def test_the_dropships_leave_before_the_zone_is_looked_at_and_are_aimed_again(mo
 def test_a_drop_that_comes_home_full_goes_again(monkeypatch):
     """Trial 70: the nine came home from the sea with every man aboard
     and were simply loaded "again". Now Dropships found full just after
-    a drop say the drop did not unload, and they go again, once."""
+    a drop say the drop did not unload, and they go again, once, at
+    once."""
     m = trial.load_map()
     st = norway.State()
     st.drop_key, st.drop_count = "5", 9
@@ -2873,11 +2884,45 @@ def test_a_drop_that_comes_home_full_goes_again(monkeypatch):
     st.came_full = norway.CAME_FULL                    # the loader found them full
     monkeypatch.setattr(norway, "launch", lambda *a: False)
     norway.cycle_step(w, None, m, st, "pic")
-    assert st.go and st.go[0] == "Berlin 1000" and st.go[2] == "order"
+    assert st.go and st.go[0] == "Berlin 1000" and st.go[2] == "again"
+    assert st.go[2] in norway.AT_ONCE                  # (not after Russia's hit)
     assert any("came home still loaded" in l for l in w.lines)
     st.go = None
     norway.cycle_step(w, None, m, st, "pic")
     assert st.go is None                               # once only
+
+
+def home_again(w, allies, m, st):
+    """The drop flies home and lands: the cycle comes round to "home"."""
+    if st.cycle == "out":
+        w.sleep(max(0.0, st.cycle_at - w.t) + 0.1)
+        norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "back"
+    w.sleep(max(0.0, st.cycle_at - w.t) + 0.1)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "home"
+
+
+def test_the_drop_made_again_is_not_made_a_third_time(monkeypatch):
+    """The review: the drop made again cleared its own mark, so Dropships
+    that came home full a second time went a third, and so on. The word
+    it was made for is kept, and it is made again only once."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    assert not st.redrop and st.last_go[2] == "gone east"
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):                                    # (full, as they were found)
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "out"          # made again at once
+    assert st.redrop and st.last_go[2] == "gone east"
+    assert sum("came home still loaded" in l for l in w.lines) == 1
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "home"         # not a third time
+    assert sum("came home still loaded" in l for l in w.lines) == 1
 
 
 # ------------------------------------------------------------ the drop's reflexes (phase 3c)
@@ -2900,11 +2945,22 @@ def flying_drop(monkeypatch):
     return m, w, st, allies
 
 
+def his_men(allies, point, across=6):
+    """His men on the minimap round a tile point, a man to a pixel: a
+    hundred or more within reach of it, against our 24 aboard and
+    Russia's 16 there."""
+    px, py = point
+    allies.foe = {live.to_drawn((px + dx) * 32, (py + dy) * 32)
+                  for dx in range(-across, across + 1)
+                  for dy in range(-across, across + 1)}
+
+
 def test_dropships_lost_on_the_way_turn_the_rest_back(monkeypatch):
     """Reflex: Dropships counted on their key every two seconds while they
     fly out (the first count in flight is what flew). One of three lost:
-    the drop goes on; two: the last turns back home, at once, and the log
-    says so."""
+    the drop goes on; two, on two counts running (one misread is no
+    loss): the last turns back home, at once, the log says so, and it is
+    not sent again for the same word when it is found full at home."""
     m, w, st, allies = flying_drop(monkeypatch)
     w.sleep(0.5)
     assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # 3 on the key
@@ -2915,8 +2971,11 @@ def test_dropships_lost_on_the_way_turn_the_rest_back(monkeypatch):
     assert st.cycle == "out"
     w.groups["5"] = [0]                            # two
     w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # one count
+    assert st.cycle == "out"
+    w.sleep(norway.DROP_COUNT_EVERY)
     assert norway.drop_reflex_step(w, allies, m, st, "pic") == "Dropships lost on the way"
-    assert st.cycle == "back"
+    assert st.cycle == "back" and st.turned_back
     what, who, (x, y) = w.orders[-1]
     rx, ry = norway.DROP_RALLY
     assert what == "move" and list(who) == [0] and abs(x - rx) <= 2 and abs(y - ry) <= 2
@@ -2924,15 +2983,23 @@ def test_dropships_lost_on_the_way_turn_the_rest_back(monkeypatch):
     assert said and said[0].startswith(
         "reflex: Dropships lost on the way: 2 of the 3 Dropships that flew lost on the "
         "way (3 to 1 on their key); the rest turn back home (")
-    # home: none of it again
+    # home: none of it again, and the one that came back full is not sent
     assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "home"
+    assert not any("came home still loaded" in l for l in w.lines)
 
 
 def test_the_count_in_flight_waits_for_the_panel_and_counts_only_dropships(monkeypatch):
     """The panel shows a new selection a little late (the owner's rule:
     read only once it shows it). The SCVs selected before the count, the
-    panel still showing them for a moment, are no Dropships lost; nor is
-    a key that holds nothing any more (the panel stays on the SCVs)."""
+    panel still showing them for a moment, are no Dropships lost. A key
+    that holds nothing any more leaves the SCVs on the panel (the game):
+    that is no count, and no order may go to them (the review: they were
+    sent after the Dropships); on two counts running the Dropships are
+    taken as lost, and the drop is over."""
     m, w, st, allies = flying_drop(monkeypatch)
     w.lag = 0.3
     w.sleep(0.5)
@@ -2945,56 +3012,370 @@ def test_the_count_in_flight_waits_for_the_panel_and_counts_only_dropships(monke
         assert st.cycle == "out" and st.drop_most == 3
     assert not [l for l in w.lines if l.startswith("reflex:")]
     w.groups["5"] = []                             # nothing left on the key
+    orders = len(w.orders)
     w.key("9")
     w.sleep(norway.DROP_COUNT_EVERY)
-    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
-    assert st.cycle == "out"
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # one count
+    assert st.cycle == "out" and w.kinds() == ["scv", "scv"]
+    w.sleep(norway.DROP_COUNT_EVERY)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "Dropships lost on the way"
+    assert len(w.orders) == orders                 # none to the SCVs
+    assert st.cycle == "back" and st.cycle_at <= w.t and st.turned_back
+    said = [l for l in w.lines if l.startswith("reflex: Dropships lost on the way")]
+    assert said and said[0].startswith(
+        "reflex: Dropships lost on the way: none of the 3 Dropships that flew shows "
+        "on their key (2 counts running); the drop is over; none could be selected")
 
 
-def test_a_drop_zone_with_a_standing_gun_is_unloaded_short_of_it(monkeypatch):
-    """Reflex: a turret or bunker that still stands within eight tiles of
-    the unload point: the Dropships unload short of its reach, on land,
-    once."""
+def test_a_gun_by_the_drop_zone_is_minor_his_men_there_are_not(monkeypatch):
+    """The owner, 29 November 2026: turrets and bunkers are only a minor
+    factor, his marines and Firebats the main one; when the zone is not
+    safe, wait for another opening. A bunker by the drop point does not
+    stop the drop. His men there, many more than ours aboard and
+    Russia's near, do: on two looks that agree the Dropships go and wait
+    short of the drop point, out of his men's reach (a move, not an
+    unload)."""
     m, w, st, allies = flying_drop(monkeypatch)
     px, py = st.drop_at
-    gun = ((px + 5) * 32, py * 32)
+    gun = ((px + 3) * 32, py * 32)
     monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: ([gun], [gun]))
-    w.sleep(0.5)
-    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "the drop zone defended"
+    monkeypatch.setattr(trial, "gun_kind", lambda mapdata, g: "bunker")
+    for _ in range(3):
+        w.sleep(0.6)
+        assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    assert st.cycle == "out" and not [l for l in w.lines if l.startswith("reflex:")]
+    his_men(allies, (px, py))
+    w.sleep(0.6)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # one look
+    w.sleep(0.6)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "the drop zone not safe"
+    assert st.cycle == "hold" and st.cycle_at == pytest.approx(w.t + norway.DROP_WAIT_MOST, abs=1)
+    what, who, (x, y) = w.orders[-1]
+    assert what == "move" and set(who) == {0, 1, 2}
+    hx, hy = st.hold_at
+    assert abs(x - hx) <= 3 and abs(y - hy) <= 3        # (the minimap's tiles are coarse)
+    for c, r in allies.foe:
+        fx, fy = live.from_drawn(c, r)
+        assert ((fx / 32 - hx) ** 2 + (fy / 32 - hy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1
+    # (back toward where they came from)
+    rx, ry = norway.DROP_RALLY
+    assert (hx - rx) ** 2 + (hy - ry) ** 2 < (px - rx) ** 2 + (py - ry) ** 2
+    said = [l for l in w.lines if l.startswith("reflex: the drop zone not safe: ")]
+    assert said and "the landing's trade is not ours (" in said[0] and \
+        "(a bunker as 2 men)" in said[0] and "they wait " in said[0]
+    assert not [o for o in w.orders if o[0] == "unload"][1:]       # no unload
+
+
+def test_an_opening_lands_them_and_none_in_time_sends_them_home(monkeypatch):
+    """While they wait the drop zone is judged at every turn: his men gone,
+    seen so by Russia's men there, on two looks that agree, they land at
+    the drop point. With no opening in DROP_WAIT_MOST seconds they fly
+    home with the men aboard, and are not sent again for the same word."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe" and st.cycle == "hold"
+    w.sleep(1.0)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # still there
+    allies.foe = set()                              # he has gone
+    w.sleep(0.6)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None   # one look
+    w.sleep(0.6)
+    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "an opening at the drop zone"
     what, who, (x, y) = w.orders[-1]
     assert what == "unload" and set(who) == {0, 1, 2}
-    qx, qy = st.drop_at                         # the new point, out of reach, on land
-    assert ((qx - gun[0] / 32) ** 2 + (qy - gun[1] / 32) ** 2) ** 0.5 >= norway.DROP_GUN_REACH - 0.5
-    assert norway.on_land(qx, qy)
-    assert abs(x - qx) <= 3 and abs(y - qy) <= 3   # (the minimap's tiles are coarse)
-    assert any(l.startswith("reflex: the drop zone defended: a standing turret or bunker 5 "
-                            "tiles from the drop point; unloaded short of it, ")
+    assert abs(x - px) <= 3 and abs(y - py) <= 3
+    assert st.cycle == "out" and st.hold_at is None
+    assert any(l.startswith("reflex: an opening at the drop zone: the landing's trade is "
+                            "ours (99.0): none of his men near the drop point; they land at ")
                for l in w.lines)
-    w.sleep(6)
-    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None    # once
-    # and none of it once they are over the drop point
-    m, w, st, allies = flying_drop(monkeypatch)
-    w.sleep(st.cycle_at - norway.UNLOAD_TIME - w.t + 1)
-    assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
-
-
-def test_a_drop_zone_whose_way_is_covered_by_guns_turns_back(monkeypatch):
-    """No land out of every gun's reach within twenty tiles back along the
-    way: the Dropships turn back home instead."""
+    # another drop, and no opening this time
     m, w, st, allies = flying_drop(monkeypatch)
     px, py = st.drop_at
-    rx, ry = norway.DROP_RALLY
-    d = ((rx - px) ** 2 + (ry - py) ** 2) ** 0.5
-    guns = [((px + (rx - px) * k / d) * 32, (py + (ry - py) * k / d) * 32)
-            for k in range(0, 40, 4)]
-    monkeypatch.setattr(trial, "guns_standing", lambda watch, pic, mapdata: (guns, guns))
-    w.sleep(0.5)
-    w.key("9")                                     # (something else selected)
-    w.sleep(norway.DROP_COUNT_EVERY)
-    assert norway.drop_reflex_step(w, allies, m, st, "pic") == "the drop zone defended"
-    assert st.cycle == "back"
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.6)
+        norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert st.cycle == "hold"
+    for _ in range(4):                              # his men stay, Russia's men see them
+        w.sleep(1.0)
+        assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    allies.px = set()                               # Russia's men gone from there, and
+    allies.foe = set()                              # his: what is not seen is no opening
+    for _ in range(4):
+        w.sleep(1.0)
+        assert norway.drop_reflex_step(w, allies, m, st, "pic") is None
+    w.sleep(norway.DROP_WAIT_MOST)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "back" and st.turned_back
     what, who, (x, y) = w.orders[-1]
+    rx, ry = norway.DROP_RALLY
     assert what == "move" and set(who) == {0, 1, 2} and abs(x - rx) <= 2 and abs(y - ry) <= 2
-    assert any("no land out of its reach within 20 tiles back: they turn back home" in l
+    assert any(l.startswith(f"norway: no opening at the drop zone in {norway.DROP_WAIT_MOST} s")
                for l in w.lines)
-    assert not [o for o in w.orders if o[0] == "unload"][1:]      # no second unload
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "home"
+
+
+def test_those_flying_are_on_a_key_of_their_own(monkeypatch):
+    """The review: the drop key holds those left at home as well, so an
+    order on the way went to them too. The loaded ones that fly from
+    their place are put on a key of their own at launch (one the Vultures
+    will not want), and an order on the way goes to them alone. Their
+    time is reckoned from that place, farther than the rally point."""
+    m = trial.load_map()
+    eyes_on(monkeypatch)
+    fx, fy = norway.FULL_SPOT
+    rx, ry = norway.DROP_RALLY
+    w = World([("dropship", fx + 0.8 * i, fy) for i in range(2)] +
+              [("dropship", rx + 0.8 * i, ry) for i in range(2)] +
+              [("marine", 100.0, 100.0) for _ in range(16)])
+    for i in range(2):
+        w.units[i]["cargo"] = 8
+    for u in w.units[4:]:
+        u["inside"] = True
+    w.groups["5"] = [0, 1, 2, 3]
+    st = norway.State()
+    st.drop_key, st.drop_count, st.sent_full = "5", 4, 2
+    st.landed = {"Barracks", "Starport", "Command Center"}     # (their keys are free)
+    assert norway.flight_spare(st) == "6"                       # ("4" left for the Vultures)
+    allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.flight_key == "6" and w.groups["6"] == [0, 1]
+    px, py = st.drop_at
+    far = ((px - fx) ** 2 + (py - fy) ** 2) ** 0.5
+    assert st.drop_from == norway.FULL_SPOT
+    assert st.cycle_at == pytest.approx(st.drop_sent_at + far / norway.DROP_SPEED
+                                        + norway.UNLOAD_TIME, abs=0.01)
+    for i in (0, 1):                                # (still aboard, in the game)
+        w.units[i]["cargo"] = 8
+    for u in w.units[4:]:
+        u["inside"] = True
+    st.vulture_key = None
+    assert norway.spare_key(st, (st.drop_key, st.spare_flight)) == "4"   # the Vultures'
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe"
+    what, who, _ = w.orders[-1]
+    assert what == "move" and set(who) == {0, 1}                # not those at home
+
+
+def test_only_dropships_on_the_panel_are_taken_for_the_flight():
+    """The review: a key that holds nothing leaves the old selection on
+    the panel; only Dropships alone are read as the flight. One Dropship
+    alone has Move and no Attack; with men aboard their pictures may stand
+    where a selection's would (trial 69): still one Dropship."""
+    assert norway.dropships_shown(hud("hud_dropship.jpg")) == 1
+    for name in ("hud_marine.jpg", "hud_two_scvs.jpg", "hud_scv_idle.jpg",
+                 "hud_build_menu.jpg"):
+        assert norway.dropships_shown(hud(name)) is None, name
+    assert norway.dropships_shown(None) is None
+
+
+def test_one_dropship_with_men_aboard_is_one_dropship(monkeypatch):
+    """Trial 69's card: one Dropship's passengers read as framed pictures.
+    Move and no Attack, and men aboard: one Dropship, not a mixed
+    selection that is not ours to order."""
+    monkeypatch.setattr(live, "move_shown", lambda s: True)
+    monkeypatch.setattr(live, "attack_shown", lambda s: False)
+    monkeypatch.setattr(live, "frames_shown", lambda s: 3)
+    monkeypatch.setattr(live, "frame_kinds", lambda s, n: ["marine"] * n)
+    monkeypatch.setattr(live, "cargo_count", lambda s: 5)
+    assert norway.dropships_shown("pic") == 1
+    monkeypatch.setattr(live, "cargo_count", lambda s: 0)
+    assert norway.dropships_shown("pic") is None
+    monkeypatch.setattr(live, "attack_shown", lambda s: True)      # marines selected
+    monkeypatch.setattr(live, "cargo_count", lambda s: 5)
+    assert norway.dropships_shown("pic") is None
+    monkeypatch.setattr(live, "frame_kinds", lambda s, n: ["dropship"] * n)
+    assert norway.dropships_shown("pic") == 3
+
+
+def flight_on_its_key(monkeypatch):
+    """Two loaded Dropships at the full ones' place sent on an order and
+    put on a key of their own (6), two empty ones at home on the drop key
+    (5) with them, six marines at home on the army's key (1)."""
+    m = trial.load_map()
+    eyes_on(monkeypatch)
+    fx, fy = norway.FULL_SPOT
+    rx, ry = norway.DROP_RALLY
+    hx, hy = norway.HOME_FIELD
+    w = World([("dropship", fx + 0.8 * i, fy) for i in range(2)] +
+              [("dropship", rx + 0.8 * i, ry) for i in range(2)] +
+              [("marine", 100.0, 100.0) for _ in range(16)] +
+              [("marine", hx + 0.6 * i, hy) for i in range(6)])
+    for i in range(2):
+        w.units[i]["cargo"] = 8
+    for u in w.units[4:20]:
+        u["inside"] = True
+    w.groups["5"], w.groups["1"] = [0, 1, 2, 3], list(range(20, 26))
+    st = norway.State()
+    st.drop_key, st.drop_count, st.sent_full = "5", 4, 2
+    st.army_keys = ["1"]
+    st.landed = {"Barracks", "Starport", "Command Center"}
+    allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.flight_key == "6" and w.groups["6"] == [0, 1]
+    for i in (0, 1):                                # (still aboard, in the game)
+        w.units[i]["cargo"] = 8
+    for u in w.units[4:20]:
+        u["inside"] = True
+    return m, w, st, allies
+
+
+def test_an_emptied_flight_key_gives_no_order_to_what_is_selected(monkeypatch):
+    """The review: both Dropships that flew shot down, their key holds
+    nothing and the army stays on the panel. No order meant for the
+    Dropships goes to the army (it was sent to wait by his men, then
+    home); on two counts running the drop is taken as lost, and those on
+    the drop key are called home."""
+    m, w, st, allies = flight_on_its_key(monkeypatch)
+    px, py = st.drop_at
+    w.groups["6"], w.groups["5"] = [], [2, 3]       # both shot down
+    w.key("1")                                      # the army selected
+    his_men(allies, (px, py))
+    fired = []
+    for _ in range(8):
+        w.sleep(0.6)
+        fired.append(norway.drop_reflex_step(w, allies, m, st, "pic"))
+        assert not [o for o in w.orders if set(o[1]) & set(range(20, 26))], w.orders
+    assert "Dropships lost on the way" in fired and "the drop zone not safe" not in fired
+    what, who, (x, y) = w.orders[-1]
+    rx, ry = norway.DROP_RALLY
+    assert what == "move" and set(who) == {2, 3} and abs(x - rx) <= 2 and abs(y - ry) <= 2
+    assert st.cycle == "back" and st.turned_back
+    said = [l for l in w.lines if l.startswith("reflex: Dropships lost on the way")]
+    assert said and "none of the 2 Dropships that flew shows on their key" in said[0] \
+        and "their own key showed none: those on the drop key called home" in said[0]
+    assert any("the Dropships to wait could not be selected" in l for l in w.lines)
+
+
+def test_dropships_sent_one_at_a_time_fly_on_a_key_of_their_own(monkeypatch):
+    """The review: when the Dropships together take no Unload they are
+    sent one at a time; those that took it go on a key of their own, so
+    that the orders on the way go to them alone, not to the empty one at
+    home; the aim is put right on all of them, and the landing after a
+    wait is given one at a time too."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    w.group_unload = False
+    st.drop_full, st.men_aboard = set(), True       # (on the drop key, no box)
+    st.landed = {"Barracks", "Starport", "Command Center"}     # (their keys are free)
+    allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+    moved = []
+
+    def judge(io, mapdata, st_, point, city):
+        moved.append(point)
+        for i in (0, 1):                            # (still aboard, in the game:
+            w.units[i]["cargo"] = 8                 # the World unloads at once)
+        return (point[0] + 4, point[1]), "moved for the test"
+    monkeypatch.setattr(norway, "judge_drop", judge)
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.drop_sent == 2
+    assert st.flight_key == st.spare_flight and w.groups[st.flight_key] == [0, 1]
+    unloads = [o for o in w.orders if o[0] == "unload"]
+    (px0, _), = moved
+    assert [who for _, who, _ in unloads] == [(0,), (1,), (0,), (1,)]   # sent, aimed again
+    assert all(abs(x - (px0 + 4)) <= 2 for _, _, (x, _) in unloads[2:])
+    assert any("; aimed again" in l for l in w.lines)
+    assert abs(st.drop_at[0] - (px0 + 4)) <= 1
+    for i in (0, 1):                                # (still aboard, in the game)
+        w.units[i]["cargo"] = 8
+    for u in w.units[3:19]:
+        u["inside"] = True
+    px, py = st.drop_at
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe"
+    what, who, _ = w.orders[-1]
+    assert what == "move" and set(who) == {0, 1}    # not the empty one at home
+    allies.foe = set()                              # he has gone
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "an opening at the drop zone"
+    landed = [o for o in w.orders if o[0] == "unload"][len(unloads):]
+    assert [who for _, who, _ in landed] == [(0,), (1,)]
+    assert all(abs(x - px) <= 3 and abs(y - py) <= 3 for _, _, (x, y) in landed)
+
+
+def test_they_wait_out_of_his_reach_though_he_is_seen_late(monkeypatch):
+    """The review: his men seen only when the Dropships are ten tiles from
+    the drop point. Where they wait is looked for back along the whole
+    way home, not only to where they are (which is among his men), and
+    away from all of his men on the minimap, a body of them farther back
+    on the way as well."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    fx, fy = st.drop_from
+    d = ((px - fx) ** 2 + (py - fy) ** 2) ** 0.5
+    w.sleep((d - 10) / norway.DROP_SPEED - (w.t - st.drop_sent_at))
+    hx, hy = norway.where_flying(st, w.t)
+    assert 9 <= ((px - hx) ** 2 + (py - hy) ** 2) ** 0.5 <= 11
+    his_men(allies, (px, py))
+    bx, by = px + (fx - px) * 27 / d, py + (fy - py) * 27 / d     # 27 tiles back
+    allies.foe |= {live.to_drawn((bx + dx) * 32, (by + dy) * 32)
+                   for dx in range(-2, 3) for dy in range(-2, 3)}
+    for _ in range(2):
+        w.sleep(0.4)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe"
+    qx, qy = st.hold_at
+    for c, r in allies.foe:
+        x, y = live.from_drawn(c, r)
+        assert ((x / 32 - qx) ** 2 + (y / 32 - qy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1
+    assert st.hold_from is not None and st.hold_from != st.hold_at
+
+
+def test_one_wait_a_drop_and_the_landing_reckoned_from_where_they_are(monkeypatch):
+    """The review: told to wait far out, the Dropships are not where they
+    wait the moment they are told: an opening a moment later lands them
+    from where they are reckoned to be, and they are called home only
+    once they can have put the men down. A false opening does not start
+    the wait again: one deadline a drop for all its waits."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.4)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe" and st.cycle == "hold"
+    deadline = st.cycle_at
+    assert deadline == pytest.approx(w.t + norway.DROP_WAIT_MOST, abs=1)
+    qx, qy = st.hold_at
+    sx, sy = st.hold_from
+    assert ((qx - sx) ** 2 + (qy - sy) ** 2) ** 0.5 > 20     # far from where they wait
+    allies.foe = set()                              # he has gone
+    for _ in range(2):
+        w.sleep(0.6)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "an opening at the drop zone" and st.cycle == "out"
+    hx, hy = st.drop_from
+    assert ((hx - qx) ** 2 + (hy - qy) ** 2) ** 0.5 > 10     # not at the waiting point
+    far = ((px - hx) ** 2 + (py - hy) ** 2) ** 0.5
+    assert st.drop_arrive == pytest.approx(w.t + far / norway.DROP_SPEED, abs=0.5)
+    assert st.cycle_at == pytest.approx(st.drop_arrive + norway.UNLOAD_TIME, abs=0.01)
+    # he is back as they come in: they wait again, by the same deadline
+    w.sleep(5.0)
+    his_men(allies, (px, py))
+    for _ in range(2):
+        w.sleep(0.4)
+        fired = norway.drop_reflex_step(w, allies, m, st, "pic")
+    assert fired == "the drop zone not safe" and st.cycle == "hold"
+    assert st.cycle_at == deadline
+    qx, qy = st.hold_at                             # (out of his reach again)
+    for c, r in allies.foe:
+        x, y = live.from_drawn(c, r)
+        assert ((x / 32 - qx) ** 2 + (y / 32 - qy) ** 2) ** 0.5 >= norway.DROP_HOLD_OFF - 1

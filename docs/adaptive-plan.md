@@ -588,14 +588,26 @@ to 47: 15 dogfights, 996 pictures):
   a lone marine (0.8): a question for the owner.
 Norway's drop signs fired on none of the three drops held.
 
-Norway's drops (to be reworked next, by the owner's rule above): while
-the Dropships fly out, their key counted every 2 s once the panel shows
-it; a third of those that flew lost: the rest turn back; a gun seen
-standing within 8 tiles of the unload point: unloaded short of it.
+Norway's drops, by the owner's rule above (docs/norway-notes.md, 4
+December 2026): the landing is a trade, our men aboard and our allies'
+near the drop point against his there as the minimap shows them, a
+bunker as two men, a turret nothing. On the way, the trade under 1.0
+on two looks: the Dropships wait 12 tiles from his men, out of the
+guns' reach (looked for back along the whole way home, away from all
+his men on the minimap); while they wait, 1.2 or more on two looks with
+the zone in sight: they land; no opening in 90 s from the drop's first
+wait: home with the men aboard. A third of those that flew lost, on two
+counts: the rest turn back; none shown on their key on two counts: the
+drop is over. Those that fly are on a key of their own, and only a
+panel that shows Dropships alone is given their orders (an emptied key
+leaves the old selection on it). On the three recorded drops nothing
+fires (his men there: 0, 0, 3 to 5; ours with Russia's: 96 to 157).
 
 Still open: the values but the owner's three, the fire's 0.8 on both
 sides, a man to a pixel, the 1.2 and 1.0, a bunker reckoned as manned
-(four men's fire), shields counted as lost; an eye for turrets and
+(four men's fire), shields counted as lost; for the drops, a seat as a
+marine, the men landing all at once (they come down over 14 s), the
+12 tiles and the 90 s; an eye for turrets and
 bunkers on the screen, and for his Dragoons and Heavy MG Infantry;
 while the fleet rests (nothing near), looks are 1.5 s apart.
 

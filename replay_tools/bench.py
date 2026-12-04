@@ -558,9 +558,10 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     """Norway's drop reflexes over every picture of each logged drop's
     flight out, by the signs of the code under test (norway.drop_reflexes)
     with their rests: the Dropships counted on the panel the recording
-    shows, the guns on its minimap. A fire of "lost" ends the flight (the
-    bot would have turned back); "defended" says where it would have
-    unloaded. ([(recorder seconds, words)], counts)."""
+    shows, the drop zone judged on its minimap. A fire of "lost" ends the
+    flight (the bot would have turned back), and so does one that would
+    have held the Dropships short of the drop point (the recording went
+    on to the drop). ([(recorder seconds, words)], counts)."""
     import types
     from bot import norway
     counts = collections.Counter()
@@ -569,13 +570,15 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     said = []
     for t0, n, x, y, key in fights["drops"]:
         counts["drops"] += 1
-        rx, ry = norway.DROP_RALLY
-        t1 = t0 + ((x - rx) ** 2 + (y - ry) ** 2) ** 0.5 / norway.DROP_SPEED
+        # (from the full ones' place, where a drop sets off)
+        fx, fy = getattr(norway, "FULL_SPOT", norway.DROP_RALLY)
+        t1 = t0 + ((x - fx) ** 2 + (y - fy) ** 2) ** 0.5 / norway.DROP_SPEED
         st = norway.State()
         st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
         st.drop_at, st.drop_home, st.drop_flew = (float(x), float(y)), (float(x), float(y)), n
         st.cycle, st.cycle_at = "out", t1 + norway.UNLOAD_TIME
-        st.drop_short, st.drop_most, st.drop_counted = False, None, -1e9
+        st.drop_most, st.drop_counted = None, -1e9
+        st.drop_from, st.drop_sent_at = (fx, fy), t0
         io = ReplayIO()
         refl = norway.drop_reflexes(io, st, mapdata)
         rested = {}
@@ -589,25 +592,22 @@ def probe_drops(fights, frames, picture, watch, mapdata):
             counts["probed pictures"] += 1
             io.t, io.pic = secs, pic
             look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
-                                         all_guns=[], flying=True)
+                                         all_guns=[], his=(), flying=True)
             fired = None
+            # (a panel that shows no Dropship is what the recorded bot had
+            # selected, not what the code under test would have: no loss)
+            st.drop_none = 0
             for r in refl.reflexes:
                 if secs - rested.get(r.name, -1e9) < r.rest:
                     continue
                 words = r.sign(look)
                 if words:
                     rested[r.name], fired = secs, r.name
-                    if r.name == "the drop zone defended":
-                        st.drop_short = True
-                        spot = norway.short_of(st.drop_at, norway.DROP_RALLY, look.all_guns) \
-                            if hasattr(norway, "short_of") else None
-                        words += (f"; short of it at {spot[0]:.0f}, {spot[1]:.0f}" if spot
-                                  else "; no land out of reach on the way: back")
                     counts["reflex " + r.name] += 1
                     said.append((secs, f"{r.name}: {words}"))
                     break
-            if fired == "Dropships lost on the way":
-                break                   # (the rest would have turned back)
+            if fired is not None and fired != "an opening at the drop zone":
+                break                   # (the bot would have turned back, or waited)
     return said, counts
 
 

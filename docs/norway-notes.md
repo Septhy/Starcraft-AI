@@ -1358,3 +1358,97 @@ The loop turns about every half second with its other work, so these
 answer within about a second, not the 0.3 s of Russia's air. Tested in
 the simulated game only; whether a covered drop should turn back or
 land further back is asked of the owner.
+
+## 4 December 2026: the drops by the owner's rule
+
+The owner, 29 November 2026, on a drop whose way is covered by guns:
+turrets and bunkers are only a minor factor, his marines and Firebats
+the main one; when the drop zone is not safe, wait for another opening.
+So the gun's reflex above is gone, and:
+
+- **The landing is a trade** (`bot/trade.py`, as Russia's air): our men
+  aboard (each seat of the Dropships still flying a marine) and our
+  allies' men near the drop point, against his men there, as their
+  units on the minimap show them (8 tiles round it, a man to a pixel,
+  his buildings and the beacons left out). A standing bunker by the
+  point counts as two of his men; a turret not at all (it cannot fire on
+  men).
+- **On the way**, judged at every turn of the main loop: the trade under
+  1.0 on two looks that agree, and the Dropships move (not unload) back
+  along their way to the first point 12 tiles from every one of his men
+  and out of every gun's reach, and wait there.
+- **While they wait**, the trade is judged at every turn: 1.2 or more on
+  two looks that agree, with the drop zone in sight (our allies' men
+  there, or the Dropships within 8 tiles of it: what is not seen is no
+  opening), and they land at the drop point. After 90 s without an
+  opening they fly home with the men aboard.
+- **Dropships lost on the way** now need two counts running that agree
+  (one misread is no loss), and the count goes on while they wait.
+
+Fixed on the way (the review of 29 November):
+
+- A drop made again (the Dropships came home full) cleared its own
+  mark, so it could be made again and again. It is now made once for a
+  word; and never for Dropships that came home with their men on
+  purpose (turned back, or no opening).
+- An order on the way went to the whole drop key, those left at home as
+  well. The loaded ones that fly from the full ones' place are now put
+  on a key of their own at launch (a spare key, never the one the
+  Vultures will want); without a free key, the drop key as before.
+- The drop's time was reckoned from the rally point, though it sets off
+  from the full ones' place, 14 to 17 tiles farther from the drop
+  points held (3.5 to 4 s of flight), and from after the look at the
+  zone, not from the order to unload. Their arrival over the drop point
+  (where the reflexes stop) is now reckoned from where they set off and
+  from the order; the order to fly home comes no sooner than it did,
+  and later when they had farther to fly.
+- The board's "the Dropships did not come back" took every Dropship on
+  the key for those that flew. It now counts those that flew against
+  those back, those left at home apart.
+
+Fixed after the second review (4 December):
+
+- **An emptied key.** If every Dropship that flew is shot down, their
+  key holds nothing, and pressing it leaves the old selection on the
+  panel (the game; the bot's own log shows it after each round of
+  marines: the army's key, then the SCVs'). That selection, the army or
+  the SCVs, was taken for the Dropships, and the order to wait sent
+  them into his land. Now only a panel that shows Dropships and nothing
+  else is the flight (every small picture a Dropship, or one unit alone
+  with Move and no Attack); nothing else is given a Dropship's order.
+  Two counts running that show none: all of them lost, the drop is
+  over, and those on the drop key are called home (any that flew and
+  could not be read among them). The simulated game's keys now behave
+  as the game's do, and that showed one more: with the army all aboard
+  and the SCVs' key empty, the Starport stayed selected after Dropships
+  were ordered, and the next Esc would have cancelled one. The
+  Dropships' and the Vultures' keys are tried after the SCVs'.
+- **Sent one at a time** (when the group takes no Unload), those that
+  took it go on the key of their own too, the first with Ctrl, the rest
+  added with Shift; the aim put right, and the landing after a wait,
+  are given to all of them, one at a time if the group takes none.
+- **Where they wait** is looked for back along the whole way home, not
+  only to where they are, and away from all of his men on the minimap,
+  not only those near the drop point. Before, his men seen late (with
+  the Dropships already within 12 tiles of them) left them waiting
+  where they were, among his men.
+- **One deadline a drop.** Each wait gave a fresh 90 s, so a false
+  opening could keep them out without end. Now the 90 s count from the
+  first wait of the drop.
+- **Where they are** while they go to wait is reckoned along that way
+  too: an opening a moment after the order to wait lands them from
+  where they are, not from where they were to wait, and they are called
+  home only once they can have put the men down (before, two or three
+  men in eight could be flown home again).
+
+Still as it was: the way out and the way back are straight lines, and
+his men on them, away from the drop point, are not looked for.
+
+On the recordings (trials 31 and 32, three drops) none of it fires: his
+men by the drop points were 0, 0 and 3 to 5, against 96 to 157 of ours
+with Russia's. Tested in the simulated game: a bunker alone by the
+point, his men round it, an opening, none in 90 s, the key of their
+own, an emptied key with the army selected, Dropships sent one at a
+time, his men seen late, a false opening. The numbers (1.0, 1.2, 12
+tiles, 90 s, a bunker as two men, a seat as a marine) are proposals for
+the owner.
