@@ -2576,7 +2576,7 @@ def test_the_damaged_dropship_is_found_flown_aside_and_repaired(monkeypatch):
     assert any("is damaged: flown aside" in l for l in w.lines)
     # mended: back to the others
     w.units[1]["hurt"] = False
-    run(norway.REPAIR_TIME + 6)
+    run(norway.DROP_REPAIR_LOOK + 6)
     assert st.repair_ship is None and any("whole again" in l for l in w.lines)
     wx, wy = norway.DROP_RALLY
     assert abs(w.units[1]["x"] - wx) <= 2.5 and abs(w.units[1]["y"] - wy) <= 2.5

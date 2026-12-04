@@ -1597,9 +1597,14 @@ def build_depot(io, st):
     return "failed"
 
 
-REPAIR_TRIES = 3
-REPAIR_EVERY = 12
-REPAIR_TIME = 45               # seconds the repairing SCV is left alone
+# The Barracks' repair. Written as 3 tries, 12 s apart, the SCV left
+# alone 45 s; but the Dropships' repair, written later, used the same
+# three names, and their values (6, 3 s, 10 s) are what has played since
+# (found 4 December 2026). Those are kept here, named apart; which the
+# owner wants is asked.
+BARRACKS_REPAIR_TRIES = 6      # tries at most (written: 3)
+BARRACKS_REPAIR_EVERY = 3      # seconds between tries (written: 12)
+BARRACKS_REPAIR_TIME = 10      # seconds the repairing SCV is left alone (written: 45)
 
 
 def repair_barracks(io, st):
@@ -1620,7 +1625,7 @@ def repair_barracks(io, st):
     io.sleep(0.1)
     io.click(*on_view(bx, by, view))
     io.sleep(0.05)
-    st.scv_busy[i] = now + REPAIR_TIME
+    st.scv_busy[i] = now + BARRACKS_REPAIR_TIME
     io.log("norway: an SCV goes to repair the Barracks")
     return True
 
@@ -2900,7 +2905,7 @@ TRAIN_EVERY = 20               # seconds between rounds of marines
 TRAIN_BATCH = 5                # a Barracks' queue
 MARINE_COST = 50
 DROPSHIP_COST = 300            # (trial 62: about 300 minerals each)
-REPAIR_EVERY = 3               # seconds between two steps of the repairs
+DROP_REPAIR_EVERY = 3          # seconds between two steps of the Dropships' repairs
 
 
 def hear(io, mapdata, st, picture):
@@ -3690,8 +3695,8 @@ def train_marines(io, mapdata, st, picture, t0):
     return n
 
 
-REPAIR_TIME = 10               # seconds between looks at a Dropship in repair
-REPAIR_TRIES = 6               # looks before it goes back as it is
+DROP_REPAIR_LOOK = 10          # seconds between looks at a Dropship in repair
+DROP_REPAIR_TRIES = 6          # looks before it goes back as it is
 
 
 def repair_dropships(io, st):
@@ -3705,7 +3710,7 @@ def repair_dropships(io, st):
     if st.cycle != "home" or not st.drop_count or not st.scv_count or \
             not st.depots_ordered or now < st.repair_at:
         return
-    st.repair_at = now + REPAIR_EVERY
+    st.repair_at = now + DROP_REPAIR_EVERY
     if not st.scvs_home:
         # the depots are done: the SCVs walk to beside the repair spot
         if call_scvs(io, st):
@@ -3726,7 +3731,7 @@ def repair_dropships(io, st):
     if st.repair_ship is None:
         hurt = [i for i in hurt if i != st.field_ship]
         if not hurt:
-            st.repair_at = now + REPAIR_TIME
+            st.repair_at = now + DROP_REPAIR_LOOK
             return
         i = hurt[0]
         frame_click(io, i, n)               # that one alone, aside
@@ -3739,7 +3744,7 @@ def repair_dropships(io, st):
         return
     i = st.repair_ship
     if st.repair_stage == "repairing" and \
-            (i not in hurt or st.repair_tries >= REPAIR_TRIES or i >= n):
+            (i not in hurt or st.repair_tries >= DROP_REPAIR_TRIES or i >= n):
         if i < n:
             frame_click(io, i, n)
             io.click(*live.mm_point(*DROP_RALLY), button="right")
@@ -3767,7 +3772,7 @@ def repair_dropships(io, st):
             io.log(f"norway: the SCVs repair Dropship {i + 1}")
     st.repair_stage = "repairing"
     st.repair_tries += 1
-    st.repair_at = now + REPAIR_TIME
+    st.repair_at = now + DROP_REPAIR_LOOK
 
 
 def selected(io):
@@ -4592,10 +4597,10 @@ def _repair_due(c):
     # an SCV comes and repairs the Barracks (the owner, trial 50), once
     # the SCVs have reached Arkhangelsk and one of them is free
     io, st = c.io, c.st
-    return "Barracks" in st.landed and st.repaired < REPAIR_TRIES and \
+    return "Barracks" in st.landed and st.repaired < BARRACKS_REPAIR_TRIES and \
         st.scv_count and st.scvs_sent is not None and \
         io.now() - st.scvs_sent >= SCV_WALK and \
-        io.now() - st.last_repair >= REPAIR_EVERY and \
+        io.now() - st.last_repair >= BARRACKS_REPAIR_EVERY and \
         free_scv(st, io.now()) is not None
 
 
@@ -4603,7 +4608,7 @@ def _repair(c):
     io, st = c.io, c.st
     st.last_repair = io.now()
     if repair_barracks(io, st):
-        st.repaired = REPAIR_TRIES
+        st.repaired = BARRACKS_REPAIR_TRIES
     else:
         st.repaired += 1
 
