@@ -207,6 +207,34 @@ def test_the_opening_keeps_its_times():
         assert at is not None and at <= today + SLACK, (words, at, today)
 
 
+def test_the_table_written_down_only_changes_nothing_in_the_play():
+    """Step 7.4 (docs/adaptive-plan.md): with the owner's table of answers
+    written down only, Finland never cleared plays exactly as it does
+    with no table at all, key for key, picture for picture, line for
+    line; only the jobs' lines say more: past 2:30 the Finland job fails
+    by its own test and goes on as the script has it, and the situation
+    'Finland not taken' is written down, not acted on."""
+    runs = {}
+    for table in (True, False):
+        mp = MonkeyPatch()
+        try:
+            if not table:
+                mp.setattr(norway, "ANSWERS", "no_such_table.json")
+            runs[table] = play_opening(mp, {"red_looks": 10 ** 6}, 170, None)
+        finally:
+            mp.undo()
+    assert first_difference(kept(runs[False]["events"]), kept(runs[True]["events"])) is None
+    assert runs[True]["state"] == runs[False]["state"]
+    said = [e[2] for e in runs[True]["events"] if e[1] == "log" and e[2].startswith("jobs:")]
+    assert any("cannot be read" in e[2] for e in runs[False]["events"] if e[1] == "log")
+    fail = [l for l in said if l.startswith("jobs: Finland: failed by its own test (")]
+    situation = [l for l in said if l.startswith("jobs: situation 'Finland not taken' "
+                                                 "(a proposed answer): ")]
+    assert len(fail) == 1 and fail[0].endswith("; it goes on as the script has it")
+    assert len(situation) == 1 and situation[0].endswith("(written down, not acted on)")
+    assert "of Germany's pixels in Finland at 2:3" in situation[0]
+
+
 def write():
     result = {name: play(name) for name in list(OPENINGS) + list(LOADINGS)}
     # one event a line, so that a change shows as a readable difference

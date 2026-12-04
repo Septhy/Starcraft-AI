@@ -342,6 +342,36 @@ enemy was ordered to do (his commands, with places) is for foresight
   still doing useful things five minutes later.
 - From the owner: the answers of phase 0; a test game.
 
+### As built so far (4 December 2026)
+
+- `bot/jobs.py`: a job is a name, a turn, when it applies, when it is
+  done and when it has failed, and whether it runs once or whole (not
+  cut into). The chooser gives the turns in the script's order for now.
+  A job's own failure ends it only when an answer that acts covers it;
+  otherwise it is written in the log and the job goes on as the script
+  had it.
+- Norway's loop is on the jobs, moved without a change: every key,
+  click, picture and line of the log was pinned beforehand in six small
+  simulated games (`tests/test_norway_pins.py`) and is the same after.
+  A job is done only when its turns would do nothing more.
+- The answers of phase 0 are a table, `data/answers_norway.json`, every
+  row a proposal not yet confirmed by the owner and written down only
+  ("act": false): when a situation comes, the log says so and what the
+  answer would be, and the play goes on as the script has it. A test
+  plays Finland never cleared with the table and without it: key for
+  key the same; only the jobs' lines say more.
+- Its signs: Finland not taken (past the map's 1:07 for Helsinki and
+  10 s, Germany's red in Finland on two looks, and a quarter or less of
+  the army left there, or past 2:30); taken late (by a second attack);
+  the Starport or the Barracks lost (three reads running that show not
+  the building where it is looked at anyway: a key that holds nothing
+  leaves the old selection shown; or the board's alarm); the Dropships
+  not back (half or fewer of those that flew, until there are enough
+  again).
+- Next: the rows act one at a time, Finland first, each with a test
+  game where that failure is forced; then the defence of home and the
+  points where a long job can be cut into (phase 3).
+
 ## Phase 3: the chooser
 
 - Jobs get an urgency (a number from the board) and a short turn

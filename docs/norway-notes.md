@@ -1488,3 +1488,43 @@ among them, the land's brown and a Russian city by the drop point, a
 turret under the view's rectangle. The numbers (1.0, 1.2, 12
 tiles, 90 s, a bunker as two men, a seat as a marine) are proposals for
 the owner.
+
+## 4 December 2026: the owner's answers as a table, written down only
+
+Step 7 of `docs/adaptive-plan.md` (phase 2). Norway's opening runs as
+jobs (`bot/jobs.py`), and the answers of phase 0 are a table,
+`data/answers_norway.json`. Every row is still a proposal, and written
+down only. In a game the log now says, for example:
+
+    jobs: 6 situations in the table of answers, 6 of them proposed answers not yet confirmed by the owner
+    jobs: Finland: failed by its own test (4 of Germany's pixels in Finland at 2:31, 9 of ours there, past 2:30); it goes on as the script has it
+    jobs: situation 'Finland not taken' (a proposed answer): 4 of Germany's pixels in Finland at 2:31, 9 of ours there, past 2:30 (written down, not acted on)
+
+Nothing else changes: the same keys, clicks and pictures as with no
+table at all (tested). The board's line says "jobs: ..." when a job has
+failed or a situation stands.
+
+The situations, how they are known, and the answers proposed:
+
+- **Finland not taken**: past the map's 1:07 for Helsinki and 10 s,
+  Germany's red in Finland on two looks, and a quarter or less of the
+  army left there (or past 2:30). Stop the attack and regroup at Kiruna;
+  the camp's men and the new marines walk to Kiruna; the Barracks lands
+  by the camp; no money kept for Dropships; go again with the next
+  reinforcements (Norway's 48 marines at 2:31); say so in chat.
+- **Finland taken late** (by the second attack): back to the field in
+  Finland; money kept for Dropships again.
+- **The Dropships did not come back** (half or fewer of those that
+  flew): build up to nine before the next drop; an ally's order goes
+  with at least four.
+- **The Starport lost** (its key did not show its buttons three times
+  running when Dropships were to be ordered, or the board's alarm): no
+  Dropships ordered; those there still load and drop.
+- **The Barracks lost** (a click on its place showed no building three
+  times running when marines were to be ordered, or the board's alarm):
+  no marines, no landing, no repair.
+- **Nothing listed fits** (a job named in it fails): say so in chat and
+  hold what we have.
+
+A row acts only with `"act": true`. That comes one row at a time, each
+with a test game in which its failure is forced, Finland first.

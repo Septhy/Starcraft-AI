@@ -253,6 +253,18 @@ class State:
         self.extras = True              # the Dropships and the mines
         self.jobs = None                # the opening's jobs and their chooser
                                         # (bot/jobs.py), while it plays
+        # what the table of answers sets (data/answers_norway.json), and
+        # the signs' memory
+        self.barracks_home, self.camp_home = False, None
+        self.again_at, self.finland_again_at, self.again_px = 1e9, None, 0
+        self.finland_lost = situation.Fact(False)
+        self.finland_seen_at, self.finland_words = -1e9, None
+        self.no_building = {}           # reads in a row that showed no building
+                                        # where it should be, by kind
+        self.to_say = []
+        self.launch_number = self.launch_least = None
+        self.starport_lost = self.no_dropship_budget = False
+        self.not_back = None
         self.shetland_attacks = 0
         self.ship_stage, self.ship_next = "wait", -1e9
         self.ship_tries, self.ship_clear_at = 0, -1e9
@@ -1795,13 +1807,18 @@ def leave_building(io, st):
 def order_dropships(io, st, n, quiet=False):
     """n Dropships at the Starport (on its key), gathering at DROP_RALLY.
     How many were ordered."""
+    if st.starport_lost:
+        return 0                        # (an answer: none can be made)
     clear_modes(io)
     io.key(KEYS["Starport"])
     io.sleep(0.2)
     if not live.building_card(io.card()):
+        # (an empty key leaves the old selection shown: not the Starport)
+        st.no_building["Starport"] = st.no_building.get("Starport", 0) + 1
         io.log("norway: the Starport's key does not show its buttons: no "
                "Dropships ordered")
         return 0
+    st.no_building["Starport"] = 0
     io.key("r")                         # the rally point (the owner's way),
     io.sleep(0.1)                       # first, so that all of them go there
     io.click(*live.mm_point(*DROP_RALLY))
@@ -2780,7 +2797,7 @@ def clear_camp(io, st):
         for box in boxes_for(todo)[:CAMP_BOX_MOST]:
             count, held = take_boarders(io, pic=boxed(io, box))
             if count:
-                io.click(*live.mm_point(*CAMP_HOME), button="right")
+                io.click(*live.mm_point(*(st.camp_home or CAMP_HOME)), button="right")
                 io.sleep(0.05)
                 sent += count
             elif held == "nothing that moves":
@@ -3719,7 +3736,7 @@ def train_marines(io, mapdata, st, picture, t0):
         return 0
     # (the Dropships come first: before there are enough, and after any
     # were lost, their price is kept back, for three at a time at most)
-    missing = max(0, DROP_ENOUGH - st.drop_count)
+    missing = 0 if st.no_dropship_budget else max(0, DROP_ENOUGH - st.drop_count)
     spare = money - min(missing, 3) * DROPSHIP_COST
     n = min(TRAIN_BATCH, int(spare // MARINE_COST))
     if n < 1:
@@ -3730,11 +3747,13 @@ def train_marines(io, mapdata, st, picture, t0):
     io.click(*on_view(bx, by, view))
     io.sleep(0.12)
     if not live.building_card(io.card()):
+        st.no_building["Barracks"] = st.no_building.get("Barracks", 0) + 1
         return 0
+    st.no_building["Barracks"] = 0
     if not st.barracks_rally:
         io.key("r")                     # new men walk to the loading field
         io.sleep(0.1)
-        io.click(*live.mm_point(*HOME_FIELD))
+        io.click(*live.mm_point(*(st.camp_home or HOME_FIELD)))
         io.sleep(0.08)
         st.barracks_rally = True
     for _ in range(n):
@@ -4358,34 +4377,82 @@ def opening_over(st):
 def norway_jobs(io, st):
     """The opening's jobs in the order of its blocks: the five steps
     before the loop (each once, whole), then the loop's. A turn is the
-    block's body; its test says when it is due."""
+    block's body; its test says when it is due; done and failed are read
+    off Norway's own state and the board (a job is done only when its
+    turns would do nothing more), and the table of answers
+    (data/answers_norway.json) says what follows a situation."""
     J = job_rules.Job
+
+    def flag(test, words):
+        return lambda c: words if test(c.st) else None
     prologue = [
         J("chat line", _chat, once=True, whole=True),
         J("SCVs made", _make_scvs, once=True, whole=True),
-        J("army keyed", _key_army, once=True, whole=True),
-        J("Starport lifted", _lift_starport, once=True, whole=True),
-        J("Barracks lifted", _lift_barracks, once=True, whole=True),
+        J("army keyed", _key_army, once=True, whole=True,
+          failed=flag(lambda s: not s.army_keys, "no man was put on a key")),
+        J("Starport lifted", _lift_starport, once=True, whole=True,
+          failed=flag(lambda s: "Starport" not in s.lifted, "it did not lift")),
+        J("Barracks lifted", _lift_barracks, once=True, whole=True,
+          failed=flag(lambda s: "Barracks" not in s.lifted, "it did not lift")),
     ]
     loop = [
-        J("Shetland", _shetland),
+        J("Shetland", _shetland,
+          done=flag(lambda s: s.ship_stage == "done", "its stages are over")),
         J("Factory to Shetland", _factory, applies=_factory_due, whole=True),
-        J("Command Center lift", _cc_lift, applies=_cc_lift_due, whole=True),
-        J("Command Center landing", _cc_land, applies=_cc_land_due, whole=True),
-        J("Finland", _finland, applies=_finland_due, whole=True),
-        J("SCVs", _scvs, applies=_scvs_due),
-        J("depots", _depots, applies=_depots_due),
-        J("Barracks landing", _barracks_land, applies=_barracks_land_due, whole=True),
-        J("Murmansk", _port, applies=_port_due),
-        J("Barracks repair", _repair, applies=_repair_due),
+        J("Command Center lift", _cc_lift, applies=_cc_lift_due, whole=True,
+          done=flag(lambda s: "Command Center" in s.lifted, "lifted"),
+          failed=flag(lambda s: s.cc_lifted and "Command Center" not in s.lifted,
+                      "it did not lift (given up)")),
+        J("Command Center landing", _cc_land, applies=_cc_land_due, whole=True,
+          done=flag(lambda s: "Command Center" in s.landed, "down by Kiruna")),
+        J("Finland again", _again, applies=_again_due, once=True, whole=True, on=False),
+        J("Finland", _finland, applies=_finland_due, whole=True,
+          done=flag(lambda s: s.finland_clear, "Finland cleared"),
+          failed=finland_not_taken),
+        J("regroup at Kiruna", _regroup, once=True, whole=True, on=False),
+        J("SCVs", _scvs, applies=_scvs_due,
+          done=flag(lambda s: s.scv_count >= 2 and s.scvs_sent is not None,
+                    "two SCVs on their key, sent to Arkhangelsk")),
+        J("depots", _depots, applies=_depots_due,
+          done=flag(lambda s: s.depots_ordered and s.depots_placed >= DEPOTS,
+                    "all ordered"),
+          failed=flag(lambda s: s.depots_ordered and s.depots_placed < DEPOTS,
+                      "given up")),
+        J("Barracks landing", _barracks_land, applies=_barracks_land_due, whole=True,
+          done=flag(lambda s: "Barracks" in s.landed, "down"),
+          failed=barracks_lost),
+        J("Murmansk", _port, applies=_port_due,
+          done=flag(lambda s: "Starport" in s.landed, "our Starport down at Murmansk"),
+          failed=_port_failed),
+        J("Barracks repair", _repair, applies=_repair_due,
+          done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
+                    "repaired, or given up after its tries")),
         J("chat heard", _hear, applies=_extras),
         J("Dropships at home", _at_home, applies=_at_home_due),
-        J("mines", _mines, applies=_extras),
+        J("mines", _mines, applies=_extras,
+          done=flag(lambda s: s.mine_stage == "done", "over")),
         J("drop reflexes", _reflexes, applies=_extras, whole=True),
         J("drop cycle", _cycle, applies=_extras, whole=True),
-        J("marines", _marines, applies=_extras),
+        J("marines", _marines, applies=_extras, failed=barracks_lost),
+        J("tell the allies", _tell, applies=_tell_due),
     ]
-    return job_rules.Jobs(io, loop, prologue=prologue)
+    names = [j.name for j in prologue + loop]
+    answers = None
+    if io is not None:
+        answers = job_rules.Answers.load(live.data_path(ANSWERS), SIGNS, names,
+                                         answer_settings(st), st.to_say.append,
+                                         log=io.log)
+    return job_rules.Jobs(io, loop, prologue=prologue, answers=answers)
+
+
+def _port_failed(c):
+    st = c.st
+    lost = starport_lost(c)
+    if lost:
+        return lost
+    if st.port_tries >= PORT_TRIES_MOST and not st.port_gone:
+        return f"{st.port_tries} attacks on Russia's Starport and it still stands"
+    return None
 
 
 # ------------------------------------------------ the jobs of the opening
@@ -4575,16 +4642,22 @@ def _depots(c):
 
 
 def _barracks_land_due(c):
-    # the Barracks: down by the Heavy Industry before 3:25
+    # the Barracks: down by the Heavy Industry before 3:25 (or, Finland
+    # not taken, at home by the camp: an answer's setting)
     io, st = c.io, c.st
     return "Barracks" in st.lifted and "Barracks" not in st.landed and \
-        st.finland_clear and st.port_tries >= 1 and \
+        (st.finland_clear and st.port_tries >= 1 or
+         st.barracks_home and not st.finland_clear) and \
         io.now() - st.barracks_land_at >= BARRACKS_RETRY
 
 
 def _barracks_land(c):
     io, st, watch, mapdata, picture = c.io, c.st, c.watch, c.mapdata, c.picture
     st.barracks_land_at = io.now()      # one landing click, then wait
+    if st.barracks_home and not st.finland_clear:
+        if land(io, "Barracks", BARRACKS_HOME, st):
+            io.log("norway: Barracks down at home by the camp (Finland not taken)")
+        return
     clear_landing(io, watch, mapdata, st, picture)
     io.sleep(1.0)
     if land(io, "Barracks", barracks_spots(mapdata), st):
@@ -4701,6 +4774,258 @@ def _marines(c):
     train_marines(c.io, c.mapdata, c.st, c.picture, c.t0)
 
 
+# ------------------------------------------------ the answers (phase 0)
+# The owner's answers for Norway are data (data/answers_norway.json, every
+# row proposed until the owner confirms it; a row with "act": false is
+# only written in the log when it comes). Here: the signs that name its
+# situations, the jobs only an answer starts, and the settings an answer
+# may change. A table that does not fit is refused whole, and the opening
+# then plays as it did.
+ANSWERS = "answers_norway.json"
+KIRUNA = ARMY_STAGES[0][0]     # (143, 16) tiles: where the army gathers before Finland
+CAMP = (126.5, 19.5)           # tiles: the camp (the map's "Norwegian Military"),
+                               # where the next reinforcements come (2:31)
+BARRACKS_HOME = [(126 * T, 24 * T), (122 * T, 24 * T), (130 * T, 25 * T)]
+                               # map points by the camp where the Barracks lands
+                               # when Finland is not taken (untried live)
+FINLAND_DEADLINE = 100 / timetable.GAME_RATE   # clock seconds (1:07): the map gives
+                               # Germany 24 elite marines at Helsinki if a building
+                               # of its stands there then (trigger 74)
+FINLAND_GRACE = 10             # clock seconds past it before the sign is asked
+FINLAND_FEW = 0.25             # of the army's minimap pixels at the start: few left
+FINLAND_LAST = 150             # clock seconds (2:30): not taken by then, whatever is left
+AGAIN_AFTER = 20               # game seconds after the next reinforcements come
+AGAIN_MEN = 8                  # infantry a schedule entry must give to count
+AGAIN_FEW_AFTER = 40           # clock seconds after a second attack sets off
+                               # before "few of ours" counts
+AGAIN_MOST = 150               # clock seconds a second attack is given
+AGAIN_BOXES = 8                # boxes of men keyed for it at most
+PORT_TRIES_MOST = 20           # attacks on Russia's Starport before Murmansk fails
+LOST_READS = 3                 # reads in a row that showed no building where
+                               # it should be (its key, or a click on its place):
+                               # the building is lost (an empty key leaves the
+                               # old selection shown, so the read is "not it")
+
+
+def _clock_words(clock):
+    return f"{int(clock) // 60}:{int(clock) % 60:02d}"
+
+
+def in_box(points, box):
+    """Minimap points inside a box of tiles."""
+    l, t, r, b = box
+    return {p for p in points if l <= live.from_drawn(*p)[0] / T < r
+            and t <= live.from_drawn(*p)[1] / T < b}
+
+
+# -- signs (named in the table)
+def finland_not_taken(c):
+    """Finland is not taken: past the map's deadline for Helsinki and a
+    little more, Germany's red still in Finland, and few of ours left
+    there (or past 2:30, whatever is left); two looks that agree. Read
+    off the pass's picture once (the job's test and the table's sign
+    ask the same). A second attack: from 40 s after it set off, and
+    failed on time 150 s after."""
+    st = c.st
+    if st.finland_clear or st.clock is None or c.picture is None or c.watch is None:
+        return None
+    clock = st.clock.time()
+    again = st.finland_again_at
+    if clock < (FINLAND_DEADLINE + FINLAND_GRACE if again is None else again + AGAIN_FEW_AFTER):
+        return None
+    if st.finland_seen_at != st.picture_at:
+        st.finland_seen_at = st.picture_at
+        red = finland_red(c.watch, c.picture)
+        ours = len(in_box(c.watch.units(c.picture), FINLAND))
+        base = st.army_px if again is None else st.again_px
+        few = ours <= FINLAND_FEW * max(base, 1)
+        last = FINLAND_LAST if again is None else again + AGAIN_MOST
+        words = None
+        if red and (few or clock >= last):
+            words = (f"{len(red)} of Germany's pixels in Finland at {_clock_words(clock)}, "
+                     f"{ours} of ours there" +
+                     (f" ({base} at the start)" if few else f", past {_clock_words(last)}"))
+            st.finland_words = words
+        st.finland_lost.offer(bool(words), c.io.now())
+    return st.finland_words if st.finland_lost.value else None
+
+
+def finland_taken_late(c):
+    st = c.st
+    if not st.finland_clear or st.finland_again_at is None:
+        return None
+    return "Finland cleared by the second attack"
+
+
+def _lost(c, kind, alarm):
+    st = c.st
+    if st.no_building.get(kind, 0) >= LOST_READS:
+        return (f"the {kind} not shown where it should be, "
+                f"{st.no_building[kind]} reads in a row")
+    b = st.board
+    fact = b.alarms.get(alarm) if b is not None else None
+    if fact is not None and fact.value:
+        return f"the board: {fact.value}"
+    return None
+
+
+def starport_lost(c):
+    return _lost(c, "Starport", "the Starport is gone")
+
+
+def barracks_lost(c):
+    return _lost(c, "Barracks", "the Barracks is gone")
+
+
+def dropships_not_back(c):
+    """Home after a drop with half or fewer of those that flew back on
+    the key; it stands until the key holds enough for a drop again."""
+    st = c.st
+    if st.not_back is None:
+        if st.cycle != "home" or not st.drops or not st.drop_sent:
+            return None
+        back = st.drop_count - st.drop_stayed
+        if back > st.drop_sent * BACK_SHARE:
+            return None
+        st.not_back = (f"{max(back, 0)} of the {st.drop_sent} that flew back on "
+                       f"the key after drop {st.drops} ({st.drop_count} on it)")
+    if st.drop_count >= DROP_ENOUGH:
+        st.not_back = None
+    return st.not_back
+
+
+SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
+         "starport_lost": starport_lost, "barracks_lost": barracks_lost,
+         "dropships_not_back": dropships_not_back}
+
+
+# -- the settings an answer may change
+def answer_settings(st):
+    def camp_home(v):
+        st.camp_home = KIRUNA if v == "Kiruna" else None
+        st.barracks_rally = False       # (its rally is set again, to the new place)
+
+    def barracks_home(v):
+        st.barracks_home = bool(v)
+
+    def no_dropship_budget(v):
+        st.no_dropship_budget = bool(v)
+
+    def again_when(v):
+        st.again_at = next_reinforcements(st) + AGAIN_AFTER if v else 1e9
+
+    def no_starport(v):
+        st.starport_lost = bool(v)
+
+    def launch_number(v):
+        st.launch_number = v
+
+    def launch_least(v):
+        st.launch_least = v
+
+    return {"camp_home": camp_home, "barracks_home": barracks_home,
+            "no_dropship_budget": no_dropship_budget, "again_when": again_when,
+            "no_starport": no_starport, "launch_number": launch_number,
+            "launch_least": launch_least}
+
+
+def next_reinforcements(st):
+    """Game seconds when the map next gives Norway men (data/schedule.json:
+    an entry for Norway at a time, with AGAIN_MEN or more infantry), after
+    now; 1e9 if none."""
+    now = (st.clock.time() if st.clock is not None else 0) * timetable.GAME_RATE
+    try:
+        entries = timetable.load()
+    except (OSError, ValueError):
+        return 1e9
+    ats = sorted(e["at"] for e in entries
+                 if e.get("side") == int(SLOT) and e.get("at") is not None and
+                 not e.get("rounds") and e["at"] > now and
+                 sum(n for n, kind in e.get("units", [])
+                     if kind in ("Infantry", "Veteran Infantry")) >= AGAIN_MEN)
+    return ats[0] if ats else 1e9
+
+
+# -- jobs only an answer starts
+def _regroup(c):
+    """Finland not taken: the attack stops; whoever is left walks back to
+    Kiruna, and the Barracks, if still in the air, back out of reach."""
+    io, st = c.io, c.st
+    n = order_army(io, st, (KIRUNA[0] * T, KIRUNA[1] * T), attack=False)
+    if "Barracks" in st.lifted and "Barracks" not in st.landed:
+        io.key(KEYS["Barracks"])
+        io.sleep(0.05)
+        io.click(*live.minimap_point(*BARRACKS_WAIT), button="right")
+        io.sleep(0.05)
+    io.log(f"norway: Finland not taken: the army ({n} keys) walks back to Kiruna"
+           + ("; the Barracks back by the camp" if "Barracks" not in st.landed else ""))
+
+
+def _again_due(c):
+    return game_seconds(c.io, c.st, c.t0) >= c.st.again_at
+
+
+def key_men_at(io, st, places):
+    """The men seen at these places (tiles) put on the army keys afresh,
+    box after box as at the start: the first box of a key with Ctrl, the
+    rest added with Shift up to a dozen. How many keys hold men."""
+    keys, held, boxes = [], {}, 0
+    for tx, ty in places:
+        clear_modes(io)
+        view = look(io, tx, ty)
+        pic = io.shot("men", keep=False)
+        if window_closed(io, pic, st):
+            pic = io.shot("men", keep=False)
+        for box in boxes_for(our_men(st, pic, view)):
+            if boxes >= AGAIN_BOXES:
+                break
+            boxes += 1
+            boxed(io, box)
+            n = army_selected(io)
+            if not n:
+                continue
+            key = next((k for k in keys if held[k] + n <= 12), None)
+            if key is None:
+                if len(keys) >= len(ARMY_KEYS):
+                    break
+                key = ARMY_KEYS[len(keys)]
+                keys.append(key)
+                held[key] = 0
+                io.combo("ctrl", key)
+            else:
+                io.combo("shift", key)
+            io.sleep(0.04)
+            held[key] += n
+    if keys:
+        st.army_keys, st.army_held = keys, held
+    clear_modes(io)
+    return len(keys)
+
+
+def _again(c):
+    """The next reinforcements have come: the men at the camp and at
+    Kiruna are keyed, and the army goes at Finland again from the
+    Finland spot (the stages from the second)."""
+    io, st = c.io, c.st
+    n = key_men_at(io, st, (CAMP, KIRUNA))
+    st.stage, st.stage_at = 1, io.now() - ARMY_STAGES[1][2]
+    st.clear_looks, st.targets, st.chain = 0, None, []
+    st.finland_again_at = st.clock.time() if st.clock is not None else io.now()
+    st.again_px = len(in_box(c.watch.units(c.picture), (120, 10, 150, 25))) \
+        if c.watch is not None and c.picture is not None else 0
+    st.finland_lost, st.finland_words = situation.Fact(False), None
+    io.log(f"norway: Finland again, with the next reinforcements ({n} army keys)")
+    st.jobs.start(st.jobs.by_name["Finland"], "the next reinforcements")
+
+
+def _tell_due(c):
+    return bool(c.st.to_say) and c.io.now() - c.st.last_chat >= trial.CHAT_EVERY
+
+
+def _tell(c):
+    trial.say(c.io, c.st, c.st.to_say.pop(0), force=True)
+
+
 # ----------------------------------------------- the situation board
 # docs/adaptive-plan.md, phase 1: what the bot believes of the game,
 # written to the log and read by nothing in play.
@@ -4724,6 +5049,8 @@ def board_facts(io, st):
         out["Dropships"] = (f"{st.drop_count} on key {st.drop_key}, {st.cycle}"
                             + (", men aboard" if st.men_aboard else "")
                             + (f", {st.drops} drops made" if st.drops else ""))
+    if st.jobs is not None and st.jobs.facts():
+        out["jobs"] = st.jobs.facts()
     word = st.go or st.last_go
     if word:
         out["asked of us"] = (f"drop at {situation._plain(word[0])} ({word[2]}), "

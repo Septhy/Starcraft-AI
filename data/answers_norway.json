@@ -1,0 +1,184 @@
+{
+  "format": 1,
+  "country": "Norway",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": false is only written in the log when it comes.",
+  "situations": [
+    {
+      "name": "Finland not taken",
+      "proposed": true,
+      "act": false,
+      "kind": "once",
+      "sign": "finland_not_taken",
+      "failure_of": "Finland",
+      "known_by": "Finland not clear, the clock past the map's deadline for Helsinki (1:07, when the map gives Germany 24 elite marines there if a building of its stands) and 10 s more, Germany's red in Finland on two looks, and a quarter or less of the army's start left there (or past 2:30, whatever is left). A second attack: the same, from 40 s after it set off, and 150 s after it at the latest.",
+      "answer": [
+        {
+          "do": "start",
+          "job": "regroup at Kiruna",
+          "says": "stop ordering the attack; bring whoever is left to Kiruna (and the Barracks back out of reach)"
+        },
+        {
+          "do": "set",
+          "what": "camp_home",
+          "to": "Kiruna",
+          "times": 1,
+          "says": "the camp's men, and the new marines, walk to Kiruna, not to the field in Finland"
+        },
+        {
+          "do": "set",
+          "what": "barracks_home",
+          "to": true,
+          "times": 1,
+          "says": "carry on with marines: the Barracks lands by the camp"
+        },
+        {
+          "do": "set",
+          "what": "no_dropship_budget",
+          "to": true,
+          "times": 1,
+          "says": "no money kept back for Dropships while the Starport cannot land (it lands only after Finland)"
+        },
+        {
+          "do": "set",
+          "what": "again_when",
+          "to": true,
+          "times": 1,
+          "says": "go again with the next reinforcements (data/schedule.json: Norway's 48 marines at 2:31)"
+        },
+        {
+          "do": "start",
+          "job": "Finland again",
+          "times": 1
+        },
+        {
+          "do": "say",
+          "text": "Norway: Finland not taken. Regrouping at Kiruna."
+        },
+        {
+          "do": "say",
+          "text": "Norway: we go again with the next reinforcements.",
+          "times": 1
+        }
+      ]
+    },
+    {
+      "name": "Finland taken late",
+      "proposed": true,
+      "act": false,
+      "kind": "once",
+      "sign": "finland_taken_late",
+      "known_by": "Finland cleared by the second attack.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "camp_home",
+          "to": null,
+          "says": "the men walk to the field in Finland again"
+        },
+        {
+          "do": "set",
+          "what": "no_dropship_budget",
+          "to": false,
+          "says": "money kept back for the Dropships again"
+        },
+        {
+          "do": "say",
+          "text": "Norway: Finland taken."
+        }
+      ]
+    },
+    {
+      "name": "the Dropships did not come back",
+      "proposed": true,
+      "act": false,
+      "kind": "standing",
+      "sign": "dropships_not_back",
+      "known_by": "Home after a drop with half or fewer of those that flew back on the key; it stands until the key holds nine again.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "launch_number",
+          "to": 9,
+          "undo": null,
+          "says": "build up to nine again before the next drop"
+        },
+        {
+          "do": "set",
+          "what": "launch_least",
+          "to": 4,
+          "undo": null,
+          "says": "an ally's order goes with at least four (counted on the key)"
+        }
+      ]
+    },
+    {
+      "name": "the Starport lost",
+      "proposed": true,
+      "act": false,
+      "kind": "once",
+      "sign": "starport_lost",
+      "failure_of": "Murmansk",
+      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "no_starport",
+          "to": true,
+          "says": "no other building of Norway's makes Dropships: none are ordered; those there still load and drop"
+        },
+        {
+          "do": "say",
+          "text": "Norway: our Starport is lost; no more Dropships."
+        }
+      ]
+    },
+    {
+      "name": "the Barracks lost",
+      "proposed": true,
+      "act": false,
+      "kind": "once",
+      "sign": "barracks_lost",
+      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered; or the board's 'the Barracks is gone' (none of our colour where it stood, two looks).",
+      "answer": [
+        {
+          "do": "stop",
+          "job": "marines"
+        },
+        {
+          "do": "stop",
+          "job": "Barracks landing"
+        },
+        {
+          "do": "stop",
+          "job": "Barracks repair"
+        },
+        {
+          "do": "say",
+          "text": "Norway: our Barracks is lost; no more marines."
+        }
+      ]
+    },
+    {
+      "name": "nothing listed fits",
+      "proposed": true,
+      "act": false,
+      "kind": "once",
+      "sign": null,
+      "known_by": "A job named here fails, and no situation above that names its failure stands.",
+      "for": [
+        "army keyed",
+        "Murmansk",
+        "Dropships at home",
+        "drop cycle",
+        "Finland again",
+        "Finland"
+      ],
+      "answer": [
+        {
+          "do": "say",
+          "text": "Norway: {job} failed ({why}); holding what we have."
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 from bot import norway, trial
 from eyes import live
 from tests.test_trial import blob
+import types
+
 import numpy as np
 from PIL import Image
 import pytest
@@ -3492,3 +3494,76 @@ def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):
     qx, qy = st.hold_at
     reach = norway.trades.unit("turret")["air"][4] + 1
     assert ((qx - hx) ** 2 + (qy - hy) ** 2) ** 0.5 >= reach - 0.5
+
+
+# ------------------------------------------------- the table of answers (step 7.4)
+def test_norway_s_table_of_answers_fits_and_is_written_down_only():
+    """Step 7 (docs/adaptive-plan.md): the owner's answers for Norway are a
+    table (data/answers_norway.json). It fits Norway's signs, jobs and
+    settings, every row is a proposal not yet confirmed by the owner, and
+    every row is written down only: the log says what comes, the play
+    stays as the script has it."""
+    w = World([])
+    jobs = norway.norway_jobs(w, norway.State())
+    assert jobs.answers is not None
+    rows = jobs.answers.situations
+    assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
+                                         "the Barracks lost", "nothing listed fits"}
+    assert all(s.get("proposed") and s.get("act") is False for s in rows)
+    assert any("situations in the table of answers" in l and "proposed" in l for l in w.lines)
+
+
+def test_a_building_not_shown_three_reads_running_is_taken_for_lost(monkeypatch):
+    """The Barracks and the Starport lost, as signs for the table. A key
+    that holds nothing leaves the old selection shown, so the read is
+    only "not the building", where it is looked at anyway: the Starport's
+    key when Dropships are ordered, a click on the Barracks' place when
+    marines are. Three reads running say it is lost; a good read starts
+    the count again. The board's alarm says it too."""
+    from eyes import numbers
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: w.money)
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: 999)
+    st.landed.add("Barracks")
+    st.at["Barracks"] = (149.0, 39.0)
+    c = types.SimpleNamespace(st=st)
+    for _ in range(norway.LOST_READS):          # (the Barracks is not there)
+        assert norway.barracks_lost(c) is None
+        w.sleep(norway.TRAIN_EVERY + 1)
+        assert norway.train_marines(w, m, st, "pic", 0.0) == 0
+    assert norway.barracks_lost(c) == "the Barracks not shown where it should be, 3 reads in a row"
+    w.buildings["Barracks"] = (149.0, 39.0)     # (it stands after all)
+    w.sleep(norway.TRAIN_EVERY + 1)
+    assert norway.train_marines(w, m, st, "pic", 0.0) > 0
+    assert norway.barracks_lost(c) is None
+    # the Starport: its key holds nothing, and the army is selected
+    w.sel = [3, 4]
+    for _ in range(norway.LOST_READS):
+        assert norway.starport_lost(c) is None
+        assert norway.order_dropships(w, st, 2) == 0
+    assert norway.starport_lost(c) == "the Starport not shown where it should be, 3 reads in a row"
+    w.building_keys[norway.KEYS["Starport"]] = "Starport"
+    assert norway.order_dropships(w, st, 2) == 2
+    assert norway.starport_lost(c) is None
+    st.board = types.SimpleNamespace(alarms={"the Starport is gone": types.SimpleNamespace(
+        value="none of our colour where it stood (two looks)")})
+    assert norway.starport_lost(c) == "the board: none of our colour where it stood (two looks)"
+
+
+def test_the_signs_of_the_table_are_read_off_norway_s_state():
+    """The Dropships did not come back: home after a drop with half or
+    fewer of those that flew back on the key, until there are enough for
+    a drop again. Finland taken late: cleared by the second attack."""
+    st = norway.State()
+    c = types.SimpleNamespace(st=st)
+    st.cycle, st.drops, st.drop_sent, st.drop_count, st.drop_stayed = "home", 1, 9, 4, 0
+    assert norway.dropships_not_back(c) == \
+        "4 of the 9 that flew back on the key after drop 1 (4 on it)"
+    st.drop_count = norway.DROP_ENOUGH
+    assert norway.dropships_not_back(c) is None
+    st.drop_count = 6                           # (more than half came back)
+    assert norway.dropships_not_back(c) is None
+    assert norway.finland_taken_late(c) is None
+    st.finland_clear, st.finland_again_at = True, 160.0
+    assert norway.finland_taken_late(c) == "Finland cleared by the second attack"
