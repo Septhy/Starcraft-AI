@@ -263,6 +263,7 @@ class State:
                                         # where it should be, by kind
         self.to_say = []
         self.launch_number = self.launch_least = None
+        self.go_held = None             # the word last held for too few Dropships
         self.starport_lost = self.no_dropship_budget = False
         self.not_back = None
         self.shetland_attacks = 0
@@ -1812,7 +1813,7 @@ def order_dropships(io, st, n, quiet=False):
     clear_modes(io)
     io.key(KEYS["Starport"])
     io.sleep(0.2)
-    if not live.building_card(io.card()):
+    if not building_shown(io, 0.2):
         # (an empty key leaves the old selection shown: not the Starport)
         st.no_building["Starport"] = st.no_building.get("Starport", 0) + 1
         io.log("norway: the Starport's key does not show its buttons: no "
@@ -1895,8 +1896,11 @@ def gather_dropships(io, st):
     if not live.move_shown(io.card()):
         st.drop_count = 0
         return 0
-    m = live.frames_shown(io.shot("dropships", keep=False))
-    st.drop_count = m if m >= 2 else 1
+    # (Dropships only: a key whose Dropships are all lost leaves the old
+    # selection shown, the men the box took at the rally perhaps, and
+    # they are not counted as Dropships. The count says whether the
+    # Dropships came back, and that is acted on: step 7.6)
+    st.drop_count = dropships_counted(io.shot("dropships", keep=False))
     return st.drop_count
 
 
@@ -2145,6 +2149,23 @@ def boxed(io, box, before=None, label="box"):
         before = panel_of(io.shot(label, keep=False))
     io.drag(*box)
     return settled(io, before, label)
+
+
+def building_shown(io, waited):
+    """Whether the first command button shows a building's own buttons,
+    looked at again every few hundredths of a second until it does (the
+    game answers a key or a click a little late), up to SETTLE_MOST in
+    all; `waited`: the seconds waited already. A key that holds nothing,
+    or a click on empty ground, leaves the old selection shown: no
+    building then. Three reads running that show none take a building
+    for lost, and that is acted on (step 7.6): a read taken before the
+    game had answered must not be one of them."""
+    while not live.building_card(io.card()):
+        if waited >= SETTLE_MOST:
+            return False
+        io.sleep(SETTLE_EVERY)
+        waited += SETTLE_EVERY
+    return True
 
 
 WINDOW_TRIES = 4               # Esc this often in a row for a window that stays
@@ -3308,7 +3329,25 @@ def go_ready(io, st):
     return now - when <= GO_STALE and \
         now - when >= (0 if why in AT_ONCE else GO_DELAY) and \
         now - st.go_tried >= GO_RETRY and \
-        bool(st.sent_full or st.drop_full or st.men_aboard)
+        bool(st.sent_full or st.drop_full or st.men_aboard) and \
+        st.drop_count >= fewest_to_go(st, why)
+
+
+def fewest_to_go(st, why):
+    """The fewest Dropships on the key a word to go is obeyed with: none
+    (whoever is aboard goes, as the script has it) unless an answer says
+    otherwise (the table's "the Dropships did not come back": build up
+    to the number again before the next drop; do not launch with fewer
+    than a stated least). An ally's order goes with `launch_least`; any
+    other word (Russia's "gone east") waits for `launch_number`, unless
+    no more can be made (the Starport lost). A drop made again is the
+    word it was made for."""
+    if why == "again" and st.last_go:
+        why = st.last_go[2]
+    least = st.launch_least or 0
+    if why == "order" or st.starport_lost:
+        return least
+    return max(least, st.launch_number or 0)
 
 
 # Reflexes of the drop (phase 3c of docs/adaptive-plan.md): while the
@@ -3360,6 +3399,21 @@ def dropships_shown(pic):
             return n
         return 1 if alone and live.cargo_count(pic) else None
     return 1 if alone else None
+
+
+def dropships_counted(pic):
+    """How many Dropships a key's panel shows, for the key's count: as
+    dropships_shown, except that a small picture the eyes cannot name is
+    not taken for something else (the game's tooltip covers one where
+    the mouse rests on the panel: two in the 518 selections with
+    Dropships in them in the recordings held). Men, SCVs or anything
+    else named still say the panel is not the Dropships'. 0 for none."""
+    n = live.frames_shown(pic) if pic is not None else 0
+    if n >= 2:
+        kinds = live.frame_kinds(pic, n)
+        if "dropship" in kinds and all(k in ("dropship", None) for k in kinds):
+            return n
+    return dropships_shown(pic) or 0
 
 
 def dropships_on_key(io, st, key=None, label="drop-count"):
@@ -3684,6 +3738,18 @@ def cycle_step(io, watch, mapdata, st, picture):
             return
         if not (st.sent_full or st.drop_full or st.men_aboard):
             return                      # nobody has boarded yet: it waits
+        fewest = fewest_to_go(st, why)
+        if st.drop_count < fewest:
+            # (an answer: the Dropships did not come back. The word waits,
+            # and meanwhile the work at home goes on: go_ready says no, so
+            # more are made, counted on the key and loaded)
+            st.go_tried = now
+            if st.go_held != st.go:
+                st.go_held = st.go
+                io.log(f"norway: the word for {city} stands, but only "
+                       f"{st.drop_count} Dropships are on the key: it waits "
+                       f"for {fewest} (the Dropships did not come back)")
+            return
         st.go_tried = now
         if not launch(io, watch, mapdata, st, picture):
             io.log(f"norway: the word for {city} stands, but nobody is "
@@ -3736,7 +3802,10 @@ def train_marines(io, mapdata, st, picture, t0):
         return 0
     # (the Dropships come first: before there are enough, and after any
     # were lost, their price is kept back, for three at a time at most)
-    missing = 0 if st.no_dropship_budget else max(0, DROP_ENOUGH - st.drop_count)
+    # (none kept while the Starport cannot land, or once it is lost: an
+    # answer of the table)
+    missing = 0 if st.no_dropship_budget or st.starport_lost else \
+        max(0, DROP_ENOUGH - st.drop_count)
     spare = money - min(missing, 3) * DROPSHIP_COST
     n = min(TRAIN_BATCH, int(spare // MARINE_COST))
     if n < 1:
@@ -3746,7 +3815,7 @@ def train_marines(io, mapdata, st, picture, t0):
     view = look(io, bx, by)
     io.click(*on_view(bx, by, view))
     io.sleep(0.12)
-    if not live.building_card(io.card()):
+    if not building_shown(io, 0.12):
         st.no_building["Barracks"] = st.no_building.get("Barracks", 0) + 1
         return 0
     st.no_building["Barracks"] = 0
@@ -4915,7 +4984,11 @@ def barracks_lost(c):
 
 def dropships_not_back(c):
     """Home after a drop with half or fewer of those that flew back on
-    the key; it stands until the key holds enough for a drop again."""
+    the key; it stands until the key holds enough for a drop again. (One
+    count of the key at home: the count from before the drop, read until
+    the key is counted again, cannot be low; two counts would be half a
+    minute apart, and a Dropship made meanwhile would be taken for one
+    that came back.)"""
     st = c.st
     if st.not_back is None:
         if st.cycle != "home" or not st.drops or not st.drop_sent:

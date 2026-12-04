@@ -1582,3 +1582,60 @@ Still a question for the owner: whether the Barracks should land at
 home at all (the plan's phase 0 said the marines need the Barracks,
 which lands only in Finland), and whether the second attack should
 wait for more than the 48.
+
+## 4 December 2026: the Starport lost, the Barracks lost, the Dropships not back, acted on
+
+Three more rows of the table act now (step 7.6, still proposals). Only
+the catch-all ("nothing listed fits") is still written down only. Each
+row was tested with its failure forced in the simulated game. Up to the
+moment a row's situation comes, the play is the script's key for key
+(the pins did not move).
+
+- **The reads behind them wait for the game.** Three reads running
+  that do not show a building take it for lost: the Starport's key
+  when Dropships are ordered, a click on the Barracks' place when
+  marines are. Those reads were taken a fixed 0.2 s and 0.12 s after
+  the key or the click. With the screen a little late, that showed the
+  old selection, and three such reads would have taken a building
+  that still stands for lost, now with no way back. Each read is now
+  looked at again every 0.04 s until the building's buttons show, up
+  to 0.45 s. Where the building stands, the first look still shows it,
+  so nothing is slower.
+- **The Starport lost.** No Dropship is ordered after that (its key is
+  not pressed again), and no money is kept back for Dropships, so all
+  of it goes on marines. The Dropships already out are still gathered,
+  loaded and dropped. The allies read "Norway: our Starport is lost; no
+  more Dropships."
+- **The Barracks lost.** The marines stop, and so do the Barracks'
+  landing and repair. Nothing more is clicked where it stood. The
+  allies read "Norway: our Barracks is lost; no more marines." The row
+  now names itself the marines' failure, so the log says once that the
+  marines failed and why, not that they "go on as the script has it".
+- **The Dropships did not come back.** This is known at home after a
+  drop, once the key has been counted again: half or fewer of those
+  that flew are back on it. The count is Dropships only now: a key
+  whose Dropships are all lost leaves the old selection shown, and
+  before this the men the box took at the rally could have been
+  counted as Dropships. A small picture the eyes cannot name is not
+  taken for something else: in the recordings, 446 of the 518 panels
+  with Dropships in them showed Dropships only, and in two of the rest
+  one Dropship was hidden under the game's tooltip (the mouse resting
+  on the panel). Men, SCVs or anything else named still mean the panel
+  is not the Dropships'. While the situation stands, an ally's order (or
+  the drop made again for one) goes only with four or more on the key.
+  Any other word (Russia's "gone east") waits for nine, unless the
+  Starport is lost and no more can be made. A word held is said once:
+
+      norway: the word for Berlin 1000 stands, but only 1 Dropships are on the key: it waits for 4 (the Dropships did not come back)
+
+  Meanwhile the work at home goes on: more Dropships are ordered, made,
+  counted and loaded, and the word goes as soon as there are enough
+  (within its 150 s). With nine on the key the situation is over, and
+  a word goes with whoever is aboard, as before.
+
+For the owner: whether four and nine are the right numbers; whether
+Russia's word should wait for nine at all (one Starport makes a
+Dropship about every 31 s, so from one back to nine takes about four
+minutes, and a word stands for 150 s); and
+whether the catch-all should act. It would only say, in chat, "Norway:
+{job} failed ({why}); holding what we have."

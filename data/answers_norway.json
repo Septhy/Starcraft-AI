@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows, from step 7.5); a row with \"act\": false is only written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. PROPOSED: not yet confirmed by the owner. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6); a row with \"act\": false is only written in the log when it comes (the catch-all).",
   "situations": [
     {
       "name": "Finland not taken",
@@ -90,41 +90,41 @@
     {
       "name": "the Dropships did not come back",
       "proposed": true,
-      "act": false,
+      "act": true,
       "kind": "standing",
       "sign": "dropships_not_back",
-      "known_by": "Home after a drop with half or fewer of those that flew back on the key; it stands until the key holds nine again.",
+      "known_by": "Home after a drop with half or fewer of those that flew back on the key (only Dropships counted: a key whose Dropships are all lost leaves the old selection shown); it stands until the key holds nine again.",
       "answer": [
         {
           "do": "set",
           "what": "launch_number",
           "to": 9,
           "undo": null,
-          "says": "build up to nine again before the next drop"
+          "says": "build up to nine again before the next drop: a word of Russia's (\"gone east\") waits until nine are on the key, unless no more can be made (the Starport lost); meanwhile more are made, counted and loaded"
         },
         {
           "do": "set",
           "what": "launch_least",
           "to": 4,
           "undo": null,
-          "says": "an ally's order goes with at least four (counted on the key)"
+          "says": "an ally's order (and a drop made again for one) goes with at least four (counted on the key); it waits for them while it stands"
         }
       ]
     },
     {
       "name": "the Starport lost",
       "proposed": true,
-      "act": false,
+      "act": true,
       "kind": "once",
       "sign": "starport_lost",
       "failure_of": "Murmansk",
-      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
+      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered, each read looked at until the game had answered (up to 0.45 s) (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
       "answer": [
         {
           "do": "set",
           "what": "no_starport",
           "to": true,
-          "says": "no other building of Norway's makes Dropships: none are ordered; those there still load and drop"
+          "says": "no other building of Norway's makes Dropships: none are ordered and no money is kept back for them; those there still load and drop"
         },
         {
           "do": "say",
@@ -135,10 +135,11 @@
     {
       "name": "the Barracks lost",
       "proposed": true,
-      "act": false,
+      "act": true,
       "kind": "once",
       "sign": "barracks_lost",
-      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered; or the board's 'the Barracks is gone' (none of our colour where it stood, two looks).",
+      "failure_of": "marines",
+      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered, each read looked at until the game had answered (up to 0.45 s); or the board's 'the Barracks is gone' (none of our colour where it stood, two looks).",
       "answer": [
         {
           "do": "stop",

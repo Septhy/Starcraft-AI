@@ -382,9 +382,20 @@ enemy was ordered to do (his commands, with places) is for foresight
   changed and the script goes on (Russia's Starport, Murmansk,
   Shetland). Up to the moment Finland is known lost, the play is the
   script's key for key (tested).
-- Next: the other rows act one at a time, each with a test game where
-  that failure is forced; then the defence of home and the points where
-  a long job can be cut into (phase 3).
+- The Dropships not back, the Starport lost and the Barracks lost act
+  too (step 7.6, still proposals), each tested with its failure forced
+  in the simulated game. The reads that tell a building is lost now
+  wait for the game to answer (up to 0.45 s, no longer a fixed 0.2 s
+  or 0.12 s), and the key's count is Dropships only, because a wrong
+  read is acted on now. The Starport lost: no more Dropships are
+  ordered and no money is kept back for them. The Barracks lost: the
+  marines, its landing and its repair stop. The Dropships not back: an
+  ally's order goes with four or more on the key; any other word waits
+  for nine (unless none can be made); meanwhile the work at home goes
+  on. The catch-all is still written down only (a question for the
+  owner).
+- Next: the defence of home and the points where a long job can be
+  cut into (phase 3).
 
 ## Phase 3: the chooser
 

@@ -3514,12 +3514,14 @@ def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):
 
 
 # ------------------------------------------------- the table of answers (step 7.4)
-def test_norway_s_table_of_answers_fits_and_only_finland_acts():
+def test_norway_s_table_of_answers_fits_and_all_but_the_catch_all_act():
     """Step 7 (docs/adaptive-plan.md): the owner's answers for Norway are a
     table (data/answers_norway.json). It fits Norway's signs, jobs and
     settings, and every row is a proposal not yet confirmed by the owner.
-    The two Finland rows act (step 7.5); every other row is written down
-    only: the log says what comes, the play stays as the script has it."""
+    The two Finland rows act (step 7.5), and the Dropships not back, the
+    Starport lost and the Barracks lost (step 7.6); the catch-all is
+    written down only: the log says what comes, the play stays as the
+    script has it (a question for the owner)."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -3528,7 +3530,9 @@ def test_norway_s_table_of_answers_fits_and_only_finland_acts():
                                          "the Barracks lost", "nothing listed fits"}
     assert all(s.get("proposed") for s in rows)
     acting = {s["name"] for s in rows if s.get("act") is not False}
-    assert acting == {"Finland not taken", "Finland taken late"}
+    assert acting == {"Finland not taken", "Finland taken late",
+                      "the Dropships did not come back", "the Starport lost",
+                      "the Barracks lost"}
     assert any("situations in the table of answers" in l and "proposed" in l for l in w.lines)
 
 
@@ -3820,3 +3824,235 @@ def test_our_men_in_finland_leave_out_kiruna_the_camp_and_our_buildings():
     assert norway.ours_in_finland(c) == len(fight)
     assert norway.ours_at(c, norway.AGAIN_AREA) == \
         len(norway.in_box(at(norway.KIRUNA) | at(norway.CAMP), norway.AGAIN_AREA))
+
+
+# ------------------------------------- the other rows act (step 7.6)
+def answers_world(monkeypatch):
+    """The World of the Dropships with the Barracks and the Starport down,
+    money read off it, the game past the first tax, and Norway's jobs and
+    table of answers over it, settled once (those whose work is over are
+    done). The test gives the turns; the table acts at each check, as in
+    the opening's passes."""
+    from eyes import numbers
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: w.money)
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: 999)
+    st.lifted.update({"Starport": 0.0, "Barracks": 0.0})
+    st.landed |= {"Starport", "Barracks"}
+    st.at["Barracks"] = (149.0, 39.0)
+    w.buildings["Barracks"] = (149.0, 39.0)
+    w.building_keys[norway.KEYS["Starport"]] = "Starport"
+    st.depots_placed = norway.DEPOTS
+    jobs = st.jobs = norway.norway_jobs(w, st)
+    ctx = types.SimpleNamespace(io=w, watch=None, mapdata=m, st=st, t0=0.0,
+                                first="pic", picture="pic", port=None)
+    jobs.check(ctx)
+    assert jobs.by_name["Murmansk"].state == "done"
+    return m, w, st, jobs, ctx
+
+
+def test_a_building_is_read_once_the_game_has_answered(monkeypatch):
+    """Step 7.6: three reads running that show no building take it for
+    lost, and that is acted on now, so each read waits for the game to
+    answer. With the screen a third of a second late, the Starport's key
+    and a click on the Barracks' place show them every time (read a fixed
+    0.2 s and 0.12 s after, they showed the old selection: three of those
+    took a standing building for lost). Where the building is not, the
+    read says so within SETTLE_MOST."""
+    m, w, st, jobs, ctx = answers_world(monkeypatch)
+    c = types.SimpleNamespace(st=st)
+    w.lag = 0.3
+    for _ in range(norway.LOST_READS + 1):
+        w.money = 2000
+        w.sel = [19, 20]                            # (the SCVs were selected)
+        w.sleep(1.0)
+        assert norway.order_dropships(w, st, 1, quiet=True) == 1
+        w.sleep(norway.TRAIN_EVERY + 1)
+        assert norway.train_marines(w, m, st, "pic", 0.0) > 0
+    assert norway.starport_lost(c) is None and norway.barracks_lost(c) is None
+    assert not st.no_building["Starport"] and not st.no_building["Barracks"]
+    del w.buildings["Barracks"]                     # (now it is gone)
+    w.sleep(norway.TRAIN_EVERY + 1)
+    began = w.t
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 0
+    assert st.no_building["Barracks"] == 1
+    assert w.t - began < 2.0
+
+
+def test_the_starport_lost_no_dropships_are_ordered_and_no_money_kept_for_them(monkeypatch):
+    """Step 7.6: the table's "the Starport lost" acts. Its key shows
+    something else three reads running (a key that holds nothing leaves
+    the old selection shown): no Dropship is ordered after that (its key
+    is not pressed again), no money is kept back for Dropships that
+    cannot be made, the allies are told, and the Dropships already out
+    are still gathered on their key."""
+    m, w, st, jobs, ctx = answers_world(monkeypatch)
+    w.money = 400                                   # (kept for Dropships: no marines)
+    w.sleep(norway.TRAIN_EVERY + 1)
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 0
+    del w.building_keys[norway.KEYS["Starport"]]   # (the Starport is lost)
+    st.drop_stage, st.drop_next = "making", w.t    # (the key holds three: more are due)
+    for _ in range(norway.LOST_READS):
+        assert not st.starport_lost
+        norway.dropships_step(w, m, st, 0.0)
+        jobs.check(ctx)
+        w.sleep(norway.DROP_EVERY + 1)
+    assert st.starport_lost
+    said = [l for l in w.lines if "situation 'the Starport lost'" in l]
+    assert len(said) == 1 and "written down" not in said[0]
+    assert "Norway: our Starport is lost; no more Dropships." in st.to_say
+    presses = w.keys.count(norway.KEYS["Starport"])
+    for _ in range(3):
+        norway.dropships_step(w, m, st, 0.0)
+        jobs.check(ctx)
+        w.sleep(norway.DROP_EVERY + 1)
+    assert w.keys.count(norway.KEYS["Starport"]) == presses
+    assert st.drop_count == 3                       # those out are still on the key
+    w.money = 400                                   # all of it on marines now
+    assert norway.train_marines(w, m, st, "pic", 0.0) == norway.TRAIN_BATCH
+
+
+def test_the_barracks_lost_no_more_marines_are_ordered(monkeypatch):
+    """Step 7.6: the table's "the Barracks lost" acts. A click on its
+    place shows no building three reads running, each looked at until
+    the game has answered: the marines' job stops (its failure, named by
+    the row), and the Barracks' repair with it; nothing more is clicked
+    there, and the allies are told."""
+    m, w, st, jobs, ctx = answers_world(monkeypatch)
+    marines = jobs.by_name["marines"]
+    w.money = 2000
+    w.sleep(norway.TRAIN_EVERY + 1)
+    jobs.give_turn(marines, ctx)
+    made = sum(u["kind"] == "marine" for u in w.units)
+    assert st.marines > 0
+    del w.buildings["Barracks"]                     # (the Barracks is lost)
+    for _ in range(norway.LOST_READS):
+        w.money = 2000
+        w.sleep(norway.TRAIN_EVERY + 1)
+        assert jobs.can_run(marines, ctx)
+        jobs.give_turn(marines, ctx)
+        jobs.check(ctx)
+    assert marines.state == "failed"
+    assert "the Barracks not shown where it should be, 3 reads in a row" in marines.why
+    assert jobs.by_name["Barracks repair"].state == "failed"
+    assert not [l for l in w.lines if "marines: failed by its own test" in l]
+    said = [l for l in w.lines if "situation 'the Barracks lost'" in l]
+    assert len(said) == 1 and "written down" not in said[0]
+    assert "Norway: our Barracks is lost; no more marines." in st.to_say
+    clicks = len(w.clicks)
+    w.sleep(norway.TRAIN_EVERY + 1)
+    assert not jobs.can_run(marines, ctx)
+    assert len(w.clicks) == clicks and sum(u["kind"] == "marine" for u in w.units) == made
+
+
+def test_the_dropships_not_back_the_next_word_waits_for_more_on_the_key(monkeypatch):
+    """Step 7.6: the table's "the Dropships did not come back" acts. Three
+    Dropships fly and two are shot down on the way back. Home, the key is
+    counted again: one; the situation stands. An ally's order then waits
+    for four on the key (said once), and the work at home goes on
+    meanwhile (go_ready says no, so the Dropships' turn at home runs:
+    more are ordered, made and put on the key); the order goes as soon as
+    four are on it. With nine on the key the situation is over and its
+    settings are put back."""
+    m, w, st, jobs, ctx = answers_world(monkeypatch)
+    allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
+    ctx.watch = allies
+    st.go = ("Berlin 1000", w.t, "order")
+    norway.cycle_step(w, allies, m, st, "pic")      # all three fly out
+    assert st.cycle == "out" and st.drop_sent == 3
+    w.sleep(st.cycle_at - w.t + 0.1)
+    norway.cycle_step(w, allies, m, st, "pic")      # and turn home
+    for i in (1, 2):                                # two shot down on the way
+        w.units[i].update(x=0.0, y=0.0)
+    w.groups["5"] = [0]
+    w.sleep(st.cycle_at - w.t + 0.1)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "home"
+    jobs.check(ctx)
+    assert st.launch_least is None                  # (the key not counted yet)
+    norway.dropships_step(w, m, st, 0.0)            # counted again on the key
+    assert st.drop_count == 1
+    jobs.check(ctx)
+    said = [l for l in w.lines if "situation 'the Dropships did not come back'" in l]
+    assert len(said) == 1 and "1 of the 3 that flew back on the key" in said[0]
+    assert (st.launch_number, st.launch_least) == (9, 4)
+    # three men got into the one that came back; an ally's order comes
+    w.units[0]["cargo"], st.men_aboard = 3, True
+    st.go = ("Berlin 1000", w.t, "order")
+    assert not norway.go_ready(w, st)               # (so the turn at home is not skipped)
+    orders, home = len(w.orders), w.t
+    gone = None
+    while w.t < home + norway.GO_STALE - 5:
+        if not norway.go_ready(w, st):              # (the jobs' test for the turn at home)
+            norway.dropships_step(w, m, st, 0.0)
+        norway.cycle_step(w, allies, m, st, "pic")
+        jobs.check(ctx)
+        if st.cycle == "out":
+            gone = w.t
+            break
+        w.sleep(1.0)
+    held = [l for l in w.lines if "it waits for 4 (the Dropships did not come back)" in l]
+    assert len(held) == 1 and "only 1 Dropships are on the key" in held[0]
+    assert gone is not None and st.drop_sent == 4
+    assert [o for o in w.orders[orders:] if o[0] == "unload"]
+    assert [l for l in w.lines if l.startswith("norway: drop 2: 4 loaded Dropships fly")]
+    # nine on the key: the situation is over, its settings put back
+    st.drop_count = norway.DROP_ENOUGH
+    jobs.check(ctx)
+    assert "jobs: situation 'the Dropships did not come back' over" in w.lines
+    assert (st.launch_number, st.launch_least) == (None, None)
+
+
+def test_the_fewest_dropships_a_word_goes_with():
+    """Step 7.6: none as the script has it; while the Dropships did not
+    come back, an ally's order (and a drop made again for one) with the
+    least, any other word with the number built up again, unless no more
+    can be made."""
+    st = norway.State()
+    assert norway.fewest_to_go(st, "order") == 0
+    assert norway.fewest_to_go(st, "gone east") == 0
+    st.launch_number, st.launch_least = 9, 4
+    assert norway.fewest_to_go(st, "order") == 4
+    assert norway.fewest_to_go(st, "gone east") == 9
+    st.last_go = ("Berlin 1000", 0.0, "order")
+    assert norway.fewest_to_go(st, "again") == 4
+    st.last_go = ("Berlin 1000", 0.0, "gone balks")
+    assert norway.fewest_to_go(st, "again") == 9
+    st.starport_lost = True                         # (no more can be made)
+    assert norway.fewest_to_go(st, "gone east") == 4
+
+
+def test_a_picture_under_the_tooltip_is_not_taken_for_something_else(monkeypatch):
+    """Step 7.6: the key's count takes a small picture the eyes cannot
+    name for what the rest are (the game's tooltip covers one where the
+    mouse rests on the panel: two Dropships so, in the recordings); men,
+    SCVs or anything else named still say the panel is not the
+    Dropships'."""
+    eyes_on(monkeypatch)
+    def pic(kinds, card="move"):
+        return types.SimpleNamespace(kinds=kinds, card=card, sel=list(range(len(kinds))),
+                                     world=None)
+    assert norway.dropships_counted(pic(["dropship"] * 3 + [None])) == 4
+    assert norway.dropships_counted(pic(["dropship"] * 5)) == 5
+    assert norway.dropships_counted(pic(["dropship", "dropship", "marine"])) == 0
+    assert norway.dropships_counted(pic(["dropship", None, "scv"])) == 0
+    assert norway.dropships_counted(pic([None, None])) == 0
+    assert norway.dropships_shown(pic(["dropship"] * 3 + [None])) is None   # (orders: strict)
+
+
+def test_the_key_s_count_is_dropships_only(monkeypatch):
+    """Step 7.6: the count says whether the Dropships came back, and that
+    is acted on. A key whose Dropships are all lost leaves the old
+    selection shown (here the men the box took at the rally): they are
+    not counted as Dropships."""
+    w, st = cycle_world(monkeypatch)
+    rx, ry = norway.DROP_RALLY
+    for i in (0, 1, 2):                             # all three lost
+        w.units[i].update(x=0.0, y=0.0)
+    w.groups["5"] = []
+    for u in w.units[3:9]:                          # men standing at the rally
+        u.update(inside=False, x=rx + 0.3, y=ry + 0.3)
+    assert norway.gather_dropships(w, st) == 0
+    assert st.drop_count == 0
+
