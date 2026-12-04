@@ -25,9 +25,15 @@ The lines of a trace, each with the game clock:
   line    the board's own line, every 15 seconds
   eyes    what the game screen showed where the board read it
   strike  what the fleet would do about Battlecruisers in view (Russia)
+  reflex  where a reflex of the code under test would have fired (phase 3c):
+          every picture of each dogfight (Russia) and of each drop's flight
+          out (Norway) read by the reflexes' own signs, in their order and
+          with their rests; the panel's key taken from the bot's logged
+          keys. A fall of Scouts says whether the panel held it
   did     what the bot's own log says it did then (no chat)
 """
 import argparse
+import bisect
 import collections
 import difflib
 import inspect
@@ -47,11 +53,16 @@ NAMES = {"5": "Russia", "4": "Norway"}
 HOSTILE = [0, 1, 7, 6]
 ALLIES = {"5": [2, 3, 4], "4": [2, 3, 5]}
 DID = {"5": ("dogfight:", "air:", "hit at ", "hit:", "last hit at", "fleet:",
-             "tax:", "flight:"),
-       "4": ("norway:",)}
+             "tax:", "flight:", "reflex:"),
+       "4": ("norway:", "reflex:")}
 FRAME_RATE = 23.81             # game frames to a second of the clock (Fastest)
 GREEN = (41, 235, 51)          # how the game draws our own side on the minimap
-KINDS = ("board", "map", "line", "eyes", "strike", "did")
+KINDS = ("board", "map", "line", "eyes", "strike", "reflex", "did")
+LOG_AHEAD = 0.25               # seconds the bot's log runs ahead of the recorder
+                               # (one wall clock; trials 40 to 47, the mouse in the
+                               # pictures against the logged clicks: 0.24 to 0.27)
+SETTLE = 0.25                  # a picture this soon after a selection may still
+                               # show the one before (the game answers late)
 MAP = ("the map ", "from now the map ", "the round's gifts")
 
 
@@ -200,6 +211,7 @@ def bench_one(name, path, keep_log=True):
     did, offset, fleet = read_log(path, slot) if keep_log else ([], 0.0, [])
     lines = [(t, "did", text) for t, text in did]
     clock, clock_at = None, None
+    clocks = []                         # (recorder seconds, the game clock read then)
     said_eyes, said_strike = {}, None
     for file, secs in frames:
         if secs - b.looked < board.EVERY:
@@ -211,6 +223,7 @@ def bench_one(name, path, keep_log=True):
         c = read_clock(pic)
         if c is not None:
             clock, clock_at = float(c), secs
+            clocks.append((secs, clock))
         now_clock = clock + (secs - clock_at) if clock is not None else None
         before = b.looks
         said = b.look(pic, secs, now_clock)
@@ -237,6 +250,22 @@ def bench_one(name, path, keep_log=True):
                 if words and words != said_strike:
                     said_strike = words
                     lines.append((now_clock, "strike", words))
+    if keep_log:
+        fights = read_fights(path, slot)
+
+        def game_clock(secs):
+            i = bisect.bisect_right([c[0] for c in clocks], secs) - 1
+            return None if i < 0 else clocks[i][1] + (secs - clocks[i][0])
+        probe = probe_air if slot == "5" else probe_drops
+        said, counts = probe(fights, info["frames"], picture, watch, m)
+        lines += [(game_clock(secs), "reflex", text) for secs, text in said]
+        stats.update(counts)
+        header.append("# reflexes probed: " + (", ".join(
+            f"{k[len('reflex '):]} {v}" for k, v in sorted(counts.items())
+            if k.startswith("reflex ")) or "none fired")
+            + f" ({counts.get('probed pictures', 0)} pictures"
+            + (f" of {counts.get('dogfights', 0)} dogfights)" if slot == "5"
+               else f" of {counts.get('drops', 0)} drops in flight)"))
     stats["looks"] = b.looks
     stats["passed over"] = b.skipped
     stats["seconds"] = round(time.time() - began, 1)
@@ -273,6 +302,313 @@ def strike(trial, live, watch, mapdata, pic, reading, fleet, clock):
     except TypeError:
         body, words = trial.strike_choice(*args[:4])
     return f"{words} (Scouts: {how})" if words else None
+
+
+# ------------------------------------------------------------ the reflexes
+FIGHT_START = re.compile(r"-> fighting \(dogfight")
+FIGHT_END = re.compile(r"^dogfight: \d+ orders in ")
+AIR_KEYS = re.compile(r"^fleet: the Heavy Artillery .* on keys ((?:\d ?)+)$")
+# (the board's count only: before the board, the dogfight's own count
+# could be wrong, as in trial 46, and the probe then counts on the screen,
+# as the strike above does)
+SCOUTS_SEEN = re.compile(r"fleet: (\d+) Scouts on")
+FOCUS = re.compile(r"^dogfight: focus fire on an? ")
+HIDDEN = re.compile(r"an unseen enemy is reckoned with \((\d+) damage a second\)")
+DROP_GONE = re.compile(r"^norway: drop \d+: (\d+) (?:loaded )?Dropships fly to unload at "
+                       r"(-?\d+), (-?\d+) for ")
+DROP_KEY = re.compile(r"Dropships out, on key (\d)")
+CLICK = re.compile(r"^click (\S+) (\d+),(\d+)")
+
+
+def read_fights(path, slot):
+    """What the reflexes' probes need from the bot's log, in the
+    recorder's seconds (the log's less LOG_AHEAD): the inputs (keys and
+    clicks), the dogfights (start, end), the fleet keys, the Scouts last
+    counted, the focus fire with its click (Russia); the drops (when, how
+    many flew, the unload point, the drop key) (Norway)."""
+    out = {"inputs": [], "fights": [], "air_keys": [], "scouts": [], "focus": [], "drops": [],
+           "hidden": []}
+    log = os.path.join(path, "log.txt")
+    if not os.path.isfile(log):
+        return out
+    stamp = re.compile(r"^\s*(\d+\.\d+)\s{2}(.*)$")
+    start, drop_key = None, None
+    with open(log, errors="replace") as f:
+        for raw in f:
+            m = stamp.match(raw.rstrip("\n"))
+            if not m:
+                continue
+            t, text = float(m.group(1)) - LOG_AHEAD, m.group(2)
+            if text.startswith("chat"):
+                continue
+            if INPUT.match(text):
+                out["inputs"].append((t, text))
+            k = AIR_KEYS.match(text)
+            if k:
+                out["air_keys"] = k.group(1).split()
+            n = SCOUTS_SEEN.search(text)
+            if n:
+                out["scouts"].append((t, int(n.group(1))))
+            if FIGHT_START.search(text):
+                start = t
+            elif FIGHT_END.match(text) and start is not None:
+                out["fights"].append((start, t))
+                start = None
+            h = HIDDEN.search(text)
+            if h:
+                out["hidden"].append((t, float(h.group(1))))
+            if FOCUS.match(text):
+                aim = next((CLICK.match(x) for _, x in reversed(out["inputs"])
+                            if x.startswith("click left")), None)
+                if aim:
+                    out["focus"].append((t, (int(aim.group(2)), int(aim.group(3)))))
+            d = DROP_KEY.search(text)
+            if d:
+                drop_key = d.group(1)
+            d = DROP_GONE.match(text)
+            if d:
+                out["drops"].append((t, int(d.group(1)), int(d.group(2)), int(d.group(3)),
+                                     drop_key))
+    return out
+
+
+def panel_shows(inputs, air_keys):
+    """After each input that can change the selection (recorder seconds),
+    what the panel then shows: a fleet key's group (the key) or something
+    else (None). A left click just after A is a target, not a selection."""
+    out, last_a = [], -1e9
+    for t, x in inputs:
+        if x == "key a":
+            last_a = t
+        elif x.startswith("key "):
+            k = x[4:]
+            if k in air_keys:
+                out.append((t, k))
+            elif k.isdigit() or k == "ctrl+c":
+                out.append((t, None))
+        elif x.startswith("drag ") or (x.startswith("click ") and " right " not in f" {x} "
+                                       and not (x.startswith("click left") and t - last_a < 0.3)):
+            out.append((t, None))
+    return out
+
+
+def _latest(pairs, t):
+    """The value of the last (time, value) at or before t, else None."""
+    i = bisect.bisect_right([p[0] for p in pairs], t) - 1
+    return pairs[i] if i >= 0 else None
+
+
+def probe_air(fights, frames, picture, watch, mapdata):
+    """Russia's reflexes over every picture of each logged dogfight, by
+    the signs of the code under test (trial.air_reflexes), in its order
+    (those before the strike, the strike, those after it) and with each
+    one's rest. ([(recorder seconds, words)], counts)."""
+    import types
+    from bot import trial
+    from eyes import foes, live
+    counts = collections.Counter()
+    if not hasattr(trial, "air_reflexes") or not fights["fights"]:
+        return [], counts
+    air_keys = fights["air_keys"] or ["9", "0", "8"]
+    shows = panel_shows(fights["inputs"], air_keys)
+    st = trial.State()
+    st.air_reflexes = None
+    refl = trial.air_reflexes(None, st, mapdata, watch)
+    before = getattr(trial, "REFLEXES_BEFORE_STRIKE", tuple(r.name for r in refl.reflexes))
+    after = getattr(trial, "REFLEXES_AFTER_STRIKE", ())
+    falling = "Scouts falling"          # (the one read off the panel, where there is one)
+    keep_hidden = getattr(trial, "HIDDEN_KEEP", 8.0)
+    box = (live.SLOT_ORIGIN[0] - 8, live.SLOT_ORIGIN[1] - 8,
+           live.SLOT_ORIGIN[0] + 5 * live.SLOT_STEP[0] + live.SLOT_SIZE + 8,
+           live.SLOT_ORIGIN[1] + live.SLOT_STEP[1] + live.SLOT_SIZE + 8)
+    said, readings, rested = [], [], {}
+    for start, end in fights["fights"]:
+        counts["dogfights"] += 1
+        strike_until = -1e9
+        for frame in frames:
+            secs = frame["seconds"]
+            if not start <= secs <= end:
+                continue
+            pic = picture(frame["files"][0])
+            if pic is None:
+                continue
+            counts["probed pictures"] += 1
+            sel = _latest(shows, secs)
+            mouse = frame.get("mouse") or (0, 0)
+            panel_ok = sel is not None and secs - sel[0] >= SETTLE and \
+                not (box[0] <= mouse[0] <= box[2] and box[1] <= mouse[1] <= box[3])
+            st.panel_key = sel[1] if sel is not None else None
+            if panel_ok and st.panel_key is not None:
+                n = live.frames_shown(pic)
+                readings.append((secs, st.panel_key, n if n >= 2 else int(live.move_shown(pic))))
+            cam = live.camera_from_minimap(pic)
+            fleet = seen = None
+            others = []
+            if cam is not None:
+                lamps = trial.own_buildings_on_screen(cam)
+                found, others = trial.sense_fight(pic, trial.CENTRED_AT, lamps)
+                if found is not None and (found[0] - trial.CENTRED_AT[0]) ** 2 + \
+                        (found[1] - trial.CENTRED_AT[1]) ** 2 <= trial.TRACK_KEEP ** 2:
+                    fleet = found
+                seen = foes.read(pic, lamps)
+                if tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
+                    # (as the bot: on a whole screen his men are those the
+                    # eyes named, not every patch of his colour)
+                    others = [(x, y) for x, y, k in seen.soldiers for _ in range(k)]
+            guns = trial.guns_standing(watch, pic, mapdata)
+            guns, guns_seen = guns if isinstance(guns, tuple) else (guns, guns)
+            scouts = _latest(fights["scouts"], secs)
+            if scouts is None and fleet is not None:     # (no board in the log)
+                scouts = (secs, len(trial.gold_on_screen(pic, fleet[0], fleet[1], 250)))
+            aim = _latest(fights["focus"], secs)
+            focus = trial.screen_to_map(aim[1][0], aim[1][1], cam) \
+                if aim and cam is not None and secs - aim[0] <= trial.FOCUS_HOLD else None
+            hidden = _latest(fights["hidden"], secs)
+            look = types.SimpleNamespace(
+                at=secs, pic=pic, cam=cam, fleet=fleet,
+                fleet_xy=trial.screen_to_map(fleet[0], fleet[1], cam) if fleet else None,
+                seen=seen, scouts=scouts[1] if scouts else 0, guns=guns,
+                guns_seen=guns_seen, focus=focus, others=others,
+                hidden=hidden[1] if hidden and secs - hidden[0] <= keep_hidden else 0.0,
+                focus_order=getattr(trial, "FOCUS_ORDER", ()))
+            look.anchor = look.fleet_xy
+
+            def tried(names):
+                for r in refl.reflexes:
+                    if r.name not in names or secs - rested.get(r.name, -1e9) < r.rest:
+                        continue
+                    if r.name == falling and not (panel_ok and st.panel_key is not None):
+                        continue        # (the panel late, or the mouse on it)
+                    if r.name != falling and fleet is None:
+                        continue        # (the rest need the fleet's place)
+                    words = r.sign(look)
+                    if words:
+                        rested[r.name] = secs
+                        return r.name, words
+                return None, None
+            name, words = tried(before)
+            if name is None and fleet is not None and seen is not None and seen.bodies:
+                args = (seen, fleet, look.scouts, None)
+                if hasattr(trial, "strike_guns"):
+                    args += (trial.strike_guns(watch, pic, mapdata, cam),)
+                try:
+                    body, verdict = trial.strike_choice(*args, hidden=look.hidden,
+                                                        keep=secs < strike_until)
+                except TypeError:               # (an older strike_choice)
+                    body, verdict = trial.strike_choice(*args)
+                if body is not None:
+                    if secs >= strike_until:
+                        name, words = "a Battlecruiser uncovered", verdict.split(":")[0]
+                    strike_until = secs + trial.STRIKE_HOLD
+            if name is None and secs >= strike_until:
+                name, words = tried(after)
+            if name is not None:
+                counts["reflex " + name] += 1
+                said.append([secs, f"{name}: {words}"])
+    # a fall of Scouts: did the panel hold it (the same key fewer from then
+    # on), or did it come back up (a misread, another selection)?
+    fall = re.compile(r"\((\d+) to (\d+) on the panel\)")
+    for line in said:
+        m = fall.search(line[1])
+        if not m:
+            continue
+        key = next((k for t, k, _ in reversed(readings) if t <= line[0]), None)
+        later = [n for t, k, n in readings if line[0] < t <= line[0] + 4 and k == key]
+        line[1] += f" (came back to {max(later)})" if later and max(later) > int(m.group(2)) \
+            else " (held)" if later else " (not seen again)"
+    return [tuple(x) for x in said], counts
+
+
+class ReplayIO:
+    """The game as a recording shows it, for a drop's reflexes: every
+    picture asked for is the recorder's picture of the moment; keys and
+    clicks do nothing."""
+    def __init__(self):
+        self.t, self.pic, self.lines = 0.0, None, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        pass
+
+    def shot(self, label, keep=True):
+        return self.pic
+
+    def card(self):
+        return self.pic
+
+    def key(self, name):
+        pass
+
+    def click(self, x, y, button="left"):
+        pass
+
+    def hover(self, x, y):
+        pass
+
+    def combo(self, *keys):
+        pass
+
+    def log(self, text):
+        self.lines.append(text)
+
+
+def probe_drops(fights, frames, picture, watch, mapdata):
+    """Norway's drop reflexes over every picture of each logged drop's
+    flight out, by the signs of the code under test (norway.drop_reflexes)
+    with their rests: the Dropships counted on the panel the recording
+    shows, the guns on its minimap. A fire of "lost" ends the flight (the
+    bot would have turned back); "defended" says where it would have
+    unloaded. ([(recorder seconds, words)], counts)."""
+    import types
+    from bot import norway
+    counts = collections.Counter()
+    if not hasattr(norway, "drop_reflexes"):
+        return [], counts
+    said = []
+    for t0, n, x, y, key in fights["drops"]:
+        counts["drops"] += 1
+        rx, ry = norway.DROP_RALLY
+        t1 = t0 + ((x - rx) ** 2 + (y - ry) ** 2) ** 0.5 / norway.DROP_SPEED
+        st = norway.State()
+        st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
+        st.drop_at, st.drop_home, st.drop_flew = (float(x), float(y)), (float(x), float(y)), n
+        st.cycle, st.cycle_at = "out", t1 + norway.UNLOAD_TIME
+        st.drop_short, st.drop_most, st.drop_counted = False, None, -1e9
+        io = ReplayIO()
+        refl = norway.drop_reflexes(io, st, mapdata)
+        rested = {}
+        for frame in frames:
+            secs = frame["seconds"]
+            if not t0 <= secs < t1:
+                continue
+            pic = picture(frame["files"][0])
+            if pic is None:
+                continue
+            counts["probed pictures"] += 1
+            io.t, io.pic = secs, pic
+            look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
+                                         all_guns=[], flying=True)
+            fired = None
+            for r in refl.reflexes:
+                if secs - rested.get(r.name, -1e9) < r.rest:
+                    continue
+                words = r.sign(look)
+                if words:
+                    rested[r.name], fired = secs, r.name
+                    if r.name == "the drop zone defended":
+                        st.drop_short = True
+                        spot = norway.short_of(st.drop_at, norway.DROP_RALLY, look.all_guns) \
+                            if hasattr(norway, "short_of") else None
+                        words += (f"; short of it at {spot[0]:.0f}, {spot[1]:.0f}" if spot
+                                  else "; no land out of reach on the way: back")
+                    counts["reflex " + r.name] += 1
+                    said.append((secs, f"{r.name}: {words}"))
+                    break
+            if fired == "Dropships lost on the way":
+                break                   # (the rest would have turned back)
+    return said, counts
 
 
 def _work(job):

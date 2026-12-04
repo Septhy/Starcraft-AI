@@ -19,12 +19,14 @@ def test_battlecruisers_with_nothing_under_them_are_read_as_such():
     """Trial 45, 12:29: four red Battlecruisers over open ground, not a
     man under them, eight of our Scouts seven tiles off. The bot kept
     back. (The owner: "there are times when brown should commit its
-    scouts".)"""
+    scouts".) They are Germany's Battleships (850, 70 at aircraft): eight
+    Scouts win the trade against them and go; six do not."""
     seen = foes.read(picture("foes_ships_trial45.jpg"))
     assert 3 <= seen.ships <= 5 and seen.men == 0
     assert all(100 < x < 560 and 240 < y < 660 for x, y, k in seen.bodies)
     body, words = trial.strike_choice(seen, live.CENTRE, 8)
-    assert body is not None and "nothing covers them" in words
+    assert body is not None and "the trade is ours" in words
+    assert trial.strike_choice(seen, live.CENTRE, 6)[0] is None
 
 
 def test_a_fight_is_read_without_taking_blood_for_men():
@@ -57,45 +59,44 @@ def test_anything_that_is_not_a_whole_screen_reads_as_nothing():
 
 
 def test_the_fleet_goes_for_battlecruisers_only_when_it_pays():
-    """The owner's rule, in numbers kept as data: enough Scouts, enough of
-    them to each ship, few men under the ships, few fighters beside."""
+    """The owner, 29 November 2026: by the trade (bot/trade.py), each ship
+    worth more than four of our Scouts, with what stands round them: the
+    men under them, the fighters beside them (Messerschmitts, stronger
+    than our Scouts in this map)."""
     ships = foes.Reading([(600, 300, 2), (700, 340, 2)], [])
-    body, words = trial.strike_choice(ships, (900, 400), 8)
+    body, words = trial.strike_choice(ships, (900, 400), 12)
     assert body == (700, 340, 2) and "4 Battlecruisers" in words       # the nearest body
-    assert trial.strike_choice(ships, (900, 400), 3)[0] is None        # too few Scouts
-    assert trial.strike_choice(ships, (900, 400), 5)[0] is None        # 5 to 4 ships
+    assert "the trade is ours" in words and words.endswith("the fleet goes for them")
+    assert trial.strike_choice(ships, (900, 400), 6)[0] is None        # too few to trade
     covered = foes.Reading([(600, 300, 2)], [(620 + 9 * i, 380, 1) for i in range(12)])
     body, words = trial.strike_choice(covered, (900, 400), 8)
-    assert body is None and "too many men under them" in words
-    assert trial.strike_choice(covered, (900, 400), 14)[0] is not None  # 12 men to 14 Scouts
+    assert body is None and "the trade is not ours" in words and "8 marine" in words
+    assert trial.strike_choice(covered, (900, 400), 14)[0] is not None  # with 14 it is ours
     far = foes.Reading([(600, 300, 2)], [(1500 + 9 * i, 700, 1) for i in range(12)])
     assert trial.strike_choice(far, (900, 400), 8)[0] is not None       # men far off do not count
-    body, words = trial.strike_choice(ships, (900, 400), 8, fighters=5)
-    assert body is None and "enemy fighters" in words
-    assert trial.strike_choice(ships, (900, 400), 8, fighters=2)[0] is not None
+    body, words = trial.strike_choice(ships, (900, 400), 12, fighters=5)
+    assert body is None and "5 messerschmitt" in words
 
 
-def test_the_fleet_goes_only_with_two_scouts_to_a_battlecruiser():
-    """Trial 47. In this map a Battlecruiser takes 700 and does 50 to an
-    aircraft; counted shot by shot, three Scouts on two such ships, or
-    six on four, are all lost and the ships live. At two Scouts to a ship
-    they win, so eight still go for four (trial 45, as the owner asked)."""
+def test_how_many_scouts_a_strike_needs_is_the_trade_s():
+    """Germany's Battleships take 850 and do 70 to an aircraft: three
+    Scouts on two lose the trade, six win it; on four, six still lose it
+    and ten win it."""
     two = foes.Reading([(600, 300, 2)], [])
-    body, words = trial.strike_choice(two, (900, 400), 4)
-    assert body is not None
-    body, words = trial.strike_choice(foes.Reading([(600, 300, 2), (640, 330, 1)], []), (900, 400), 5)
-    assert body is None and "too many ships for them" in words       # 5 to 3 ships
+    assert trial.strike_choice(two, (900, 400), 3)[0] is None
+    assert trial.strike_choice(two, (900, 400), 6)[0] is not None
     four = foes.Reading([(600, 300, 2), (700, 340, 2)], [])
-    assert trial.strike_choice(four, (900, 400), 8)[0] is not None   # 8 to 4: go
-    assert trial.strike_choice(four, (900, 400), 7)[0] is None       # 7 to 4: no
+    assert trial.strike_choice(four, (900, 400), 6)[0] is None
+    assert trial.strike_choice(four, (900, 400), 10)[0] is not None
 
 
 def test_no_strike_on_battlecruisers_beside_a_turret_or_bunker():
     """Trial 47, 2:00 and 11:37, the first strikes played: both went for
     Battlecruisers a few tiles from a German bunker or turret, and the
     Scouts were lost. On the recorder's picture of the first, the ship is
-    read and nothing else covers it, but a bunker and a turret the
-    minimap still shows stand within reach: the fleet holds off."""
+    read and nothing else covers it, but guns the minimap still shows
+    stand within reach: with six Scouts, or eight, the trade is not ours
+    and the fleet holds off; with sixteen it is."""
     m = trial.load_map()
     pic = picture("foes_strike_bunker_trial47.jpg")
     cam = live.camera_from_minimap(pic)
@@ -103,25 +104,29 @@ def test_no_strike_on_battlecruisers_beside_a_turret_or_bunker():
     seen = foes.read(pic, trial.own_buildings_on_screen(cam))
     assert seen.ships >= 1
     body, words = trial.strike_choice(seen, live.CENTRE, 6)
-    assert body is not None and "nothing covers them" in words      # as it went then
+    assert body is not None and "the trade is ours" in words        # as it went then
     watch = live.Watch.__new__(live.Watch)
     guns = trial.strike_guns(watch, pic, m, cam)
-    body, words = trial.strike_choice(seen, live.CENTRE, 6, None, guns)
-    assert body is None and "a turret or bunker beside them, the fleet holds off" in words
-    # a gun farther off than STRIKE_GUNS, or none, lets it go
+    for scouts in (6, 8):
+        body, words = trial.strike_choice(seen, live.CENTRE, scouts, None, guns)
+        assert body is None and "bunker" in words and "turret" in words
+        assert words.endswith("the fleet holds off")
+    assert trial.strike_choice(seen, live.CENTRE, 16, None, guns)[0] is not None
+    # two turrets beside one ship hold four Scouts off; guns far off, or none, do not
     ships = foes.Reading([(600, 300, 1)], [])
     tile = live.TILE_PX
-    beside = [(600 + 5 * tile, 300)]
-    far = [(600 + 9 * tile, 300), (600, 300 - 9 * tile)]
-    assert trial.strike_choice(ships, (900, 400), 6, None, beside)[0] is None
-    assert trial.strike_choice(ships, (900, 400), 6, None, far)[0] is not None
-    assert trial.strike_choice(ships, (900, 400), 6, None, [])[0] is not None
+    beside = [(600 + 5 * tile, 300, "turret"), (600 - 5 * tile, 300, "turret")]
+    far = [(600 + 10 * tile, 300, "bunker"), (600, 300 - 10 * tile, "turret")]
+    assert trial.strike_choice(ships, (900, 400), 4, None, beside)[0] is None
+    assert trial.strike_choice(ships, (900, 400), 4, None, far)[0] is not None
+    assert trial.strike_choice(ships, (900, 400), 4, None, [])[0] is not None
 
 
 def test_a_gun_the_minimap_no_longer_shows_does_not_hold_the_fleet_off():
     """The map file lists the guns the enemy starts with; one whose place
     shows none of his colours any more is taken to be destroyed. With no
-    minimap to tell by, every one is taken to stand."""
+    minimap to tell by, none is reckoned with in a fight (the fleet's moves
+    keep off every one all the same)."""
     m = trial.load_map()
     cam = (100 * 32, 80 * 32)
     real = trial.axis_guns
@@ -140,9 +145,9 @@ def test_a_gun_the_minimap_no_longer_shows_does_not_hold_the_fleet_off():
         c, r = live.to_drawn(*gun)
         standing = Shows({(c + 1, r), (c, r + 1)})
         gone = Shows({(c + 9, r)})
-        assert trial.strike_guns(standing, "pic", m, cam) == [live.on_screen(*gun, cam)]
+        assert trial.strike_guns(standing, "pic", m, cam) == [live.on_screen(*gun, cam) + ("bunker",)]
         assert trial.strike_guns(gone, "pic", m, cam) == []
-        assert trial.strike_guns(None, None, m, cam) == [live.on_screen(*gun, cam)]
+        assert trial.strike_guns(None, None, m, cam) == []
     finally:
         trial.axis_guns = real
 
@@ -227,19 +232,19 @@ def test_a_scout_is_told_by_gold_on_the_rim_of_the_paint():
 
 
 def test_fighters_beside_the_ships_hold_the_fleet_off_without_the_model():
-    """The owner's rule (enemy air is attacked only when our Scouts
-    clearly outnumber it) was fed by the model's look, seconds late and
-    sometimes wrong. The fighters are counted off the same picture now."""
+    """His fighters beside the ships, counted off the same picture (the
+    model's look was seconds late and sometimes wrong), weighed in the
+    trade: five beside two ships hold eight Scouts off, not sixteen; the
+    model's count, if larger, still stands."""
     ships = [(600, 300, 2)]
     alone = foes.Reading(ships, [])
     assert trial.strike_choice(alone, (900, 400), 8)[0] is not None
     guarded = foes.Reading(ships, [], [(700, 250, 3), (760, 330, 2)])
     body, words = trial.strike_choice(guarded, (900, 400), 8)
-    assert body is None and "5 enemy fighters" in words
-    assert trial.strike_choice(guarded, (900, 400), 12)[0] is not None   # 12 to 5: go
-    # the model's count, if larger, still stands
+    assert body is None and "5 messerschmitt" in words
+    assert trial.strike_choice(guarded, (900, 400), 16)[0] is not None
     body, words = trial.strike_choice(guarded, (900, 400), 12, fighters=8)
-    assert body is None and "8 enemy fighters" in words
+    assert body is None and "8 messerschmitt" in words
 
 
 def test_the_camera_s_own_rectangle_is_not_the_enemy_round_the_fleet():

@@ -160,3 +160,131 @@ def test_how_quick_the_hands_were_is_read_from_the_log(tmp_path):
     assert lines[2] == "switch to the air at     10 s: first order of the air 1.25 s later"
     assert lines[3] == "Fleet found by Ctrl+C on a Scout: 3 times, 0.30 s each"
     assert bench.hands(str(tmp_path)) == ["no log"]
+
+
+# ------------------------------------------------------------ the reflexes' probes
+DATA = os.path.join(os.path.dirname(__file__), "data")
+
+
+def with_panel(pic, name):
+    """A copy of a screen with a real bottom panel pasted in (as the
+    panel tests do)."""
+    out = pic.copy()
+    out.paste(Image.open(os.path.join(DATA, name)), (560, 780))
+    return out
+
+
+def fight_recording(folder, slot, pictures, log):
+    """A recording of the given pictures 0.5 s apart, the mouse resting
+    in the middle of the game view, with the bot's log."""
+    os.makedirs(folder, exist_ok=True)
+    frames = []
+    for i, pic in enumerate(pictures):
+        name = f"frame{i:04d}.png"
+        pic.save(os.path.join(folder, name))
+        frames.append({"files": [name], "seconds": round(i * 0.5, 2), "mouse": [960, 400]})
+    with open(os.path.join(folder, "info.json"), "w") as f:
+        json.dump({"frames": frames}, f)
+    with open(os.path.join(folder, "log.txt"), "w") as f:
+        f.write(log)
+    return folder
+
+
+def our_screen(slot):
+    side = trial.load_map()["slots"][slot]
+    return screen([tuple(p) for p in side["structures"]])
+
+
+FIGHT_LOG = ("   0.00  playing Russia\n"
+             "   0.10  fleet: the Heavy Artillery at Moscow on keys 9 0\n"
+             "   0.20  board: fleet: 5 Scouts on 90, parked\n"
+             "   0.50  air: with the hit -> fighting (dogfight on the way to Berlin 1000)\n"
+             "   0.60  key 0\n"
+             "   0.65  click right 500,400\n"
+             "   4.50  dogfight: 3 orders in 4 s (no enemy left near the fleet)\n")
+
+
+def test_the_log_gives_the_fights_the_keys_and_the_drops_in_the_recorder_s_time(tmp_path):
+    log = FIGHT_LOG + ("   5.00  key a\n"
+                       "   5.02  click left 700,300\n"
+                       "   5.03  dogfight: focus fire on a bunker\n"
+                       "   6.00  board: fleet: 7 Scouts on 90, parked\n"
+                       "   7.00  norway: 3 Dropships out, on key 5\n"
+                       "   8.00  norway: drop 1: 3 loaded Dropships fly to unload at 133, 91 "
+                       "for Berlin 1000 (gone east; ...)\n"
+                       "   9.00  chat [someone] key 9\n")
+    os.makedirs(tmp_path / "r1")
+    (tmp_path / "r1" / "log.txt").write_text(log)
+    f = bench.read_fights(str(tmp_path / "r1"), "5")
+    ahead = bench.LOG_AHEAD
+    assert f["fights"] == [(0.50 - ahead, 4.50 - ahead)]
+    assert f["air_keys"] == ["9", "0"]
+    assert f["focus"] == [(5.03 - ahead, (700, 300))]
+    assert f["scouts"] == [(0.20 - ahead, 5), (6.00 - ahead, 7)]
+    assert f["drops"] == [(8.00 - ahead, 3, 133, 91, "5")]
+    assert not any("chat" in x or x == "key 9" for _, x in f["inputs"])
+    # what the panel shows: the fleet key after an order; a target click is
+    # no selection; a key of another group is
+    shows = bench.panel_shows(f["inputs"], f["air_keys"])
+    assert shows == [(0.60 - ahead, "0")]
+
+
+def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True):
+    """The fleet where Ctrl+C puts it, a camera, and what the eyes read
+    off each recorded picture (the recordings here are made up)."""
+    from eyes import foes
+    cam = (4000, 2000)
+    monkeypatch.setattr(live, "camera_from_minimap", lambda pic: cam)
+    monkeypatch.setattr(trial, "sense_fight", lambda pic, guess, lamps=(): (trial.CENTRED_AT, []))
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(): reading or foes.Reading())
+    if gun is not None:
+        fx, fy = trial.screen_to_map(trial.CENTRED_AT[0], trial.CENTRED_AT[1], cam)
+        g = (fx + gun * 32, fy)
+        monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([g], [g] if seen_gun else []))
+        monkeypatch.setattr(trial, "axis_turrets", lambda m: [g])
+
+
+def test_a_trade_against_us_is_found_in_a_recorded_dogfight(tmp_path, monkeypatch):
+    """His ten fighters by our five Scouts in a recorded dogfight: the
+    reflex's sign fires on the second look, then rests, as in the game."""
+    from eyes import foes
+    c = trial.CENTRED_AT
+    fight_eyes(monkeypatch, foes.Reading([], [], [(c[0] + 150, c[1], 10)]))
+    path = fight_recording(str(tmp_path / "r2"), "5", [our_screen("5")] * 10, FIGHT_LOG)
+    lines, stats = bench.bench_one("r2", path)
+    fired = [l for l in lines if " reflex " in l]
+    assert len(fired) == 2, fired
+    assert "reflex the trade against us: the trade is against us (0.3): 5 scout against " \
+           "10 messerschmitt: we would lose 5 scout (5.0), they 1 messerschmitt (" in fired[0]
+    assert stats["reflex the trade against us"] == 2 and stats["dogfights"] == 1
+    assert any(l.startswith("# reflexes probed: the trade against us 2 (") for l in lines)
+
+
+def test_a_turret_with_nothing_to_fight_is_found_and_one_hidden_is_not(tmp_path, monkeypatch):
+    path = fight_recording(str(tmp_path / "r4"), "5", [our_screen("5")] * 10, FIGHT_LOG)
+    fight_eyes(monkeypatch, gun=4)
+    lines, _ = bench.bench_one("r4", path)
+    fired = [l for l in lines if " reflex " in l]
+    assert len(fired) == 2 and all("5 scout against 1 turret" in l for l in fired), fired
+    fight_eyes(monkeypatch, gun=4, seen_gun=False)       # only under the view's rectangle
+    lines, _ = bench.bench_one("r4", path)
+    assert not [l for l in lines if " reflex " in l]
+
+
+def test_a_defended_drop_zone_is_found_in_a_recorded_flight(tmp_path, monkeypatch):
+    from bot import norway
+    log = ("   0.00  playing Norway\n"
+           "   1.00  norway: 3 Dropships out, on key 5\n"
+           "   2.00  norway: drop 1: 3 loaded Dropships fly to unload at 133, 91 for "
+           "Berlin 1000 (gone east; just behind Russia's front)\n")
+    base = our_screen("4")
+    path = fight_recording(str(tmp_path / "n1"), "4", [base] * 40, log)
+    gun = ((133 + 5) * 32, 91 * 32)
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([gun], [gun]))
+    lines, stats = bench.bench_one("n1", path)
+    fired = [l for l in lines if " reflex " in l]
+    assert len(fired) == 1, fired
+    assert "reflex the drop zone defended: a standing turret or bunker 5 tiles from the drop " \
+           "point; short of it at " in fired[0]
+    assert stats["drops"] == 1 and stats["probed pictures"] >= 25
+

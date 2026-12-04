@@ -475,87 +475,129 @@ One runner for every country (`bot/reflexes.py`): a reflex is a sign
 read off a look and an answer. At every look of a fight they are tried
 in their order; the first whose sign shows, and whose answer could be
 given, fires, then rests a moment. Each is written in the log with what
-it saw, what it did and the time from the look to its order ("reflex:
-Scouts falling: 2 Scouts of key 0 gone within 2 s (5 to 3 on the
-panel); a step back to 176, 67 (0.12 s after the look)"), and the air
-report sums them up.
+it saw, what it did and the time from the look to its order, and the
+air report sums them up.
 
-Russia's air, at every look of the dogfight, in this order:
+**The owner's rule for fights (29 November 2026).** A fight is not left
+because Scouts die in it, nor taken because the numbers look even: it
+is taken when the bot thinks it wins the trade, and left when it does
+not, to wait for another opening. One of his fighters is worth more
+than one of ours, one of his Battlecruisers more than four of ours, and
+numbers count ("10 of his Scouts against my 5: a 1:1 kill ratio is not
+achievable"). For the drops: turrets and bunkers are only a minor
+factor, his marines and Firebats the main one; when the zone is not
+safe, wait for another opening.
 
-1. **Scouts falling.** Two fewer of the selected fleet key's Scouts on
-   the panel within 2 s, on two looks running: a step back toward our
-   army, out of the guns' reach. They are counted by the panel's
-   framed pictures while the bot knows which key it last selected (a
-   find by Ctrl+C leaves one Scout selected, and nothing is compared
-   until the next order). Not by their gold (trial 47: three Scouts
-   showed 3 to 17 gold patches, Germany's fighters being gold too, and
-   the count fell by two or more between pictures half a second apart
-   27 times in 125); not by `selected_count`, which wants a yellow
-   Move button, when Scouts on the move show it white (one picture in
-   five of trial 47's dogfight); not by the Scout's picture, which
-   missed the first of a small group's pictures and took some of a
-   hit's marines for Scouts. The count on the keys every 4 s stays, and
-   no longer steps back a second time for the same losses.
-2. **A turret or bunker in reach.** One whose place shows the enemy's
-   colour on the minimap, within 8 tiles of the fleet for a turret
-   (it reaches 7) or 6 for a bunker (its men reach 5): out of its reach
-   at once. A gun that only lies under the view's rectangle, where
-   nothing can be told, is kept off by the hops but fires nothing; nor
-   does a bunker the fleet was sent to attack, or one beside the SCV it
-   was sent at (the owner's targets).
-3. **A Battlecruiser uncovered**: the strike as built after trial 45,
-   said as a reflex when it begins.
-4. **A large enemy air.** At least three enemy fighters read off the
-   picture within 9 tiles of the fleet, two to one of our Scouts, on
-   two looks running: back. Two to one is the owner's rule for a large
-   air (`air_first`), which until now waited for the model's look;
-   fewer are fought as before (attacked first over our army). This
-   plan had said "outnumbering ours"; the owner's rule is kept.
+**The trade** (`bot/trade.py`, shared): the fight is played out in a
+small simulation, a tenth of a second a step, both sides firing at one
+target at a time, every shot after armour and the damage type's share,
+until ours have nothing left to shoot (20 s at most) and then two
+seconds more under his fire as they pull out. What he loses is what of
+his dies; what we lose is what of ours dies and the hurt to the rest.
+Numbers count as in a real fight by themselves: the larger side kills
+faster while it is hit by fewer. One fight takes about 4 ms.
 
-After any of these steps back, no hop toward the enemy, no target and
-no new strike order for a few seconds (4 after Scouts falling, 2 after
-a gun, 3 after the fighters): before, the next look's hop or attack
-undid it. Also: after a find the mouse is moved off the panel. Resting
-on a picture, its tooltip had hidden some of the pictures from the
-counts that followed (a key of twelve read as six), which could pass
-for half the Scouts lost and send the fleet home.
+The units are this map's, read from its file with each side's upgrades
+at the start, and checked against a reader's shot-by-shot count of the
+same fights (the simulation gives the same survivors). Ours: a Scout
+("Light Fighter") 220 and 40 shields, armour 5, two missiles of 22.
+Germany's: the fighter is a hero Scout ("German Messerschmitt"), 200
+and 80, armour 5, two of 27, so one for one ours lose and break even at
+about 1.15 to one; the Battlecruiser is a hero ("Battleship"), 850,
+armour 5, 70 a shot at aircraft (not the ordinary 700 and 50 the notes
+had used); his Infantry 50, armour 3, 16 a shot, reach 5; a turret 500,
+40 a missile four times a second; a bunker ("Fortification") 500,
+armour 5, four Infantry inside two tiles further; his "Medium Tank" is
+a Dragoon, 50 a shot at aircraft, and his flame troops are swapped for
+a "Heavy MG Infantry" that shoots aircraft (neither is read on the
+screen yet). The Yamato every player has researched is not counted
+(the owner, 4 December 2026). Values: our Scout 1, his Messerschmitt
+1.5 and Battleship 5 (the owner's "more than"), the rest by price
+against a Scout's 800 (proposals). Both sides' fire finds its target
+alike (0.8, a proposal until games measure it).
 
-Norway's drops, at every turn of the main loop while the Dropships fly
-out (about every half second, with the loop's other work: about a
-second from the sign, not 0.3 s):
+What it says, with them: 5 Scouts against his 10 fighters 0.3 (back
+off), against 5 0.6 (his are the stronger), against 4 1.6 (go); 8 on a
+lone Battleship 8.6, on four 1.25 (go: trial 45, as the owner asked),
+12 on four 4.4; trial 47's strike beside a turret and a bunker 0.8 with
+six Scouts, 1.3 with eight; trial 42's fifteen at two fighters over
+twenty marines 0.3; trial 41's seven after two ships into an army 0.
 
-1. **Dropships lost on the way.** The drop key counted every 2 s, read
-   once the panel shows it (never after a fixed wait) and every picture
-   named a Dropship; the first count in flight is what flew. A third of
-   those that flew (two at the least) gone: the rest turn back home.
-2. **The drop zone defended.** A turret or bunker seen standing within
-   8 tiles of the unload point: unloaded short of it, at the first land
-   out of every gun's reach back along the way (20 tiles back at most),
-   once a drop; with no such land they turn back home.
+A reader of the recordings found 17 real air fights in trials 40 to
+47: every one in which the Scouts closed with Germany's mass was lost
+within seconds (five or six Scouts lost three to six in 2 to 3 s), and
+both strikes' ships lived; one picture shows fewer of his shooters than
+fire. So his units on the minimap near a fight (his colour, his
+buildings and the beacons left out) count as men where the screen shows
+fewer, a man a pixel (a proposal).
 
-In the simulated fight and the simulated game, each reflex fires at the
-look that shows its sign and not on a count from another selection, one
-misread look, a panel shown late, a gun only under the rectangle, the
-bunker under attack or a large air on one look only; the strike comes
-before the fighters, and Scouts falling in a strike hold the next
-strike order 4 s. Not yet played live: the next game's log says every
-reflex with its time.
+Russia's air, at every look of the dogfight:
 
-Still open:
+1. **A Battlecruiser worth the trade**: the strike, decided by playing
+   it out against what stands round the ships (his men under them, his
+   fighters beside them, his guns within their reach), in place of the
+   fixed odds, men, fighters and guns it had; it goes at 1.2 and stays
+   while the trade is at least 1.0. Said as a reflex when it begins.
+2. **The trade against us** (the reflex): the fight by the fleet,
+   played out from what is seen near it, below 1.0 on two looks
+   running: back a set six tiles, away from his middle and toward the
+   massing place, out of the guns' reach, and a wait of 4 s with no hop
+   toward him, no target and no strike (the step back used to stop at
+   our front, and the next hop undid it). While the trade stays bad it
+   fires again after its rest.
+3. **No advance into a bad trade**: a hop toward him, a target the
+   model named, or the plain attack without the model, only where the
+   trade at that spot is at least 1.2; else the fleet waits for another
+   opening (said in the log). His fighters are attacked first when the
+   trade against them is ours (`air_first`; before, a fixed two to one
+   each way). A bunker the model names is mostly left alone: in this
+   map it shoots back hard and takes the Scouts' guns badly.
+4. **Losses as evidence**: Scouts lost on the keys (counted every 4 s)
+   faster than what is seen explains are put down to an enemy the eyes
+   cannot read (his Dragoons, "German Medium Tank", 45 a shot at
+   aircraft; Goliaths; Italy's men) and reckoned in the trade for 8 s.
+   They are no longer a step back by themselves (the owner).
 
-- Norway's drop zone is read for many men only once, by the model, at
-  the launch; a second look as they come near would move the view.
-- The strike comes up to 0.3 s late when the count of the keys (every
-  4 s) falls on its look; while the fleet rests (nothing near), looks
-  are 1.5 s apart, so a ship coming into view can be seen that late;
-  when enemy fighters mix into our fleet every look is a find (0.76 s).
-- New eyes are needed for the rest: health bars, tanks in siege mode,
-  Goliaths and Dragoons.
+What is counted near the fleet: his fighters, Battlecruisers and men
+read off the picture (of his men 0.7 taken as shooting at aircraft:
+marines, not Firebats; a proposal), each within its own reach and two
+tiles, and his turrets and bunkers whose place shows his colour on the
+minimap, the computer player's beacons left out (on the recordings they
+made most of the map's guns read as standing). Patches of his colour
+the eyes named nothing at count as men only on stand-in pictures: on a
+whole screen they include blood (trial 45's "16 enemy near").
 
-From the owner: whether Scouts falling should step back from a strike
-(built so; the strike before 3c did not step back for losses), whether
-the large air stays at two to one, and whether a drop whose way is
-covered should turn back (built so) or land further back.
+**The test bench** reads the reflexes off the recordings: every picture
+of each logged dogfight (Russia) and of each drop's flight out (Norway)
+by the reflexes' own signs, in their order, with their rests, the
+panel's key emulated from the bot's logged keys, the log put on the
+recorder's clock (the log runs 0.25 s ahead), our Scouts as the board
+counted them (before the board, as counted on the screen: trial 46's
+own count was wrong). Over the eight Russian recordings held (trials 40
+to 47: 15 dogfights, 996 pictures):
+- the strike holds off every time beside Germany's guns in the first
+  minutes (trials 40, 41, 42, 45 and 47 at about 2:00; trial 47 lost
+  its Scouts there);
+- it goes for a ship standing alone, or nearly, six times (trial 45 at
+  12:11 and 12:19, trial 46 at 13:53, trial 47 at 1:58, 7:02 and
+  11:35);
+- "the trade against us" fires 23 times in four games: under his
+  fighters, over his men, under bunkers (some perhaps destroyed: no eye
+  reads turrets and bunkers on the screen yet). Damage that does not
+  kill counts against us, shields too, so 3 Scouts do not stay to kill
+  a lone marine (0.8): a question for the owner.
+Norway's drop signs fired on none of the three drops held.
+
+Norway's drops (to be reworked next, by the owner's rule above): while
+the Dropships fly out, their key counted every 2 s once the panel shows
+it; a third of those that flew lost: the rest turn back; a gun seen
+standing within 8 tiles of the unload point: unloaded short of it.
+
+Still open: the values but the owner's three, the fire's 0.8 on both
+sides, a man to a pixel, the 1.2 and 1.0, a bunker reckoned as manned
+(four men's fire), shields counted as lost; an eye for turrets and
+bunkers on the screen, and for his Dragoons and Heavy MG Infantry;
+while the fleet rests (nothing near), looks are 1.5 s apart.
 
 ## Phase 4: Russia on the same pieces
 

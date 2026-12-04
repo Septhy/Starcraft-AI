@@ -841,18 +841,27 @@ in between, the first find is not made twice, and a key found empty
 twice is left out of the orders with a line in the log. The details and
 what is still open are under phase 3b of the adaptive plan.
 
-## 29 November 2026: reflexes in the dogfight (step 6 of docs/adaptive-plan.md)
+## 29 November to 4 December 2026: fights by the trade (step 6 of docs/adaptive-plan.md)
 
-At every look of the dogfight, ahead of the hops: Scouts falling (two
-fewer of the selected key's on the panel within 2 s, on two looks
-running: a step back), a turret or bunker seen standing in reach (out
-of it), a Battlecruiser uncovered (the strike, as before), and a large
-enemy air read off the picture (two fighters to one Scout, the owner's
-rule, on two looks running: back, without waiting for the model). A
-step back is held a few seconds against hops, targets and strikes, so
-the next look does not undo it; Scouts falling in a strike now step it
-back, which the strike before did not (asked of the owner). After a
-find the mouse leaves the panel, whose tooltip had hidden pictures from
-the key counts. Every reflex is in the log with its time from the look,
-and the air report sums them up. The details are under phase 3c of the
-adaptive plan.
+The owner: a fight is taken when the bot thinks it wins the trade, and
+left when it does not, to wait for another opening; one of his fighters
+is worth more than one of ours, one of his Battlecruisers more than four
+of ours, and numbers count. So the dogfight plays each fight out in a
+small simulation (`bot/trade.py`) from what is seen: the strike on
+Battlecruisers, the fighters attacked first, every hop toward him and
+every target are taken only where the trade is ours, and one reflex
+backs the fleet off, away from him, when the trade by the fleet goes
+against us. The fixed rules they replace (odds of two Scouts to a ship,
+a man to a Scout under the ships, a fighter to two Scouts, guns within
+eight tiles, three men to a Scout, two fighters to a Scout, three
+Scouts lost in 4 s) are gone; losses are evidence of what is not seen.
+
+The trial 47 section above used the wrong ships and no upgrades:
+Germany's Battlecruisers are the map's "Battleship" (850, 70 at
+aircraft; trial 47's replay shows the strikes went at that unit), our
+Scouts have armour 5 and missiles of 22, his Messerschmitts armour 5
+and missiles of 27, his Infantry 16 a shot. Counted shot by shot with
+those, four Scouts on two ships kill one and are all lost, and eight on
+four kill three and are all lost (the table above said one and three
+would live). The details are under phase 3c of the adaptive plan.
+

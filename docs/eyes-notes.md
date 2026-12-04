@@ -29,6 +29,16 @@ How many Scouts a body holds is judged by its gold (170 pixels a
 Scout); on eight pictures counted by eye it was right five times and
 one or two too many three times.
 
+What the enemy's units are, by the map file (each side swaps what it
+builds for the map's own kinds): Germany's fighters are always the hero
+Scout "German Messerschmitt" (stronger than our Scouts), its
+Battlecruisers always the hero "Battleship"; its "German Medium Tank"
+is a Dragoon and shoots at aircraft (50 a shot), and its flame troops
+are swapped for "Heavy MG Infantry", which shoots at aircraft too;
+neither is read on the screen yet. The gold "Photon Cannon" noted below
+cannot be one (none is in any game); it may be the gold "Transport
+Vessel" Germany is given at 656 game seconds.
+
 Our own Scouts are counted on the panel, never by their gold on the
 screen (trial 47: three Scouts showed 3 to 17 gold patches, and the
 count fell by two or more between pictures half a second apart 27 times
