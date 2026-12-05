@@ -166,7 +166,7 @@ def test_his_tanks_at_berlin_are_no_battlecruisers(monkeypatch):
     was = foes.read(pic)
     assert seen.ships == 0 and was.ships == 3
     view = foes._view(pic)
-    assert all(foes.hull(view, x, y) >= 12 * foes.HULL_LEAST for x, y, _ in was.bodies)
+    assert all(foes.hull(view, x, y) >= 2000 for x, y, _ in was.bodies)   # (2,031 and 2,918)
 
 
 def test_a_pack_of_his_scouts_beside_his_ships_is_no_battlecruiser(monkeypatch):

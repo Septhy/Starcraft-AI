@@ -179,10 +179,17 @@ was made surer.
     row, shows two (it was not read before either).
 
   Over every picture held, against the eye before them, 20 pictures of
-  the reference recording change, and every change is a false ship gone:
-  27 bodies of tanks, 8 packs of Scouts, a factory, and a body of
-  Scouts over ships in a picture whose only row was a pack of tanks'.
-  The Scouts are now read as fighters (the false ship's box hid them).
+  the reference recording change. In 19 every change is a false ship
+  gone: 27 bodies of tanks, 8 packs of Scouts and a factory. In the
+  20th (frame 128) a pack of tanks' false ship goes, and with it a real
+  Battlecruiser under a pack of his Scouts: that body has no row of its
+  own, and it was read before only through the tank pack's row (in the
+  pictures before and after it neither eye reads a ship). The Scouts
+  are now read as fighters (the false ship's box hid them). To watch on
+  the bot's own pictures: 40 of the 386 bodies read as ships show one
+  crescent and none two, but two ships overlapping could show two and
+  be taken for tanks; the one lossless picture held with ships shows a
+  ship with one.
   Still read as ships: a pack of tanks with one crescent and a row in
   two pictures, and three factories (635 to 1,096 plates) beside real
   ships in three. A tank pack's domes are bright red, and where no ship
