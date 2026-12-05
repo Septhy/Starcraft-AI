@@ -340,6 +340,7 @@ class State:
         # drop, and the looks running that found Russia's attack gone
         self.zone_look, self.zone_looked = None, -1e9
         self.russia_most = self.russia_gone = 0
+        self.unread_said = set()        # UNREAD colours said for this drop
         self.hold_at, self.hold_since, self.hold_from = None, -1e9, None
         self.wait_until = None          # the drop's one deadline for its waits
         self.drop_reflexes = None
@@ -3209,14 +3210,78 @@ def read_zone(pic, view, point, mapdata):
         ships=ships,
         fighters=sum(k for x, y, k in seen.flyers if near(x, y)),
         brown=sum(1 for x, y in allies.get("brown", ()) if free(x, y)),
-        teal=sum(1 for x, y in allies.get("teal", ()) if free(x, y)))
+        teal=sum(1 for x, y in allies.get("teal", ()) if free(x, y)),
+        unread=unread_near(pic, point, mapdata))
+
+
+# The enemies whose men the eyes do not read on the screen (eyes/foes.py
+# reads Germany's red pads; Italy's blue was tried and dropped, Spain's
+# yellow and the computer's white never tried): near a drop point they
+# are only noticed on the minimap, for the log. Men are not counted from
+# the minimap (the owner, 4 December 2026), so they count as none of his
+# men in the drop zone's trade.
+UNREAD = ((1, "Italy's"), (7, "Spain's"), (live.WHITE_SLOT, "the computer's"))
+UNREAD_CLEAR = 2               # drawn pixels round a building the map places
+_unread_skip = None
+
+
+def unread_skip(mapdata):
+    """The minimap pixels of what the map places for the UNREAD slots
+    (every building, UNREAD_CLEAR pixels round it) and of the beacons:
+    their colour there is no army."""
+    global _unread_skip
+    if _unread_skip is None:
+        r, out = UNREAD_CLEAR, set(trial.beacon_pixels(mapdata))
+        for slot, _ in UNREAD:
+            for x, y in mapdata["slots"].get(str(slot), {}).get("structures", []):
+                c, rr = (int(v) for v in live.to_drawn(x, y))
+                out.update((c + dc, rr + dr) for dc in range(-r, r + 1)
+                           for dr in range(-r, r + 1))
+        _unread_skip = frozenset(out)
+    return _unread_skip
+
+
+def unread_near(pic, point, mapdata):
+    """{whose: minimap pixels} of the enemies in UNREAD within
+    DROP_ZONE_REACH of a tile point, what the map places for them left
+    out (unread_skip); empty if the picture cannot be read. Noticed, not
+    counted."""
+    if not hasattr(pic, "crop"):
+        return {}
+    try:
+        seen = live.slot_pixels(pic, [slot for slot, _ in UNREAD])
+    except Exception:
+        return {}
+    skip, out = unread_skip(mapdata), {}
+    for slot, whose in UNREAD:
+        n = 0
+        for c, r in seen.get(slot, ()):
+            x, y = live.from_drawn(c, r)
+            if (c, r) not in skip and (x / T - point[0]) ** 2 + \
+                    (y / T - point[1]) ** 2 <= DROP_ZONE_REACH ** 2:
+                n += 1
+        if n:
+            out[whose] = n
+    return out
+
+
+def unread_words(zone):
+    """What of UNREAD the minimap shows near the drop point, in words for
+    the log ("" if nothing)."""
+    unread = getattr(zone, "unread", None) or {}
+    if not unread:
+        return ""
+    whose = ", ".join(f"{w} colour ({n} pixels)" for w, n in unread.items())
+    return (f"; on the minimap near it {whose}: their men are not read "
+            f"on the screen, and not counted")
 
 
 def zone_words(zone):
     """A look at the drop zone in words, for the log."""
     his = (f"{zone.men} of his men, {zone.tanks} tanks, {len(zone.ships)} "
            f"Battlecruisers, {zone.fighters} fighters")
-    return f"{his}; {zone.brown} of Russia's men and {zone.teal} of the UK's seen"
+    return (f"{his}; {zone.brown} of Russia's men and {zone.teal} of the UK's seen"
+            f"{unread_words(zone)}")
 
 
 def judge_drop(io, mapdata, st, point, city):
@@ -3433,8 +3498,9 @@ def launch(io, watch, mapdata, st, picture):
     # (the look made at launch is the drop's first: the next one in
     # DROP_LOOK_EVERY seconds; Russia's men it saw there are its attack)
     st.zone_looked = io.now()
-    st.russia_most = st.zone_look.brown if st.zone_look is not None else 0
+    st.russia_most = first_seen_there(st)
     st.russia_gone = 0
+    st.unread_said = set(getattr(st.zone_look, "unread", None) or ())  # (said below)
     st.hold_at, st.hold_from, st.wait_until, st.turned_back = None, None, None, False
     # (a drop made again, once, for the word before: not again after it)
     again = st.go[2] == "again"
@@ -3715,6 +3781,25 @@ def ahead_of(st):
     return px + (cx - px) * k, py + (cy - py) * k
 
 
+def first_seen_there(st):
+    """Russia's men the look made at launch saw: its attack at the drop
+    point, which the later looks (at the drop point, and DROP_AHEAD tiles
+    on toward the city) watch for. Only if they take in the place it
+    looked at: after an aim under a Battlecruiser off to one side they do
+    not, and that attack would read as gone on the next two looks though
+    it never moved (review of step 7b.3); then the first look at the new
+    point counts them. (An aim DROP_SHIFT tiles back is watched still:
+    the look DROP_AHEAD on comes back over it.)"""
+    zone = st.zone_look
+    if zone is None:
+        return 0
+    ahead = ahead_of(st)
+    for x, y in [st.drop_at] + ([ahead] if ahead else []):
+        if (x - zone.point[0]) ** 2 + (y - zone.point[1]) ** 2 <= REAIM ** 2:
+            return zone.brown
+    return 0
+
+
 def drop_reflexes(io, st, mapdata):
     """The drop's reflexes, most important first: Dropships lost on the
     way (the rest turn back home), Russia's attack at the drop point gone
@@ -3894,6 +3979,12 @@ def drop_reflex_step(io, watch, mapdata, st, picture):
         if zone is not None:
             st.zone_look = zone
             st.russia_most = max(st.russia_most, zone.brown)
+            new = [w for w in (getattr(zone, "unread", None) or ()) if w not in st.unread_said]
+            if new:
+                st.unread_said.update(new)
+                io.log(f"norway: drop {st.drops}: near the drop point the minimap shows "
+                       + ", ".join(f"{w} colour" for w in new)
+                       + ": their men are not read on the screen, and not counted")
     now = io.now()
     look = types.SimpleNamespace(
         at=zone.at if zone is not None else

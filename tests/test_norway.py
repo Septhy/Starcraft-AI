@@ -702,6 +702,24 @@ def test_an_scv_is_spotted_on_the_screen_and_the_view_read_from_the_minimap():
     assert cam and abs(cam[0] / 32 - 157) < 2
 
 
+def test_the_view_box_cut_off_at_the_map_s_left_edge_is_read():
+    """Review of step 7b.3: with the view at the map's left edge (Lisbon,
+    Casablanca: the view clamped at left 0) the box's left side lies off
+    the drawn minimap and its lines are cut short; the view read 1.2
+    tiles off, beyond VIEW_SLACK, so every look at such a drop zone was
+    refused. The trial-70 picture's minimap moved 117 drawn pixels left
+    (its view at 104 tiles across: the box's left side off the minimap)."""
+    pic = Image.open("tests/data/allies_russia_drop_zone_trial70.jpg").convert("RGB")
+    assert live.view_shown(pic)[0] == pytest.approx(104, abs=0.2)
+    d = live.DRAWN
+    box = (d["left"], d["top"], d["left"] + d["width"] + 3, d["top"] + d["height"] + 3)
+    moved = Image.new("RGB", (box[2] - box[0], box[3] - box[1]))
+    moved.paste(pic.crop(box), (-117, 0))
+    pic.paste(moved, box[:2])
+    shown = live.view_shown(pic)
+    assert abs(shown[0] - 0) <= norway.VIEW_SLACK and abs(shown[1] - 86) <= norway.VIEW_SLACK
+
+
 def test_the_starport_lands_on_the_box_the_owner_s_way():
     """The owner's recording: Land, then the mouse near the light green
     box's top-left corner. The game puts the footprint's top-left tile
@@ -3391,6 +3409,112 @@ def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monke
     assert w.t - st.hold_since < norway.DROP_WAIT_MOST / 6
 
 
+def test_a_drop_aimed_again_under_a_battlecruiser_watches_russia_where_it_looks(monkeypatch):
+    """Review of step 7b.3: Russia's men seen by the look at launch armed
+    "Russia's attack at the drop point gone", but after an aim under a
+    Battlecruiser off to one side every later look was at the new point,
+    away from them, and the drop turned home on the next two looks though
+    Russia's attack never moved. Now they count only where the later looks
+    take in the place looked at; the first look at the new point counts
+    Russia's men there."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    tip = (130.9, 91.0)
+    allies = Allies([(tip[0] + 0.9 * (i % 2), tip[1] - 0.9 + 0.9 * (i // 2))
+                     for i in range(10)])
+    first, _ = norway.drop_point(allies, "pic", m, "Berlin 1000")
+    bulk = (first[0] + 0.6, first[1] - 3.5)
+    allies.px |= {live.to_drawn((bulk[0] + dx) * 32, (bulk[1] + dy) * 32)
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    assert norway.drop_point(allies, "pic", m, "Berlin 1000")[0] == first
+    put(w, m, "brown", tip, 2, most=1.5)
+    put(w, m, "brown", bulk, 12, most=2.0)
+    w.units.append(dict(kind="battlecruiser", x=first[0], y=first[1] + 4.0, busy=0.0,
+                        inside=False, side="his"))
+    read = foes.read
+
+    def reading(pic, skip=()):
+        for i in (0, 1):                # (still flying, loaded)
+            w.units[i]["cargo"] = 8
+        for u in w.units[3:19]:
+            u["inside"] = True
+        return read(pic, skip)
+    monkeypatch.setattr(foes, "read", reading)
+    st.go = ("Berlin 1000", w.t, "gone east")
+    w.sleep(norway.GO_DELAY + 1)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.zone_look.brown >= norway.DROP_RUSSIA_THERE
+    assert ((st.drop_at[0] - first[0]) ** 2 + (st.drop_at[1] - first[1]) ** 2) ** 0.5 \
+        >= norway.REAIM                                     # (aimed again)
+    assert st.russia_most < norway.DROP_RUSSIA_THERE
+    assert steps(w, allies, m, st, 4) == [None] * 4
+    assert st.cycle == "out" and not st.turned_back
+    # an aim DROP_SHIFT tiles back is still watched: the look on toward
+    # the city comes back over the place looked at
+    st.zone_look.point = st.drop_at = first
+    back = (first[0] - 4.0, first[1])
+    st.drop_at = back
+    st.drop_home = (back[0] + 50.0, back[1])
+    assert norway.ahead_of(st) and norway.first_seen_there(st) == 0
+    st.drop_at = (first[0] - norway.DROP_SHIFT, first[1])
+    assert norway.first_seen_there(st) == st.zone_look.brown
+
+
+def test_men_the_eyes_cannot_read_are_noticed_on_the_minimap_not_counted():
+    """Review of step 7b.3: the eyes read Germany's men only (red pads),
+    so Italy's, Spain's and the computer's men in a drop zone counted as
+    none, and nothing said so. Men are not counted from the minimap (the
+    owner, 4 December 2026), so their colours near the drop point are
+    noticed there for the log, and the trade is as before: what the map
+    places for them (and the beacons) is left out, and what is beyond
+    DROP_ZONE_REACH."""
+    from PIL import Image, ImageDraw
+    m = trial.load_map()
+    point = (40.0, 40.0)
+    skip = norway.unread_skip(m)
+    pic = Image.new("RGB", (1920, 1080))
+    d = ImageDraw.Draw(pic)
+
+    def dot(tile, rgb):
+        c, r = live.to_drawn(tile[0] * 32, tile[1] * 32)
+        x, y = live.DRAWN["left"] + c, live.DRAWN["top"] + r
+        d.rectangle((x - 1, y - 1, x + 1, y + 1), fill=rgb)
+        return {(c + dc, r + dr) for dc in (-1, 0, 1) for dr in (-1, 0, 1)}
+    near = dot((point[0] + 3, point[1] - 2), (12, 72, 204))          # Italy's
+    assert not near & skip
+    dot((point[0] + norway.DROP_ZONE_REACH + 4, point[1]), (252, 252, 56))   # beyond
+    zone = norway.read_zone(pic, (point[0] - 13, point[1] - 5), point, m)
+    assert zone.unread == {"Italy's": 9} and zone.men == 0
+    assert norway.zone_words(zone).endswith(
+        "; on the minimap near it Italy's colour (9 pixels): their men are not "
+        "read on the screen, and not counted")
+    # what the map places for them is not noticed: a building of the
+    # computer's, and the beacons
+    x, y = m["slots"]["6"]["structures"][0]
+    there = (x / 32, y / 32)
+    pic2 = Image.new("RGB", (1920, 1080))
+    d = ImageDraw.Draw(pic2)
+    dot(there, (204, 224, 208))
+    bx, by = m["beacons"][0]
+    dot((bx / 32, by / 32), (204, 224, 208))
+    assert norway.unread_near(pic2, there, m) == {}
+    assert norway.unread_near(pic2, (bx / 32, by / 32), m) == {}
+    assert norway.unread_near("not a picture", point, m) == {}
+
+
+def test_a_drop_says_once_what_the_eyes_cannot_read_near_it(monkeypatch):
+    """In flight, the first look that notices an enemy colour the eyes
+    cannot read near the drop point says so in the log, once a drop for
+    each colour; the drop's reflexes act as they would without it."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    monkeypatch.setattr(norway, "unread_near", lambda pic, point, mapdata: {"Italy's": 6})
+    assert steps(w, allies, m, st, 3) == [None, None, None]
+    said = [l for l in w.lines if "near the drop point the minimap shows" in l]
+    assert said == ["norway: drop 1: near the drop point the minimap shows Italy's "
+                    "colour: their men are not read on the screen, and not counted"]
+    assert st.cycle == "out" and not st.turned_back
+
+
 def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monkeypatch):
     """Russia's men gone from the drop point but standing farther on
     toward the city (its front has moved on): the drop goes on. Nor does
@@ -3697,7 +3821,7 @@ def test_the_men_reckoned_aboard_are_those_seen_aboard_not_a_full_load_each(monk
     assert norway.seats_believed(st2) == 5 + 8
 
 
-def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings():
+def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings(monkeypatch):
     """Step 7b.3 (the owner, 4 December 2026: "don't count men from mini
     map dots"): the landing's trade is taken from a look at the drop zone,
     the men on both sides as the eyes read them there. Trial 70's look at
@@ -3716,6 +3840,14 @@ def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings():
     zone = norway.read_zone(pic, view, (117.0, 92.0), m)
     assert zone.men == 0 and zone.tanks == 0 and not zone.ships and not zone.fighters
     assert 7 <= zone.brown <= 12 and zone.teal == 0  # (nine within reach; a group farther)
+    # (the review: those four lie 9.6 to 12.5 tiles from that drop point, out
+    # of reach anyway. A drop point among them: the circles round the map's
+    # buildings leave them out, and without the circles they would count)
+    among = (107.5, 93.0)
+    assert norway.read_zone(pic, view, among, m).men == 0
+    monkeypatch.setattr(trial, "buildings_on_view", lambda mapdata, view_: [])
+    assert norway.read_zone(pic, view, among, m).men >= 3
+    monkeypatch.undo()
     st = norway.State()
     st.drop_at, st.drop_flew, st.drop_men = (117.0, 92.0), 3, 16
     st.drop_from, st.drop_sent_at = norway.DROP_RALLY, 0.0

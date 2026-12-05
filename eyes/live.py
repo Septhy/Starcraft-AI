@@ -282,6 +282,10 @@ def view_rect(a):
     return None
 
 
+BOX_RUN = 34                   # drawn pixels across the view box, its lines'
+                               # ends included (trial 70, the top edge, scv_on_grass)
+
+
 def _rect_in(white):
     """view_rect in one mask of pale pixels."""
     runs = []
@@ -306,6 +310,11 @@ def _rect_in(white):
     for y, x, n in runs:
         for y2, x2, n2 in runs:
             if 12 <= y2 - y <= 22 and abs(x2 - x) <= 2 and abs(n2 - n) <= 3:
+                if x == 0 and n < BOX_RUN - 2:
+                    # (at the map's left edge the box's left side lies off
+                    # the drawn minimap, and its lines are cut short there:
+                    # the left worked out from the right side)
+                    return x + n - BOX_RUN, y, x + n, y2
                 return x, y, x + n, y2
     # at the map's edge one side of the box is cut off: one line with
     # its two sides running up (a bottom line) or down (a top line)
@@ -394,6 +403,25 @@ def from_drawn(col, row):
 WHITE_SLOT = 6                  # the computer player drawn in white
 
 
+def slot_pixels(screen, slots):
+    """{slot: set of (column, row) drawn-minimap pixels in that slot's
+    colour (eyes/minimap.py SLOT_COLOURS)}: its units and buildings."""
+    from eyes.minimap import SLOT_COLOURS
+    mm = _drawn(screen)
+    out = {}
+    for slot in slots:
+        mask = np.abs(mm - np.array(SLOT_COLOURS[slot][1])).max(axis=2) < 45
+        if slot == WHITE_SLOT:
+            # the view's own rectangle is as pale as the white player
+            # (trial 46: 3 to 23 "enemy" pixels round the fleet in a
+            # dogfight with no enemy near, all of them the rectangle
+            # of the camera that was following the fleet)
+            mask &= ~view_outline(mm)
+        rows, cols = np.nonzero(mask)
+        out[slot] = set(zip(cols.tolist(), rows.tolist()))
+    return out
+
+
 class Watch:
     """Sees our own units on the minimap.
 
@@ -441,20 +469,7 @@ class Watch:
         eyes/minimap.py SLOT_COLOURS): other players' units and
         buildings. In a real game our own side is drawn in green and
         everyone else in their own colour."""
-        from eyes.minimap import SLOT_COLOURS
-        mm = _drawn(screen)
-        out = set()
-        for slot in slots:
-            mask = np.abs(mm - np.array(SLOT_COLOURS[slot][1])).max(axis=2) < 45
-            if slot == WHITE_SLOT:
-                # the view's own rectangle is as pale as the white player
-                # (trial 46: 3 to 23 "enemy" pixels round the fleet in a
-                # dogfight with no enemy near, all of them the rectangle
-                # of the camera that was following the fleet)
-                mask &= ~view_outline(mm)
-            rows, cols = np.nonzero(mask)
-            out.update(zip(cols.tolist(), rows.tolist()))
-        return out
+        return set().union(*slot_pixels(screen, slots).values())
 
     def hidden(self, screen):
         """The minimap pixels under the view's rectangle: nothing can be
