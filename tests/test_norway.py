@@ -2912,6 +2912,87 @@ def test_a_drop_for_oslo_with_a_crowd_at_oslo_is_aimed_back_the_way_it_came(monk
         "(the drop point is the city's own place); aimed again)")
 
 
+def crowd_at_oslo(monkeypatch, during_look=lambda w: None):
+    """The simulated game with a drop for Oslo ordered and twenty of his
+    men at Oslo; `during_look`: what happens in the game while the look
+    made at launch is read (the Dropships are on their way by then)."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    put(w, m, "his", (89.5, 54.0), 20)
+    st.go = (norway.OSLO, w.t, "oslo")
+    read = foes.read
+
+    def reading(pic, skip=()):
+        for i in (0, 1):                    # (still flying, loaded)
+            w.units[i]["cargo"] = 8
+        seen = read(pic, skip)
+        during_look(w)
+        return seen
+    monkeypatch.setattr(foes, "read", reading)
+    return m, w, st
+
+
+RULED = ("the drop zone: 20 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; 0 of Russia's "
+         "men and 0 of the UK's seen: too many under it, 6 tiles back toward where they set "
+         "off from (the drop point is the city's own place)")
+
+
+def test_a_drop_moved_back_onto_a_coast_says_it_stays_where_it_was_sent(monkeypatch):
+    """The review of the crowd at the city's own place: the rule's point is
+    taken ashore toward the city, and on a coast that brings it back to
+    within REAIM of where the Dropships were sent (trial 70's drop point
+    was on such a coast): no order is given, yet the line kept the rule's
+    "6 tiles back". It now says the drop stays where it was sent, and why;
+    not in the words of an aim made again, which the bench reads."""
+    hx, hy = 89.5, 54.0
+    m, w, st = crowd_at_oslo(monkeypatch)
+    # (a coast: no land more than a tile from Oslo's own place)
+    monkeypatch.setattr(norway, "on_land", lambda x, y, *a, **k:
+                        (x - hx) ** 2 + (y - hy) ** 2 <= 1.0)
+    norway.cycle_step(w, Allies([]), m, st, "pic")
+    assert len([o for o in w.orders if o[0] == "unload"]) == 1      # (sent once)
+    assert st.cycle == "out" and st.drop_at == (hx, hy)
+    said = [l for l in w.lines if l.startswith("norway: drop 1: ")]
+    assert len(said) == 1 and said[0].endswith(
+        "fly to unload at 90, 54 for Oslo 1000 (oslo; on the city; " + RULED
+        + "; the drop stays where it was sent: ashore that is the same place)")
+    assert "aimed again" not in said[0] and norway.STAYS in said[0]
+
+
+def test_a_drop_that_cannot_be_aimed_again_says_it_stays_where_it_was_sent(monkeypatch):
+    """The same review: the rule moves the drop, but the Dropships cannot
+    be selected for the new order (their keys show none by the time the
+    look is read), or none of them takes the Unload: the drop goes on to
+    where it was first sent, and the line said "6 tiles back" all the
+    same. It now says the drop stays where it was sent, and which."""
+    hx, hy = 89.5, 54.0
+
+    def keys_empty(w):
+        for key in w.groups:
+            if any(w.units[i]["kind"] == "dropship" for i in w.groups[key]):
+                w.groups[key] = []
+        w.sel = [19]                        # (an SCV on the panel)
+    m, w, st = crowd_at_oslo(monkeypatch, keys_empty)
+    w.group_unload = False                  # (sent one at a time: selected again
+    sent = lambda: {i for o in w.orders if o[0] == "unload" for i in o[1]}   # to aim)
+    norway.cycle_step(w, Allies([]), m, st, "pic")
+    orders = [o for o in w.orders if o[0] == "unload"]
+    assert sent() == {0, 1} and len(orders) == 2                    # (each sent once)
+    assert st.cycle == "out" and st.drop_at == (hx, hy)
+    said = [l for l in w.lines if l.startswith("norway: drop 1: ")]
+    assert len(said) == 1 and said[0].endswith(
+        "fly to unload at 90, 54 for Oslo 1000 (oslo; on the city; " + RULED
+        + "; the drop stays where it was sent: the Dropships could not be selected)")
+    assert "aimed again" not in said[0]
+    # selected, but none takes the Unload
+    m, w, st = crowd_at_oslo(monkeypatch)
+    monkeypatch.setattr(norway, "unload_flight", lambda io, st, px, py: 0)
+    norway.cycle_step(w, Allies([]), m, st, "pic")
+    said = [l for l in w.lines if l.startswith("norway: drop 1: ")]
+    assert len(said) == 1 and st.drop_at == (hx, hy) and said[0].endswith(
+        RULED + "; the drop stays where it was sent: the Dropships took no Unload)")
+
+
 def test_a_picture_still_showing_the_old_view_is_never_read_as_the_drop_zone(monkeypatch):
     """The game moves the view a little late after the click on the
     minimap (and the flight's count may jump it to the Dropships): a

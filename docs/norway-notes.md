@@ -1879,7 +1879,13 @@ look reads is said when it changes.
   the line, before the next look is due, stands in.
 - **Where it was made.** A drop on the city is probed at the city's
   own place (the line gives that place rounded, and the rule replayed
-  from the rounded point had moved the drop six tiles for no reason). A
+  from the rounded point had moved the drop six tiles for no reason).
+  The line's point is taken for the city's place within the rounding,
+  half a tile each way, only where the line's words say so: "on the
+  city" and not aimed again (Romania's 153.5, 123.5 is logged "154,
+  124", 0.71 tiles off). Without those words it is the city's place
+  only by the code's own test, within `CITY_OWN` of it (`city_s_own`;
+  it was the square for every line). A
   drop whose line says it was aimed again is looked at where it was
   first sent: the city's place for a drop on the city; otherwise the
   line's "tiles back" undone toward the city, where the first U's
@@ -1904,11 +1910,14 @@ look reads is said when it changes.
   of that place from before the U; the drop is then not judged again
   (the move is that bot's own), and the bench says "looked at before
   they were sent" and "moved N tiles back to X, Y before they were
-  sent, as the bot's line says". The picture from before the U is
-  what makes it safe: the code under test writes the same line when
-  its Dropships could not be aimed again, but it looks after the U, at
-  the line's point, and its camera was at home before. Without such a
-  picture the line's point is looked for as before.
+  sent, as the bot's line says". Only a picture from before the U
+  counts: one between the U and the line is the code's own look after
+  the send. The code under test no longer writes such a line: when it
+  gave no order for the rule's move its line says "the drop stays
+  where it was sent", and the bench then reads no move at all
+  (`DROP_STAYS`), so nothing is undone for a move that never
+  happened. Without such a picture the line's point is looked for as
+  before.
 - **In flight.** The flight is probed from the line, and the next look
   comes `DROP_LOOK_EVERY` seconds after it. A look the code makes
   elsewhere (on toward the city, beside the drop point) is the
@@ -1924,12 +1933,25 @@ look reads is said when it changes.
   short of the drop point once the Dropships should be over it: it
   checks after its looks elsewhere and the selection
   (`before_landing`). The bench runs the code's own answer on the
-  code's clock, which a look elsewhere moves on to the recorded
-  picture taken for it (`too_late`): a sign the code would refuse is
+  code's own clock (`too_late`). That clock starts each turn at the
+  recorded picture's time and is charged what the code's work costs
+  it, whatever the recording happens to show: 0.4 s for each look
+  elsewhere (`LOOK_COST`: the click on the minimap, the 0.25 s wait,
+  one to three pictures 0.1 s apart; 0.3 to 0.5 s) and 0.25 s for
+  each selection of the Dropships (`SELECT_COST`: a picture, the key,
+  and the panel watched until it changes; 0.2 to 0.3 s), the count in
+  flight as well as the selection before an order, which is not paid
+  again when the count showed the Dropships within the last second,
+  as the code takes it. Both figures are proposals. The recorded
+  picture of the place still says what is seen there, but no longer
+  when: before, a look elsewhere put the clock at the recorded bot's
+  own look, 0 to 2 s on, and the selection cost nothing, so a refusal
+  rested on when the recorded bot happened to look. A sign the code
+  would refuse is
   written as refused, in the code's words, counted apart in the
   header ("signs the code would refuse as too late") and is no fire;
-  the code's next reflex is tried, as the code does, and the flight's
-  probe ends there, since the drop lands:
+  the code's next reflex is tried in the same picture, as the code
+  does, and the flight's probe ends there, since the drop lands:
 
       reflex Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point and 0 7 tiles on toward Berlin 1000, on 2 looks running (5 were seen there at this drop); refused: too late to turn home, they should be over the drop point: the drop lands
 
@@ -1952,13 +1974,16 @@ the first (115, 67) the look sees nothing; at the second (117, 92) ten
 of Russia's men and none of his, so neither is aimed again, and the
 recorded camera was at home after that. No drop held is on a city, no
 sign fires on any of the three flights, and so none is refused as too
-late. Still open on the bench: the selection before an order is
-taken as made at once (the recording shows the recorded bot's
-selection, not how long the code's would take), so a sign read a few
-tenths of a second before the arrival counts as a fire though the code
-might refuse it; and an older bot's drop that was moved and then
-taken ashore, or whose U is not in the log, has no launch look (the
-point before the move cannot be told).
+late; the clock's costs and the narrower test for the city's place
+change no trace either (31 recordings compared against b8add50, none
+changed, and the traces are those of the run before). Still open on
+the bench: the costs are fixed figures, not measured in a live game,
+so within a tenth of a second or two of the arrival a refusal is
+still uncertain; the look at
+the drop point itself is the recorded picture and costs nothing; and
+an older bot's drop that was moved and then taken ashore, or whose U
+is not in the log, has no launch look (the point before the move
+cannot be told).
 
 ### The review of step 7b.3 (5 December 2026)
 
@@ -2052,7 +2077,7 @@ point before the move cannot be told).
   point did not move, and the line still said "too many under it, 6
   tiles back" (the drop then flew on to Oslo, and waited when the
   trade in flight said so). Within half a tile of the city's place
-  (`CITY_OWN`, 0.5: the line's points are rounded to the tile) "back"
+  (`CITY_OWN`, 0.5) "back"
   is now back the way the Dropships came: 6 tiles (`DROP_SHIFT`, or as
   far as there is) toward where they set off from, the full ones'
   place or the rally point, which `launch` gives the rule; taken
@@ -2066,11 +2091,26 @@ point before the move cannot be told).
   moved: the drop point is the city's own place, and where they set
   off from is not known"). A drop on any other point moves away from
   the city exactly as before. Whether toward home is the right way
-  back from a city, and the half tile, are for the owner. Still as it
-  was: a move the Dropships could not be given (they could not be
-  selected), or one taken ashore to within 1.5 tiles of the first
-  point, leaves the rule's "6 tiles back" in the line without "aimed
-  again".
+  back from a city, and the half tile, are for the owner. (In play
+  the point is exact, and the half tile only keeps a point that near
+  the city from being thrown 6 tiles off by a direction that means
+  nothing; the rounding of the log's points is the bench's affair.)
+- **A move that was not made is said (5 December 2026, the review).**
+  The rule's word stays in the line ("6 tiles back", "under a
+  Battlecruiser"), and when no order followed it the line now adds
+  that the drop stays where it was sent, and why (`STAYS`): the
+  rule's point taken ashore toward the city is within 1.5 tiles
+  (`REAIM`) of the first ("ashore that is the same place": measured,
+  2.4% of the land tiles within 60 tiles of Berlin and 2.9% of
+  Romania's, all on coasts; trial 70's drop point was on one), the
+  rule's point was never that far off ("the rule's point is within
+  1.5 tiles of it"), the Dropships could not be selected, or none of
+  them took the Unload:
+
+      norway: drop 1: 3 loaded Dropships fly to unload at 90, 54 for Oslo 1000 (oslo; on the city; the drop zone: 20 of his men, ... : too many under it, 6 tiles back toward where they set off from (the drop point is the city's own place); the drop stays where it was sent: the Dropships could not be selected)
+
+  The words never hold "aimed again", which the bench reads as a move
+  made.
 
 ## 4 December 2026: Oslo with Germany's Battleships
 

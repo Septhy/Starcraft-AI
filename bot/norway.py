@@ -3151,10 +3151,15 @@ DROP_SHIFT = 6                 # tiles the drop is moved back, away from the cit
 CITY_OWN = 0.5                 # tiles from the city's place within which a drop
                                # point is the city's own place: nothing there is
                                # away from the city, so "back" is back the way the
-                               # Dropships came (a proposal, 5 December 2026: the
-                               # log's points are rounded to the tile, and within
-                               # half a tile the way away from the city is the
-                               # rounding's)
+                               # Dropships came (a proposal, 5 December 2026). In
+                               # play the point is exact: a drop on the city is
+                               # the city's place itself, and one taken ashore
+                               # all the way to the city ends there too; the half
+                               # tile only keeps a point that near from being
+                               # thrown DROP_SHIFT tiles off by a direction that
+                               # means nothing. (The log gives points rounded to
+                               # the tile: the bench undoes that itself,
+                               # replay_tools/bench.py probe_drop)
 # The camera at the drop zone (step 7b.3 of docs/adaptive-plan.md): the
 # owner, 4 December 2026, "don't count men from mini map dots". The men at
 # the drop zone, his and our allies', are counted only where the camera
@@ -3493,14 +3498,19 @@ def unload_flight(io, st, px, py):
 
 
 REAIM = 1.5                    # tiles the judged point must differ to be ordered again
+STAYS = "the drop stays where it was sent"     # the drop's line, when the rule gave
+                               # another point and no order followed (the bench
+                               # reads these words: such a line has no move)
 
 
 def launch(io, watch, mapdata, st, picture):
     """The loaded Dropships fly to the front and unload there. They are
     sent at once; the drop zone is looked at while they fly, and they are
     aimed again if it says so (trial 70: the look came first and held an
-    ordered drop 6.5 s). False if nobody could be sent (nobody is aboard
-    yet)."""
+    ordered drop 6.5 s). If the rule gives another point and no order
+    follows (ashore it is the same place, the Dropships cannot be
+    selected), the line says the drop stays where it was sent (STAYS).
+    False if nobody could be sent (nobody is aboard yet)."""
     city = st.go[0]
     c = trial.place(mapdata, city)
     home = (c["x"] / T, c["y"] / T)
@@ -3516,16 +3526,34 @@ def launch(io, watch, mapdata, st, picture):
     held = io.now() - st.drop_key_at <= 1.0     # (those sent still selected)
     st.zone_look = None
     (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city, start=start)
+    ruled = (qx, qy) != (px, py)        # (the rule gave another point)
     (qx, qy), moved = to_land((qx, qy), home)
+    stays = None
     if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 >= REAIM:
         if held:
             st.drop_key_at = io.now()   # (the look moved the view only)
         # (else they are selected again first: sent one at a time, the
         # last of them was left alone selected)
-        if unload_flight(io, st, qx, qy):
+        took = unload_flight(io, st, qx, qy)
+        if took:
             px, py = qx, qy
             zone += "; aimed again"
+        else:
+            stays = "the Dropships could not be selected" if took is None else \
+                "the Dropships took no Unload"
         clear_modes(io)
+    elif ruled:
+        # (the rule's point, taken ashore toward the city, is back where
+        # they were sent: a drop point on a coast; or it was never
+        # REAIM tiles off, a Battlecruiser all but over the drop point)
+        stays = "ashore that is the same place" if moved else \
+            f"the rule's point is within {REAIM} tiles of it"
+    if stays:
+        # (the rule's word says a move, "6 tiles back", "under a
+        # Battlecruiser", and no order was given: the line must not
+        # report a move that never happened. Not the words of an aim
+        # made again: the bench reads those, bench.py read_fights)
+        zone += f"; {STAYS}: {stays}"
     # (over the drop point: reckoned from where they set off and when;
     # the full ones' place is farther than the rally point. The order to
     # fly home comes no sooner than it did, with the look at the zone
