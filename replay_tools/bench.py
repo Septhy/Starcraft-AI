@@ -25,9 +25,9 @@ The lines of a trace, each with the game clock:
   line    the board's own line, every 15 seconds
   eyes    what the game screen showed where the board read it; and what
           each look at a drop's zone read (Norway): the look made at
-          launch, then each change, an aim that look moved, and a look
-          elsewhere (on toward the city, beside the drop point) that the
-          recording does not hold
+          launch, then each change, an aim that look moved (or the bot's
+          own line did), and a look elsewhere (on toward the city, beside
+          the drop point) that the recording does not hold
   strike  what the fleet would do about Battlecruisers in view (Russia)
   reflex  where a reflex of the code under test would have fired (phase 3c):
           every picture of each dogfight (Russia) and of each drop's flight
@@ -338,6 +338,7 @@ HIDDEN = re.compile(r"an unseen enemy is reckoned with \((\d+) damage a second\)
 DROP_GONE = re.compile(r"^norway: drop \d+: (\d+) (?:loaded )?Dropships fly to unload at "
                        r"(-?\d+), (-?\d+) for ")
 DROP_FOR = re.compile(r" for (.+?) \(([^;)]*)[;)]")    # the city and the word (older lines: none)
+DROP_BACK = re.compile(r"\b(\d+) tiles back\b")         # the rule moved it back, away from the city
 DROP_KEY = re.compile(r"Dropships out, on key (\d)")
 CLICK = re.compile(r"^click (\S+) (\d+),(\d+)")
 
@@ -348,8 +349,10 @@ def read_fights(path, slot):
     clicks), the dogfights (start, end), the fleet keys, the Scouts last
     counted, the focus fire with its click (Russia); the drops (when, how
     many flew, the unload point, the drop key, the city and the word it
-    was for, None if the line does not say, and whether the line says the
-    bot aimed them again after its look: the point is then the new one)
+    was for, None if the line does not say, whether the line says the bot
+    aimed them again after its look: the point is then the new one, the
+    tiles the line says the drop zone's rule moved it back, None if it
+    does not say, and whether it says the drop was made on the city)
     (Norway)."""
     out = {"inputs": [], "fights": [], "air_keys": [], "scouts": [], "focus": [], "drops": [],
            "hidden": []}
@@ -393,10 +396,12 @@ def read_fights(path, slot):
             d = DROP_GONE.match(text)
             if d:
                 w = DROP_FOR.search(text, d.end() - 5)
+                b = DROP_BACK.search(text, d.end())
                 out["drops"].append((t, int(d.group(1)), int(d.group(2)), int(d.group(3)),
                                      drop_key, w.group(1) if w else None,
                                      w.group(2).strip() if w else None,
-                                     "aimed again" in text))
+                                     "aimed again" in text, int(b.group(1)) if b else None,
+                                     "on the city" in text))
     return out
 
 
@@ -588,6 +593,17 @@ DROP_SENT_WITHIN = 15.0        # seconds before a drop's line its U is looked fo
                                # trial 69's and 70's bots looked before it)
 
 
+def _unload(inputs, t):
+    """The inputs of the DROP_SENT_WITHIN seconds before a drop's line at
+    `t`, and the place among them of the first U with a click after it
+    (None if there is none)."""
+    near = [(u, x) for u, x in inputs if t - DROP_SENT_WITHIN <= u <= t]
+    for i, (u, x) in enumerate(near):
+        if x == "key u" and i + 1 < len(near) and near[i + 1][1].startswith("click "):
+            return near, i
+    return near, None
+
+
 def drop_sent(inputs, t, full_spot, rally):
     """When a drop logged at `t` was sent, and from where: the first U
     with a click after it in the seconds before the line (the code under
@@ -597,12 +613,56 @@ def drop_sent(inputs, t, full_spot, rally):
     was drawn just before the U (they were boxed there), else from the
     rally point (the drop key was pressed). (seconds, tile point); the
     line's own time and the full ones' place if no U is found."""
-    near = [(u, x) for u, x in inputs if t - DROP_SENT_WITHIN <= u <= t]
-    for i, (u, x) in enumerate(near):
-        if x == "key u" and i + 1 < len(near) and near[i + 1][1].startswith("click "):
-            boxed = i > 0 and near[i - 1][1].startswith("drag ")
-            return near[i + 1][0], (full_spot if boxed else rally)
-    return t, full_spot
+    near, i = _unload(inputs, t)
+    if i is None:
+        return t, full_spot
+    boxed = i > 0 and near[i - 1][1].startswith("drag ")
+    return near[i + 1][0], (full_spot if boxed else rally)
+
+
+def sent_cell(inputs, t):
+    """Where a drop logged at `t` was first sent: the tiles the click
+    after its first U (as drop_sent finds it) stands for on the minimap,
+    a box two tiles a side (left, top, right, bottom: live.mm_point
+    undone); None if no U is found or its click is not on the minimap."""
+    from eyes import live
+    near, i = _unload(inputs, t)
+    c = CLICK.match(near[i + 1][1]) if i is not None else None
+    if c is None or not hasattr(live, "MM_X0"):
+        return None
+    x, y = int(c.group(2)), int(c.group(3))
+    kx, ky = int((x - live.MM_X0) // live.MM_SX), int((y - live.MM_Y0) // live.MM_SY)
+    w, h = getattr(live, "MAP_TILES", (256, 192))
+    if not (0 <= 2 * kx < w and 0 <= 2 * ky < h):
+        return None                     # (not on the minimap)
+    return 2 * kx, 2 * ky, 2 * kx + 2, 2 * ky + 2
+
+
+def point_before(point, home, back, cell):
+    """Where the code under test made its look at launch for a drop that
+    its line says it aimed again (its rule on that look moved the drop;
+    the line gives the new point): the line's point `back` tiles nearer
+    the city (`home`), as judge_drop moved it DROP_SHIFT tiles away, if
+    the line says so and the first U's click (`cell`, sent_cell) agrees to
+    within the line's rounding; else somewhere in that cell (an aim under
+    a Battlecruiser, or one taken ashore nearer the city). (the point,
+    None if only the cell is known; the box of tiles the point lies in,
+    for the picture that looked at it); (None, None) if neither is known."""
+    undone = None
+    if back and home is not None:
+        d = ((point[0] - home[0]) ** 2 + (point[1] - home[1]) ** 2) ** 0.5
+        if d > back:
+            k = back / d
+            undone = (point[0] + (home[0] - point[0]) * k, point[1] + (home[1] - point[1]) * k)
+    if cell is None:
+        if undone is None:
+            return None, None
+        r = 0.5                         # (the line's point is rounded)
+        return undone, (undone[0] - r, undone[1] - r, undone[0] + r, undone[1] + r)
+    if undone is not None and cell[0] - 0.5 <= undone[0] <= cell[2] + 0.5 and \
+            cell[1] - 0.5 <= undone[1] <= cell[3] + 0.5:
+        return undone, cell
+    return None, cell
 
 
 ZONE_IN_VIEW = (3.0, 1.0)      # tiles across and down from the middle of the free view
@@ -610,22 +670,30 @@ ZONE_IN_VIEW = (3.0, 1.0)      # tiles across and down from the middle of the fr
                                # recorded picture is taken for a look at the drop zone
 
 
-def zone_seen(pic, point, mapdata, secs, centre=None):
+def zone_seen(pic, point, mapdata, secs, centre=None, box=None):
     """The drop zone round a tile point read off a recorded picture as
     the bot's look at it reads it (norway.read_zone), if the picture's
     view (its minimap's box) has the point within ZONE_IN_VIEW of the
     middle, where the bot's own look would have put it; else None (the
-    recorded bot was looking elsewhere)."""
+    recorded bot was looking elsewhere). `box` (tiles: left, top, right,
+    bottom): where the point lies, if it is known only that far (a look
+    made at launch before the drop was aimed again): the picture is
+    taken if the box's point nearest its middle is within ZONE_IN_VIEW,
+    and the zone read round that point if `point` is None."""
     from bot import norway
     from eyes import live
     view = live.view_shown(pic)
     if view is None:
         return None
-    sx, sy = live.tile_xy(point[0], point[1], view)
     mx, my = norway.FREE_MIDDLE
+    l, t, r, b = box if box is not None else (point[0], point[1], point[0], point[1])
+    cx, cy = view[0] + mx / live.TILE_PX, view[1] + my / live.TILE_PX
+    near = (min(max(cx, l), r), min(max(cy, t), b))
+    sx, sy = live.tile_xy(near[0], near[1], view)
     if abs(sx - mx) > ZONE_IN_VIEW[0] * live.TILE_PX or \
             abs(sy - my) > ZONE_IN_VIEW[1] * live.TILE_PX:
         return None
+    point = near if point is None else point
     zone = norway.read_zone(pic, view, point, mapdata, centre=centre) if centre is not None \
         else norway.read_zone(pic, view, point, mapdata)
     zone.at = secs
@@ -723,13 +791,21 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     sent (the recorded U and click) to its arrival over the drop point, and
     probed from the drop's line: launch logs it once it has sent them,
     looked at the drop zone and aimed them again if that look said so, and
-    its next look comes DROP_LOOK_EVERY seconds later. The look made at
-    launch is the recorded bot's last picture of the drop point from before
-    the U to the line (the code under test looks just after it sends them;
-    trial 70's bot looked before). The code's own rule on that look
+    its next look comes DROP_LOOK_EVERY seconds later. A drop on the city
+    goes to the city's own place, which the line gives rounded. The look
+    made at launch is the recorded bot's last picture of the drop point
+    from before the U to the line (the code under test looks just after it
+    sends them; trial 70's bot looked before); if there is none, the first
+    after the line before the next look is due (the code's look shows the
+    drop point for only a few tenths of a second before its line, and the
+    camera stays there). The code's own rule on that look
     (norway.judge_drop) may aim the drop again: then only the pictures with
-    the new point in their middle are looks at the drop zone (a drop whose
-    line says it was aimed again is already where the rule put it). A look
+    the new point in their middle are looks at the drop zone. A drop whose
+    line says it was aimed again is already where the rule put it, and its
+    look at launch was at the point before: the city's place for a drop on
+    the city, else the line's "tiles back" undone, or the first U's click
+    on the minimap (sent_cell); the allies seen there count as the code
+    counts them (norway.first_seen_there). A look
     the code makes elsewhere (on toward the city, beside the drop point) is
     the recorded bot's own look there: a picture of the next
     ZONE_LOOK_WITHIN seconds whose view has that place in its middle (a
@@ -771,6 +847,7 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     t_line, n, x, y, key = drop[:5]
     city, why = drop[5:7] if len(drop) >= 7 else (None, None)
     aimed = len(drop) >= 8 and bool(drop[7])
+    back, on_city = drop[8:10] if len(drop) >= 10 else (None, False)
     counts["drops"] += 1
     t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
                              getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
@@ -787,16 +864,30 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     aim((float(x), float(y)))
     st.drop_key, st.drop_count, st.drop_sent = key or "5", n, n
     st.drop_home, st.drop_flew = (float(x), float(y)), n
+    home = None
     if city and zoned:
         # (the city's place, for the look on toward it; the word, for the
         # sign that our allies' attack there has gone: a drop made again
         # keeps the word of the drop before, as launch keeps it)
         c = next((p for p in mapdata["places"] if p["name"] == city), None)
         if c is not None:
-            st.drop_home = (c["x"] / 32, c["y"] / 32)
+            home = st.drop_home = (c["x"] / 32, c["y"] / 32)
+            # (a drop on the city goes to its place, which the line gives
+            # rounded: Berlin's 100.5, 89 as "100, 89"; the rule for the drop
+            # zone moves nothing there, and from the rounded point it would)
+            if abs(x - home[0]) <= 0.5 and abs(y - home[1]) <= 0.5:
+                aim(home)
         st.go = (city, t_line, why)
         again = why == "again" and last_go is not None and last_go[0] == city
         st.last_go = last_go if again else st.go
+    # (where the look made at launch was: the drop point; for a drop whose
+    # line says the bot aimed it again, the point before, which the line
+    # gives only as the new one: the city's place for a drop on the city,
+    # else the line's "tiles back" undone or the first U's click)
+    looked, box = st.drop_at, None
+    if aimed and zoned:
+        looked, box = (home, None) if on_city and home is not None else \
+            point_before(st.drop_at, home, back, sent_cell(fights["inputs"], t_line))
     st.drop_most, st.drop_counted = None, -1e9
     st.drop_from, st.drop_sent_at = (fx, fy), t0
     st.drop_origin = (fx, fy)
@@ -835,31 +926,53 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
             said.append((io_.t, not_held(st_, point, label), "eyes"))
         return None
 
+    def launch_looks(when):
+        # (the pictures of the place the look made at launch was at, whose
+        # recorder seconds are `when`)
+        for frame in frames:
+            secs = frame["seconds"]
+            if when(secs):
+                pic = picture(frame["files"][0])
+                zone = zone_seen(pic, looked, mapdata, secs, box=box) \
+                    if pic is not None else None
+                if zone is not None:
+                    yield zone
+
     if zoned:
         norway.zone_look = elsewhere
         counts["drop zone looks"] += 0
         # (the look made at launch: the recorded bot's last picture of the
-        # drop point from before the U to the line)
+        # drop point from before the U to the line; if there is none, the
+        # first after the line, before the next look is due: the code's
+        # look shows the drop point only from about half a second after the
+        # U's click to its line, and the recorder takes a picture every half
+        # second, but the camera stays there until the next look)
         first = None
-        for frame in frames:
-            secs = frame["seconds"]
-            if t0 - DROP_SENT_WITHIN <= secs <= t_line:
-                pic = picture(frame["files"][0])
-                zone = zone_seen(pic, st.drop_at, mapdata, secs) if pic is not None else None
-                first = zone or first
+        if looked is not None or box is not None:
+            for zone in launch_looks(lambda s: t0 - DROP_SENT_WITHIN <= s <= t_line):
+                first = zone
+            if first is None:
+                first = next(launch_looks(
+                    lambda s: t_line < s < t_line + norway.DROP_LOOK_EVERY), None)
         if first is not None:
             counts["drop zone looks"] += 1
             st.zone_look = first
             read = norway.zone_words(first)
-            said.append((first.at, f"the drop zone at {x}, {y}, looked at as they were sent: "
-                                   f"{read}", "eyes"))
-            moved = None if aimed else first_aim(io, st, mapdata, first, city)
-            if moved is not None:
-                (qx, qy), because = moved
-                aim((qx, qy))
+            lx, ly = getattr(first, "point", None) or st.drop_at
+            said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}, looked at as they "
+                                   f"were sent: {read}", "eyes"))
+            if aimed:
                 read = None             # (the first look at the new point is said)
-                said.append((first.at, f"the drop zone at {x}, {y}: aimed again to "
-                                       f"{qx:.0f}, {qy:.0f} ({because})", "eyes"))
+                said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}: aimed again to "
+                                       f"{x}, {y}, as the bot's line says", "eyes"))
+            else:
+                moved = first_aim(io, st, mapdata, first, city)
+                if moved is not None:
+                    (qx, qy), because = moved
+                    aim((qx, qy))
+                    read = None
+                    said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}: aimed again "
+                                           f"to {qx:.0f}, {qy:.0f} ({because})", "eyes"))
             # (the allies that look saw are their attack, if it took in the
             # place the drop goes to)
             st.russia_most = norway.first_seen_there(st) \
