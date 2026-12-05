@@ -268,6 +268,9 @@ class State:
                                         # our buildings at home, where he stands
         self.defend_at = -1e9           # when the men at home were last sent at him
         self.defend_part, self.defend_said = "field", ""
+        # Oslo with Germany's Battleships (step 7b.4): what the camera's
+        # looks at Oslo have seen while it is attacked (oslo_over)
+        oslo_over(self)
         self.starport_lost = self.no_dropship_budget = False
         self.not_back = None
         self.shetland_attacks = 0
@@ -3158,32 +3161,37 @@ DROP_LOOK_TRIES = 3            # pictures taken for one look at most, until one
 VIEW_SLACK = 1.0               # tiles the minimap's view box may be off that view
 
 
-def zone_look(io, st, mapdata, point, label="drop-look", keep=False):
+def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
+              wait=0.25, tries=DROP_LOOK_TRIES):
     """The camera at the drop zone: the view moved so that the tile point
     comes to the free middle of the screen, a picture taken once it shows
     that view (as the minimap's view box says: the game moves the view a
     little late, and the flight's count may have jumped it to the
     Dropships; never a picture of somewhere else), and what it shows read
-    (read_zone), with the time of the picture. None if no picture showed
-    the view."""
+    (read_zone; `area`, a box of tiles, read instead of the circle round
+    the point), with the time of the picture. None if no picture showed
+    the view. `wait`: before the first picture; `tries`: pictures at most,
+    0.1 s apart."""
     clear_modes(io)
-    view = look(io, point[0], point[1])
-    for _ in range(DROP_LOOK_TRIES):
+    view = look(io, point[0], point[1], wait=wait)
+    for _ in range(tries):
         pic = io.shot(label, keep=keep)
         at = io.now()
         shown = live.view_shown(pic) if pic is not None else None
         if shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
                 abs(shown[1] - view[1]) <= VIEW_SLACK:
-            zone = read_zone(pic, view, point, mapdata)
+            zone = read_zone(pic, view, point, mapdata, area)
             zone.at = at
             return zone
         io.sleep(0.1)
     return None
 
 
-def read_zone(pic, view, point, mapdata):
+def read_zone(pic, view, point, mapdata, area=None):
     """What a picture of the drop zone shows within DROP_ZONE_REACH of the
-    drop point (a tile point; `view` the picture's top-left tile): his
+    drop point (a tile point; `view` the picture's top-left tile), or
+    inside `area` (a box of tiles: left, top, right, bottom) if one is
+    given (Oslo's, whose corners lie 8 to 12 tiles from its middle): his
     men, machines, Battlecruisers and fighters, as the eyes read them
     (eyes/foes.py: Germany's), and our allies' men, Russia's brown and
     the UK's teal (live.allies_seen); none of it in the circles round the
@@ -3194,6 +3202,10 @@ def read_zone(pic, view, point, mapdata):
     skip = trial.buildings_on_view(mapdata, view)
 
     def near(x, y):
+        if area is not None:
+            l, t = live.tile_xy(area[0], area[1], view)
+            r, b = live.tile_xy(area[2], area[3], view)
+            return l <= x <= r and t <= y <= b
         return (x - sx) ** 2 + (y - sy) ** 2 <= reach ** 2
 
     def free(x, y):
@@ -3460,7 +3472,10 @@ def launch(io, watch, mapdata, st, picture):
     city = st.go[0]
     c = trial.place(mapdata, city)
     home = (c["x"] / T, c["y"] / T)
-    (px, py), seen = drop_point(watch, picture, mapdata, city)
+    # (Oslo's: where our allies fight his Battleships, in Oslo itself; not
+    # behind Russia's front on its way there)
+    (px, py), seen = (home, 0) if st.go[2] == "oslo" else \
+        drop_point(watch, picture, mapdata, city)
     sent, n, start = unload_at(io, st, px, py)
     if not sent:
         return False
@@ -3508,7 +3523,8 @@ def launch(io, watch, mapdata, st, picture):
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
            + (f"just behind Russia's front, {seen} of its pixels near"
-              if seen else "no Russian troops seen near: on the city")
+              if seen else "on the city" if st.go[2] == "oslo" else
+              "no Russian troops seen near: on the city")
            + f"; the drop zone: {zone})")
     st.go = None
     return True
@@ -3584,7 +3600,8 @@ DROP_WAIT_MOST = 90            # seconds they wait for an opening, then home
 DROP_COUNT_EVERY = 2.0         # seconds between counts of the Dropships in flight
 DROP_LOST = 1 / 3              # this share of those that flew gone: the rest turn back
 DROP_LOST_LEAST = 2            # and at least this many
-AT_ONCE = ("order", "again")   # words obeyed without waiting for Russia's hit
+AT_ONCE = ("order", "again", "oslo")   # words obeyed without waiting for Russia's
+                               # hit (an ally's order, a drop made again, Oslo's)
 
 
 def flight_key(st):
@@ -3769,6 +3786,15 @@ def turn_home(io, st, words):
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
 
 
+def drop_allies(go, zone):
+    """The allies a drop is made with, seen in a look at its zone: Russia's
+    men for Russia's word; for Oslo, Russia's and the UK's units (the
+    owner: "teal or brown participate")."""
+    if zone is None:
+        return 0
+    return zone.brown + zone.teal if go and go[2] == "oslo" else zone.brown
+
+
 def ahead_of(st):
     """The tile point DROP_AHEAD tiles on from the drop point toward the
     city the drop is for (all the way, if it is nearer); None if the drop
@@ -3782,30 +3808,32 @@ def ahead_of(st):
 
 
 def first_seen_there(st):
-    """Russia's men the look made at launch saw: its attack at the drop
-    point, which the later looks (at the drop point, and DROP_AHEAD tiles
-    on toward the city) watch for. Only if they take in the place it
-    looked at: after an aim under a Battlecruiser off to one side they do
-    not, and that attack would read as gone on the next two looks though
-    it never moved (review of step 7b.3); then the first look at the new
-    point counts them. (An aim DROP_SHIFT tiles back is watched still:
-    the look DROP_AHEAD on comes back over it.)"""
+    """The allies the drop is made with (drop_allies: Russia's men; for
+    Oslo, Russia's and the UK's) that the look made at launch saw: their
+    attack at the drop point, which the later looks (at the drop point,
+    and DROP_AHEAD tiles on toward the city) watch for. Only if they take
+    in the place it looked at: after an aim under a Battlecruiser off to
+    one side they do not, and that attack would read as gone on the next
+    two looks though it never moved (review of step 7b.3); then the first
+    look at the new point counts them. (An aim DROP_SHIFT tiles back is
+    watched still: the look DROP_AHEAD on comes back over it.)"""
     zone = st.zone_look
     if zone is None:
         return 0
     ahead = ahead_of(st)
     for x, y in [st.drop_at] + ([ahead] if ahead else []):
         if (x - zone.point[0]) ** 2 + (y - zone.point[1]) ** 2 <= REAIM ** 2:
-            return zone.brown
+            return drop_allies(st.go, zone)
     return 0
 
 
 def drop_reflexes(io, st, mapdata):
     """The drop's reflexes, most important first: Dropships lost on the
     way (the rest turn back home), Russia's attack at the drop point gone
-    (they turn home with the men aboard), the landing's trade not ours on
-    the way (they wait short of the drop point, out of his reach) and,
-    while they wait, an opening (they land). One set a game."""
+    or, for a drop at Oslo, our allies there gone (they turn home with the
+    men aboard), the landing's trade not ours on the way (they wait short
+    of the drop point, out of his reach) and, while they wait, an opening
+    (they land). One set a game."""
     if st.drop_reflexes is not None:
         return st.drop_reflexes
 
@@ -3847,34 +3875,49 @@ def drop_reflexes(io, st, mapdata):
         return turn_home(io, st, "the drop is over" if st.drop_none >= DROP_AGREE
                          else "the rest turn back home")
 
-    def russia_gone(look):
+    def allies_gone(look, words):
         # (a drop for Russia's word, Russia's men seen at the drop point at
         # this drop, and now fewer than DROP_RUSSIA_LEFT seen there and on
         # toward the city, on looks running; before the men are put down.
-        # An ally's order is not left for it: whether it should be is the
-        # owner's to say)
+        # The same for a drop at Oslo made for our allies' fight there,
+        # with Russia's and the UK's units (step 7b.4: "make sure teal or
+        # brown participate"). An ally's order is not left for it: whether
+        # it should be is the owner's to say)
         zone = look.zone
         if zone is None or not (look.flying or st.cycle == "hold") or \
-                not st.last_go or st.last_go[2] not in RUSSIA_WORDS or \
-                st.russia_most < DROP_RUSSIA_THERE:
+                not st.last_go or st.last_go[2] not in words:
             return None
-        if zone.brown >= DROP_RUSSIA_LEFT:
+        oslo = st.last_go[2] == "oslo"
+        there, left = (OSLO_ALLIES, OSLO_ALLIES) if oslo else \
+            (DROP_RUSSIA_THERE, DROP_RUSSIA_LEFT)
+        if st.russia_most < there:
+            return None
+        if drop_allies(st.last_go, zone) >= left:
             st.russia_gone = 0
             return None
         ahead = ahead_of(st)
         far = zone_look(io, st, mapdata, ahead, label="drop-ahead") if ahead else zone
         if far is None:
             return None                 # (not looked at: neither way)
-        if far.brown >= DROP_RUSSIA_LEFT:
+        if drop_allies(st.last_go, far) >= left:
             st.russia_gone = 0          # (its front has moved on, not gone)
             return None
         st.russia_gone += 1
         if st.russia_gone < DROP_AGREE:
             return None
         st.russia_gone = 0
-        return (f"{zone.brown} of Russia's men seen at the drop point and {far.brown} "
-                f"{DROP_AHEAD} tiles on toward {st.last_go[0]}, on {DROP_AGREE} looks "
-                f"running ({st.russia_most} were seen there at this drop)")
+        whose = "our allies' units" if oslo else "Russia's men"
+        on = (f" and {drop_allies(st.last_go, far)} {DROP_AHEAD} tiles on toward "
+              f"{st.last_go[0]}") if ahead else ""     # (none when it is the city)
+        return (f"{drop_allies(st.last_go, zone)} of {whose} seen at the drop point{on}, "
+                f"on {DROP_AGREE} looks running ({st.russia_most} were seen there at "
+                f"this drop)")
+
+    def russia_gone(look):
+        return allies_gone(look, RUSSIA_WORDS)
+
+    def oslo_gone(look):
+        return allies_gone(look, ("oslo",))
 
     def go_home(look):
         return turn_home(io, st, "the Dropships turn home with the men aboard")
@@ -3955,6 +3998,7 @@ def drop_reflexes(io, st, mapdata):
         reflex_rules.Reflex("Dropships lost on the way", lost, turn_back, rest=5.0),
         reflex_rules.Reflex("Russia's attack at the drop point gone", russia_gone,
                             go_home, rest=5.0),
+        reflex_rules.Reflex("our allies at Oslo gone", oslo_gone, go_home, rest=5.0),
         reflex_rules.Reflex("the drop zone not safe", not_safe, wait_short, rest=5.0),
         reflex_rules.Reflex("an opening at the drop zone", opening, land, rest=5.0),
     ])
@@ -3978,7 +4022,7 @@ def drop_reflex_step(io, watch, mapdata, st, picture):
         zone = zone_look(io, st, mapdata, st.drop_at)
         if zone is not None:
             st.zone_look = zone
-            st.russia_most = max(st.russia_most, zone.brown)
+            st.russia_most = max(st.russia_most, drop_allies(st.last_go, zone))
             new = [w for w in (getattr(zone, "unread", None) or ()) if w not in st.unread_said]
             if new:
                 st.unread_said.update(new)
@@ -4002,7 +4046,8 @@ def cycle_step(io, watch, mapdata, st, picture):
         return
     if st.cycle == "home":
         if st.go is None and st.came_full >= CAME_FULL and st.last_go and \
-                not st.redrop and not st.turned_back:
+                not st.redrop and not st.turned_back and \
+                (st.last_go[2] != "oslo" or oslo_attacked(st)):
             # (trial 70: the nine came home with every man still aboard;
             # not those that came home with their men on purpose)
             st.redrop = True
@@ -4014,6 +4059,12 @@ def cycle_step(io, watch, mapdata, st, picture):
         city, when, why = st.go
         if now - when > GO_STALE:
             st.go = None
+            return
+        if why != "oslo" and oslo_filling(st, now):
+            if st.go_held != st.go:     # (the Dropships are filled for Oslo: the
+                st.go_held = st.go      # word waits, and lapses if it is old)
+                io.log(f"norway: the word for {city} waits: the Dropships are "
+                       f"filled for Oslo")
             return
         # an ally's order at once; Russia's "gone east" a little later, so
         # its hit is on its way. With whoever is aboard by then: the count
@@ -4783,9 +4834,13 @@ def norway_jobs(io, st):
           done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
                     "repaired, or given up after its tries")),
         J("chat heard", _hear, applies=_extras),
+        J("Oslo look", _oslo_look, applies=_oslo_look_due, on=False,
+          done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("defend home", _defend, applies=_defend_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("Dropships at home", _at_home, applies=_at_home_due),
+        J("Oslo drop", _oslo_drop, applies=_oslo_drop_due, on=False,
+          done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("mines", _mines, applies=_extras,
           done=flag(lambda s: s.mine_stage == "done", "over")),
         J("drop reflexes", _reflexes, applies=_extras, whole=True),
@@ -5314,10 +5369,13 @@ def home_attacked(c):
         else:
             p = trial.place(c.mapdata or trial.load_map(), name)
             at = (p["x"] / T, p["y"] / T)
+        if st.home_attack is not None and st.home_attack[0] != name:
+            oslo_over(st)
         st.home_attack = (name, at)
         return f"the enemy at our buildings by {situation._plain(name)}"
     if st.home_attack is not None:      # (gone: the next raid is answered at once,
         st.defend_part, st.defend_at = "field", -1e9    # the field's men first)
+        oslo_over(st)                   # (and Oslo looked at afresh)
     st.home_attack = None
     return None
 
@@ -5520,8 +5578,17 @@ DEFEND_BOXES = 4               # boxes of men at the field in one turn, at most
 
 def _defend_due(c):
     st = c.st
-    return st.home_attack is not None and (
-        st.defend_part == "keys" or c.io.now() - st.defend_at >= DEFEND_EVERY)
+    if st.home_attack is None:
+        return False
+    if oslo_attacked(st) and not st.oslo_looks and job_on(st, "Oslo look"):
+        return False                    # (Oslo is looked at first: step 7b.4)
+    return st.defend_part == "keys" or c.io.now() - st.defend_at >= DEFEND_EVERY
+
+
+def job_on(st, name):
+    """Whether one of Norway's jobs is switched on and has not ended."""
+    job = st.jobs.by_name.get(name) if st.jobs is not None else None
+    return job is not None and job.on and not job.ended()
 
 
 def _defend(c):
@@ -5566,6 +5633,194 @@ def _defend(c):
     io.log(f"norway: home attacked by {situation._plain(name)}: {st.defend_said} and "
            f"{men} men on {keys} of the {len(st.army_keys)} army keys attack-move "
            f"to {tx:.0f}, {ty:.0f}")
+
+
+# --------------------------- Oslo with Germany's Battleships (step 7b.4)
+# The owner, 4 December 2026: "If Norway notices that Red Battlecruisers
+# are in Oslo, fully load the drops (however it must make sure teal or
+# brown participate - otherwise don't get involved in defending Oslo).
+# Otherwise it can walk and drop." And the loading waits while the enemy
+# is at home, as it did, except to fill the Dropships for Oslo. While he is
+# at our buildings by Oslo the camera looks at Oslo every OSLO_LOOK_EVERY
+# seconds (the job "Oslo look", raised as the defence is and before it:
+# nobody is sent to Oslo before it has been looked at once). What the looks
+# read names two situations of the table: his Battleships there with our
+# allies' units (nobody walks to Oslo; the Dropships are filled and drop
+# there: the job "Oslo drop"), and his Battleships there with none of our
+# allies' (nobody walks and nobody flies there: Norway keeps out). With
+# none of his Battleships seen, the men walk as they did, and the Dropships
+# loaded by then drop at Oslo too, once for the attack.
+OSLO = "Oslo 1000"
+OSLO_LOOK_EVERY = 4            # seconds between looks at Oslo while it is attacked
+OSLO_LOOK_WAIT = 0.1           # seconds after the view is moved there before the
+OSLO_LOOK_TRIES = 5            # first of its pictures (at most this many, 0.1 s
+                               # apart, until one shows the view: the defence
+                               # waits for the first look)
+OSLO_SHIPS_KEEP = 12           # seconds one of his Battleships seen there is
+                               # believed after the look that saw it (the eye
+                               # misses a moving one in two looks of six)
+OSLO_ALLIES = 3                # of our allies' units seen there at a look: they
+                               # are in the fight (one or two may be misread)
+OSLO_ALLIES_KEEP = 12          # seconds they are believed after the look that saw them
+OSLO_FILL_MOST = 60            # seconds the Dropships are filled for Oslo; then
+                               # those full by then go
+
+
+def oslo_over(st):
+    """What the looks at Oslo saw, forgotten (when the attack there is over
+    or has not begun): the last look, when the last was taken and how many
+    in this attack, when his Battleships and when our allies' units were
+    last seen there, since when the Dropships are filled for Oslo, whether
+    they were sent there in this attack, and the words last written."""
+    st.oslo_look, st.oslo_looked, st.oslo_looks = None, -1e9, 0
+    st.oslo_ships_at = st.oslo_allies_at = -1e9
+    st.oslo_fill_from, st.oslo_sent, st.oslo_said = None, False, None
+
+
+def oslo_area(mapdata):
+    """Oslo's middle and its box (left, top, right, bottom), in tiles: the
+    map's place "Oslo 1000"."""
+    p = trial.place(mapdata or trial.load_map(), OSLO)
+    x, y, w, h = p["x"] / T, p["y"] / T, p["w"] / T, p["h"] / T
+    return (x, y), (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+
+
+def oslo_attacked(st):
+    return st.home_attack is not None and st.home_attack[0] == OSLO
+
+
+def oslo_believed(st, now):
+    """(his Battleships, our allies' units): whether each is believed at
+    Oslo now, by the looks."""
+    return (now - st.oslo_ships_at <= OSLO_SHIPS_KEEP,
+            now - st.oslo_allies_at <= OSLO_ALLIES_KEEP)
+
+
+def oslo_words(st, now):
+    ships, allies = oslo_believed(st, now)
+    if not ships:
+        return "none of his Battleships"
+    return "his Battleships and our allies" if allies else \
+        "his Battleships and none of our allies"
+
+
+def oslo_filling(st, now):
+    """The Dropships are being filled for Oslo (any other word waits)."""
+    return oslo_attacked(st) and st.oslo_fill_from is not None and \
+        not st.oslo_sent and all(oslo_believed(st, now))
+
+
+def _oslo_look_due(c):
+    return oslo_attacked(c.st) and c.io.now() - c.st.oslo_looked >= OSLO_LOOK_EVERY
+
+
+def _oslo_look(c):
+    """The camera at Oslo while the enemy is at our buildings there: his
+    Battleships, and our allies' units (Russia's brown, the UK's teal),
+    read in the place's box (read_zone). A look that showed no picture of
+    Oslo saw nothing: the defence then goes on as it did."""
+    io, st = c.io, c.st
+    mapdata = c.mapdata or trial.load_map()
+    point, box = oslo_area(mapdata)
+    st.oslo_looked, st.oslo_looks = io.now(), st.oslo_looks + 1
+    zone = zone_look(io, st, mapdata, point, label="oslo-look", area=box,
+                     wait=OSLO_LOOK_WAIT, tries=OSLO_LOOK_TRIES)
+    if zone is not None:
+        st.oslo_look = zone
+        if zone.ships:
+            st.oslo_ships_at = zone.at
+        if zone.brown + zone.teal >= OSLO_ALLIES:
+            st.oslo_allies_at = zone.at
+    words = oslo_words(st, io.now())
+    if words != st.oslo_said:
+        st.oslo_said = words
+        io.log("norway: Oslo looked at: "
+               + (zone_words(zone) if zone is not None else "no picture showed it")
+               + f"; believed there: {words}")
+
+
+def _oslo_drop_due(c):
+    """The Dropships at home, the enemy at Oslo, and Oslo looked at once
+    at least. While his Battleships and our allies' units are there, and
+    none were sent there yet in this attack: they are filled. While his
+    Battleships are there and none of our allies': the loading's turn, as
+    if Oslo were not attacked (the owner: "Norway would continue normal
+    plan"). With none of his Battleships seen, and none sent there yet:
+    they go with whoever is aboard (a word already waiting goes first, as
+    it did)."""
+    st = c.st
+    if not (st.extras and st.cycle == "home" and oslo_attacked(st) and st.oslo_looks
+            and st.drop_key is not None and st.drop_count):
+        return False
+    ships, allies = oslo_believed(st, c.io.now())
+    if ships and not allies:
+        return _at_home_due(c)
+    if st.oslo_sent:
+        return False
+    if ships:
+        return True
+    return (st.go is None or st.go[2] == "oslo") and \
+        bool(st.sent_full or st.drop_full or st.men_aboard)
+
+
+def _oslo_drop(c):
+    """The Dropships while Oslo is attacked. While his Battleships and our
+    allies' units are there, the loading's turn (as "Dropships at home"
+    has it, which waits while the enemy is at home), until every Dropship
+    on the key is full, or OSLO_FILL_MOST seconds have gone and some are;
+    then the word to go to Oslo, obeyed at once (the drop's reflexes then
+    turn it home if our allies there are gone). While his Battleships are
+    there alone, the loading's turn only. With none of his Battleships
+    seen, the word at once, with whoever is aboard."""
+    io, st = c.io, c.st
+    now = io.now()
+    ships, allies = oslo_believed(st, now)
+    loaded = max(len(st.drop_full), st.sent_full)
+    if ships and not allies:
+        _at_home(c)                     # (Norway keeps out of Oslo: its plan goes on)
+        return
+    if ships:
+        if st.oslo_fill_from is None:
+            st.oslo_fill_from = now
+            io.log(f"norway: his Battleships at Oslo and our allies there: the "
+                   f"Dropships are filled for Oslo ({loaded} of {st.drop_count} full)")
+        full = loaded >= st.drop_count
+        if not full and not (now - st.oslo_fill_from >= OSLO_FILL_MOST and
+                             (loaded or st.men_aboard)):
+            _at_home(c)
+            return
+        why = "every Dropship full" if full else \
+            f"{loaded} of {st.drop_count} full after {OSLO_FILL_MOST} s"
+    else:
+        why = f"none of his Battleships seen there; {loaded} of {st.drop_count} full"
+    if st.go is not None and st.go[2] != "oslo":
+        io.log(f"norway: the word for {st.go[0]} ({st.go[2]}) is set aside")
+    st.go, st.oslo_sent = (OSLO, now, "oslo"), True
+    io.log(f"norway: the Dropships go to Oslo ({why})")
+
+
+def oslo_ships_allies(c):
+    """His Battleships at Oslo, and our allies' units there with them, as
+    the looks at Oslo have seen (each believed OSLO_SHIPS_KEEP or
+    OSLO_ALLIES_KEEP seconds after the look that saw it)."""
+    st = c.st
+    if oslo_attacked(st) and all(oslo_believed(st, c.io.now())):
+        return "Germany's Battleships at Oslo, and our allies' units there"
+    return None
+
+
+def oslo_ships_alone(c):
+    """His Battleships at Oslo, and none of our allies' units there."""
+    st = c.st
+    if not oslo_attacked(st):
+        return None
+    ships, allies = oslo_believed(st, c.io.now())
+    if ships and not allies:
+        return "Germany's Battleships at Oslo, and none of our allies' units there"
+    return None
+
+
+SIGNS.update(oslo_ships_allies=oslo_ships_allies, oslo_ships_alone=oslo_ships_alone)
 
 
 # ----------------------------------------------- the situation board
