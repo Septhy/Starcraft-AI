@@ -3393,6 +3393,40 @@ def test_a_drop_turns_home_at_once_when_russia_s_attack_there_has_gone(monkeypat
     assert st.go is None and st.cycle == "home" and len(looked) == n
 
 
+def test_russia_s_men_beside_the_drop_point_beyond_the_picture_are_looked_for(monkeypatch):
+    """Review of step 7b.3: one picture shows about 5 tiles up and down of
+    the point it looks at, and the drop zone is 8 tiles round. Russia's
+    men 6 to 8 tiles north of the drop point, still in its attack there,
+    read as gone and the drop turned home. Before it turns home, where
+    the minimap shows them in the drop zone beyond both pictures, the
+    camera looks there too and counts them; gone from there as well, the
+    drop turns home as before."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    looked = []
+    zone_look = norway.zone_look
+
+    def looking(io, st_, mapdata, point, **k):
+        looked.append((k.get("label"), point))
+        return zone_look(io, st_, mapdata, point, **k)
+    monkeypatch.setattr(norway, "zone_look", looking)
+    gone(w, "brown")
+    men = put(w, m, "brown", (px, py - 6.6), 16, most=1.3)
+    assert all(6.0 <= py - w.units[i]["y"] and
+               (w.units[i]["x"] - px) ** 2 + (w.units[i]["y"] - py) ** 2
+               <= norway.DROP_ZONE_REACH ** 2 for i in men)
+    allies.px = {live.to_drawn(w.units[i]["x"] * 32, w.units[i]["y"] * 32) for i in men}
+    assert steps(w, allies, m, st, 2) == [None] * 2         # (the second agrees)
+    assert st.cycle == "out" and not st.turned_back and st.russia_gone == 0
+    beside = [p for label, p in looked if label == "drop-beside"]
+    assert beside and all(p[1] < py - 4 for p in beside)
+    # gone from there as well (and from the minimap): home, as before
+    gone(w, "brown")
+    allies.px = set()
+    assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
+    assert st.cycle == "back" and st.turned_back
+
+
 def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monkeypatch):
     """What is not seen is no opening, so a drop waiting by a zone that
     nobody of ours could see any more waited out the whole DROP_WAIT_MOST

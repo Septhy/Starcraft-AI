@@ -1801,7 +1801,9 @@ Dropships should not come back and pick up".
 - **Again every 1.5 s** while they fly out and while they wait; none
   once they are over the drop point. Every sign about the zone is read
   off the latest look only, each look once.
-- **What a look counts**, within 8 tiles of the drop point: his men
+- **What a look counts**, within 8 tiles of the drop point as far as
+  the picture reaches (about 5 tiles up and down, 12 or more across:
+  see the review below): his men
   (Germany's: see the review below), his tanks (Germany's, and Italy's
   read as Dragoons), his Battlecruisers and his fighters, as the
   eyes read them on the game screen (`foes.read`), and our allies' men
@@ -1914,6 +1916,19 @@ point its drop logged.
   never judged. The left side is now worked out from the right
   (`live.BOX_RUN`, 34 drawn pixels across). No recording held has the
   view there; the test moves trial 70's minimap.
+- **One picture shows about 5 tiles up and down** of the point it looks
+  at (4.4 to 5.6, as the view falls; 12 or more across), and the drop
+  zone is 8 tiles round: north and south of the picture his men are not
+  counted (the trade's bunkers, from the map, are), and Russia's men
+  standing there, still in its attack, read as gone, so the drop turned
+  home (found in the simulated game: 16 of Russia's men 6.6 tiles north
+  of the drop point). Before a drop turns home, where the minimap shows
+  the allies it is made with in the drop zone beyond both pictures
+  (four of their pixels or more: `DROP_BESIDE_PIXELS`), the camera
+  looks there as well and counts them (`allies_beside`; the minimap
+  says where to look, the camera counts). His men there are still not
+  counted: two more pictures a look would take about a second every
+  1.5 s. Whether they should be is a question for the owner.
 - **The real-picture test** of the circles round the map's buildings
   did not test them (the four men on Germany's buildings were out of
   reach anyway); it now reads a point among them, with and without the

@@ -3162,7 +3162,7 @@ VIEW_SLACK = 1.0               # tiles the minimap's view box may be off that vi
 
 
 def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
-              wait=0.25, tries=DROP_LOOK_TRIES):
+              wait=0.25, tries=DROP_LOOK_TRIES, centre=None):
     """The camera at the drop zone: the view moved so that the tile point
     comes to the free middle of the screen, a picture taken once it shows
     that view (as the minimap's view box says: the game moves the view a
@@ -3171,7 +3171,8 @@ def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
     (read_zone; `area`, a box of tiles, read instead of the circle round
     the point), with the time of the picture. None if no picture showed
     the view. `wait`: before the first picture; `tries`: pictures at most,
-    0.1 s apart."""
+    0.1 s apart; `centre`: the middle of the circle read, if not the point
+    looked at."""
     clear_modes(io)
     view = look(io, point[0], point[1], wait=wait)
     for _ in range(tries):
@@ -3180,14 +3181,14 @@ def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
         shown = live.view_shown(pic) if pic is not None else None
         if shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
                 abs(shown[1] - view[1]) <= VIEW_SLACK:
-            zone = read_zone(pic, view, point, mapdata, area)
+            zone = read_zone(pic, view, point, mapdata, area, centre)
             zone.at = at
             return zone
         io.sleep(0.1)
     return None
 
 
-def read_zone(pic, view, point, mapdata, area=None):
+def read_zone(pic, view, point, mapdata, area=None, centre=None):
     """What a picture of the drop zone shows within DROP_ZONE_REACH of the
     drop point (a tile point; `view` the picture's top-left tile), or
     inside `area` (a box of tiles: left, top, right, bottom) if one is
@@ -3196,8 +3197,13 @@ def read_zone(pic, view, point, mapdata, area=None):
     (eyes/foes.py: Germany's), and our allies' men, Russia's brown and
     the UK's teal (live.allies_seen); none of it in the circles round the
     buildings the map places (trial 70: Germany's buildings at Berlin
-    read as 3 to 5 of his men)."""
-    sx, sy = live.tile_xy(point[0], point[1], view)
+    read as 3 to 5 of his men). `centre`: the circle's middle, if not the
+    point looked at (a look beside the drop point counts what is in the
+    drop zone). One picture shows about 5 tiles up and down of the point
+    looked at (4.4 to 5.6, as the view falls) and 12 or more across, so
+    north and south of that the circle is not seen."""
+    centre = tuple(centre) if centre is not None else tuple(point)
+    sx, sy = live.tile_xy(centre[0], centre[1], view)
     reach = DROP_ZONE_REACH * live.TILE_PX
     skip = trial.buildings_on_view(mapdata, view)
 
@@ -3223,7 +3229,7 @@ def read_zone(pic, view, point, mapdata, area=None):
         fighters=sum(k for x, y, k in seen.flyers if near(x, y)),
         brown=sum(1 for x, y in allies.get("brown", ()) if free(x, y)),
         teal=sum(1 for x, y in allies.get("teal", ()) if free(x, y)),
-        unread=unread_near(pic, point, mapdata))
+        unread=unread_near(pic, centre, mapdata))
 
 
 # The enemies whose men the eyes do not read on the screen (eyes/foes.py
@@ -3580,7 +3586,9 @@ def fewest_to_go(st, why):
 # (the owner: "if Russia hits happens to dissipate that it should also
 # leave"), before the men are put down: once down, they are not fetched.
 DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
-                               # and our allies', count in the landing
+                               # and our allies', count in the landing (where
+                               # the camera's picture reaches: about 5 tiles up
+                               # and down, 12 or more across; read_zone)
 DROP_ALLIES_SEEN = 3           # of our allies' men seen in the drop zone: it is
                                # in their sight (one or two may be misread)
 DROP_RUSSIA_THERE = 3          # of Russia's men seen there at a look: its attack
@@ -3786,6 +3794,52 @@ def turn_home(io, st, words):
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
 
 
+UK = [2]                       # the UK (teal)
+DROP_BESIDE_PIXELS = 4         # of the allies' minimap pixels in the drop zone
+                               # beyond the pictures looked at: a look there (a
+                               # unit is drawn about three pixels across; a look
+                               # too many costs half a second)
+
+
+def allies_px(watch, picture, go):
+    """The minimap pixels of the allies a drop is made with: Russia's brown
+    (strictly, as drop_point takes it), and for Oslo the UK's teal too."""
+    if watch is None or picture is None:
+        return set()
+    out = set(watch.russia(picture) if hasattr(watch, "russia")
+              else watch.others(picture, RUSSIA))
+    if go and go[2] == "oslo":
+        out |= set(watch.others(picture, UK))
+    return out
+
+
+def in_picture(view, x, y):
+    """Whether a tile point is in the game view of a picture whose top-left
+    tile is `view`."""
+    sx, sy = live.tile_xy(x, y, view)
+    l, t, r, b = live.GAME_AREA
+    return l <= sx < r and t <= sy < b
+
+
+def allies_beside(st, look, zones):
+    """Where in the drop zone, beyond the pictures of `zones` (the looks
+    made), the minimap shows the allies the drop is made with: the middle
+    of their pixels there (a tile point), if DROP_BESIDE_PIXELS or more;
+    None if not. The minimap says where to look; the camera counts."""
+    px, py = st.drop_at
+    out = []
+    for c, r in allies_px(getattr(look, "watch", None), getattr(look, "picture", None),
+                          st.last_go):
+        x, y = live.from_drawn(c, r)
+        x, y = x / T, y / T
+        if (x - px) ** 2 + (y - py) ** 2 <= DROP_ZONE_REACH ** 2 and \
+                not any(z is not None and in_picture(z.view, x, y) for z in zones):
+            out.append((x, y))
+    if len(out) < DROP_BESIDE_PIXELS:
+        return None
+    return sum(p[0] for p in out) / len(out), sum(p[1] for p in out) / len(out)
+
+
 def drop_allies(go, zone):
     """The allies a drop is made with, seen in a look at its zone: Russia's
     men for Russia's word; for Oslo, Russia's and the UK's units (the
@@ -3902,6 +3956,17 @@ def drop_reflexes(io, st, mapdata):
         if drop_allies(st.last_go, far) >= left:
             st.russia_gone = 0          # (its front has moved on, not gone)
             return None
+        if st.russia_gone + 1 >= DROP_AGREE:
+            # (before they turn home: where the minimap shows the allies in
+            # the drop zone beyond both pictures, north or south of them,
+            # the camera looks there too; they count only if it sees them,
+            # the review of step 7b.3)
+            beside = allies_beside(st, look, (zone, far))
+            by = zone_look(io, st, mapdata, beside, label="drop-beside",
+                           centre=st.drop_at) if beside is not None else None
+            if by is not None and drop_allies(st.last_go, by) >= left:
+                st.russia_gone = 0
+                return None
         st.russia_gone += 1
         if st.russia_gone < DROP_AGREE:
             return None
