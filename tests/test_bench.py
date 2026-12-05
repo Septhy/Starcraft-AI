@@ -840,6 +840,38 @@ def test_a_drop_on_the_city_is_judged_at_the_city_s_own_place(tmp_path, monkeypa
         assert "24 marine against 30 marine" in fired(said)[0][1]
 
 
+def test_a_drop_on_the_city_aimed_again_was_looked_at_at_the_city_s_place(tmp_path,
+                                                                           monkeypatch):
+    """A Battlecruiser seen at the city moves a drop on the city under it,
+    and the line gives the new point: the look made at launch was at the
+    city's own place, though the camera, which moves two tiles at a step,
+    had its middle a tile off it."""
+    c = trial.place(trial.load_map(), "Berlin 1000")
+    home = (c["x"] / 32, c["y"] / 32)
+    assert home == (100.5, 89.0)
+    ship = [(norway.FREE_MIDDLE[0] + live.TILE_PX, norway.FREE_MIDDLE[1], 1)]
+    log = ("   0.00  playing Norway\n"
+           "   1.00  norway: 3 Dropships out, on key 5\n"
+           "   1.20  key 5\n"
+           "   1.40  key u\n"
+           "   1.50  click left %d,%d\n" % live.mm_point(*home)
+           + "   2.10  key u\n"
+           "   2.20  click left %d,%d\n" % live.mm_point(102.5, 89)
+           + "   2.50  norway: drop 1: 3 loaded Dropships fly to unload at 102, 89 for "
+           "Berlin 1000 (order; no Russian troops seen near: on the city; the drop zone: 0 of "
+           "his men, 0 tanks, 1 Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the "
+           "UK's seen: under a Battlecruiser; aimed again)\n")
+    path = drop_recording(str(tmp_path / "n1"), 40, log)
+    drop_eyes(monkeypatch, lambda i: view_at(101.5, 89) if i <= 7 else view_at(102, 89),
+              ships=lambda i: ship if i <= 7 else [])
+    said, counts = drop_probe(path)
+    assert eyes(said) == [
+        (2.0, "the drop zone at 100, 89, looked at as they were sent: 0 of his men, 0 tanks, "
+              "1 Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the UK's seen"),
+        (2.0, "the drop zone at 100, 89: aimed again to 102, 89, as the bot's line says"),
+        (4.0, "the drop zone at 102, 89: 0 of his men, " + NONE_ELSE)]
+
+
 def test_a_drop_is_reckoned_from_its_recorded_unload():
     """When a drop was sent, and from where, is read off the inputs before
     its line: the U and its click; from the full ones' place when a box
