@@ -3195,11 +3195,14 @@ def read_zone(pic, view, point, mapdata, area=None, centre=None):
     given (Oslo's, whose corners lie 8 to 12 tiles from its middle): his
     men, machines, Battlecruisers and fighters, as the eyes read them
     (eyes/foes.py: Germany's), and our allies' men, Russia's brown and
-    the UK's teal (live.allies_seen); none of it in the circles round the
-    buildings the map places (trial 70: Germany's buildings at Berlin
-    read as 3 to 5 of his men). `centre`: the circle's middle, if not the
-    point looked at (a look beside the drop point counts what is in the
-    drop zone). One picture shows about 5 tiles up and down of the point
+    the UK's teal (live.allies_seen); no men, tanks or fighters in the
+    circles round the buildings the map places (trial 70: Germany's
+    buildings at Berlin read as 3 to 5 of his men), and no Battlecruisers
+    in those round the map's wrecks only (his ships fly over his cities:
+    on a picture of Russia's trial 47, three over Berlin were inside a
+    building's circle). `centre`: the circle's middle, if not the point
+    looked at (a look beside the drop point counts what is in the drop
+    zone). One picture shows about 5 tiles up and down of the point
     looked at (4.4 to 5.6, as the view falls) and 12 or more across, so
     north and south of that the circle is not seen."""
     centre = tuple(centre) if centre is not None else tuple(point)
@@ -3217,7 +3220,7 @@ def read_zone(pic, view, point, mapdata, area=None, centre=None):
     def free(x, y):
         return near(x, y) and not any((x - cx) ** 2 + (y - cy) ** 2 <= r * r
                                       for cx, cy, r in skip)
-    seen = foes.read(pic, skip)
+    seen = foes.read(pic, skip, ship_skip=trial.wrecks_on_view(mapdata, view))
     allies = live.allies_seen(pic)
     ships = sorted(((x, y) for x, y, k in seen.bodies if near(x, y) for _ in range(k)),
                    key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
@@ -5946,6 +5949,17 @@ BOARD_WATCHED = ["Helsinki 400", "Kiruna 200", "Oslo 1000", "Narvik 200",
 FINLAND_BY = 150               # game seconds (2:30): Finland is to be clear by then
 
 
+def board_circles(mapdata):
+    """What Norway's board leaves out where the camera looks, as its drop
+    zone does (read_zone): every building the map places, for men, tanks
+    and fighters (Germany's at Berlin were read as his men while Norway
+    looked at a drop zone), and only the map's wrecks for Battlecruisers
+    (his ships fly over his cities: on a picture of Russia's trial 47,
+    three over Berlin lay inside a building's circle)."""
+    return {"skip_of": lambda cam: trial.buildings_on_camera(mapdata, cam),
+            "ship_skip_of": lambda cam: trial.wrecks_on_camera(mapdata, cam)}
+
+
 def board_facts(io, st):
     """What Norway knows without looking, for the board's line."""
     out = {"Finland": "clear" if st.finland_clear else
@@ -6044,9 +6058,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st, mapdata), round_of=trial.round_timer,
         schedule=timetable.load(), quick=True,     # (quick looks: home attacked)
-        # (the map's buildings are no men where the camera looks: Germany's
-        # at Berlin were read as his men while Norway looked at a drop zone)
-        skip_of=lambda cam: trial.buildings_on_camera(mapdata, cam))
+        **board_circles(mapdata))
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

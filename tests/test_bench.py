@@ -245,7 +245,7 @@ def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True):
     cam = (4000, 2000)
     monkeypatch.setattr(live, "camera_from_minimap", lambda pic: cam)
     monkeypatch.setattr(trial, "sense_fight", lambda pic, guess, lamps=(): (trial.CENTRED_AT, []))
-    monkeypatch.setattr(foes, "read", lambda pic, skip=(): reading or foes.Reading())
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(), ship_skip=None: reading or foes.Reading())
     if gun is not None:
         fx, fy = trial.screen_to_map(trial.CENTRED_AT[0], trial.CENTRED_AT[1], cam)
         g = (fx + gun * 32, fy)
@@ -331,7 +331,7 @@ def drop_eyes(monkeypatch, view, men=lambda i: [], allies=lambda i: {}, ships=la
     from eyes import foes
     monkeypatch.setattr(live, "view_shown", lambda pic: view(which(pic)))
     monkeypatch.setattr(live, "allies_seen", lambda pic, *a, **k: allies(which(pic)))
-    monkeypatch.setattr(foes, "read", lambda pic, skip=(): foes.Reading(
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(), ship_skip=None: foes.Reading(
         bodies=ships(which(pic)), soldiers=men(which(pic))))
     monkeypatch.setattr(trial, "buildings_on_view", lambda m, v, *a, **k: [])
     monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: (list(guns), list(guns)))

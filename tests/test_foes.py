@@ -1,5 +1,7 @@
 """What the enemy has on the screen (eyes/foes.py), on pictures from
-Russia's trials 43 to 45, and what the fleet does about it."""
+Russia's trials 43 to 47, Norway's 51, 61 and 62 and the reference
+recording (a game watched, at Berlin), and what the fleet does about
+it."""
 import os
 
 import numpy as np
@@ -50,6 +52,157 @@ def test_a_pack_of_enemy_fighters_and_a_striped_turret_are_not_ships():
     and were read as one at first; neither has the row of pods."""
     assert foes.read(picture("foes_fighters_trial44.jpg")).ships == 0
     assert foes.read(picture("foes_turret_trial43.jpg")).ships == 0
+
+
+def test_a_crowd_of_his_men_is_no_battlecruiser(monkeypatch):
+    """Norway's trial 61, Finland: some 25 of his men read as one
+    Battlecruiser in four pictures of five. A ship's paint sits on its
+    hull, steel plates of a cool, violet grey; his men carry as much
+    paint on dark armour, with no hull round it. Without the hull's
+    floor the crowd reads as the ship it was taken for."""
+    pic = picture("foes_clump_trial61.jpg")
+    seen = foes.read(pic)
+    floor = foes.HULL_LEAST
+    monkeypatch.setattr(foes, "HULL_LEAST", 0)          # the eye as it was
+    was = foes.read(pic)
+    assert seen.ships == 0 and was.ships == 1
+    x, y, _ = was.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) * 10 < floor
+
+    def in_box(reading):                                # (where the ship was read)
+        return sum(k for mx, my, k in reading.soldiers
+                   if abs(mx - x) <= foes.SHIP_BOX[0] and abs(my - y) <= foes.SHIP_BOX[1])
+    assert in_box(seen) >= 3 and in_box(was) == 0       # men, read as men
+    assert seen.men >= was.men + 3
+
+
+def test_the_map_s_wrecks_are_no_battlecruisers(monkeypatch):
+    """Norway's trial 62, Finland: the wreck by the factory there (the
+    map's "Crashed Norad II", given to Germany, in his red) read as one
+    of his Battlecruisers: red panels on a grey hull, and a row of
+    lights. Its grey is no ship's hull, and no ship is read on the map's
+    wrecks at all: either alone keeps it out."""
+    m = trial.load_map()
+    pic = picture("foes_wreck_trial62.jpg")
+    wrecks = trial.wrecks_on_view(m, live.view_shown(pic))
+    assert len(wrecks) == 1
+    assert foes.read(pic).ships == 0 and foes.read(pic, ship_skip=wrecks).ships == 0
+    floor = foes.HULL_LEAST
+    monkeypatch.setattr(foes, "HULL_LEAST", 0)          # without the hull's floor
+    was = foes.read(pic)
+    assert was.ships == 1                               # (as it was read then)
+    x, y, _ = was.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) * 10 < floor
+    assert foes.read(pic, ship_skip=wrecks).ships == 0  # the wreck's circle
+    cam = live.camera_from_minimap(pic)                 # (the board's and the fleet's form)
+    assert foes.read(pic, ship_skip=trial.wrecks_on_camera(m, cam)).ships == 0
+
+
+def test_the_map_data_holds_its_thirteen_wrecks():
+    """replay_tools/mapdata.py: the map's wrecks (unit 126), thirteen,
+    twelve of them by a city's factory (within a tile of one of the
+    map's twelve "Factory" places, one by each), each a structure of the
+    one side it is given to: the one by Finland's factory (Factory 10)
+    Germany's."""
+    m = trial.load_map()
+    assert len(m["wrecks"]) == 13
+    owners = [[slot for slot, side in m["slots"].items()
+               if tuple(w) in {tuple(p) for p in side["structures"]}] for w in m["wrecks"]]
+    assert all(len(o) == 1 for o in owners)
+    factories = [p for p in m["places"] if p["name"].startswith("Factory ")]
+
+    def by(w):
+        return [f["name"] for f in factories
+                if (w[0] - f["x"]) ** 2 + (w[1] - f["y"]) ** 2 <= live.TILE_PX ** 2]
+    near = [by(w) for w in m["wrecks"]]
+    assert len(factories) == 12 and sum(1 for n in near if n) == 12
+    assert sorted(n[0] for n in near if n) == sorted(f["name"] for f in factories)
+    assert owners[near.index(["Factory 10"])] == ["0"]
+    assert trial.wrecks_on_view({"slots": {}}, (100, 30)) == []     # (map data without them)
+
+
+def test_battlecruisers_over_his_city_show_their_hull():
+    """Russia's trial 47: three of his Battlecruisers over Berlin, their
+    body over a building of his. Their hull is plain to see, some ten
+    times the floor, and no wreck is near. The circles round the map's
+    buildings leave them out unless ships are given circles of their own
+    (as Norway's drop zone gives them: the wrecks')."""
+    m = trial.load_map()
+    pic = picture("foes_ships_over_berlin_trial47.jpg")
+    seen = foes.read(pic)
+    assert seen.ships == 3 and len(seen.bodies) == 1
+    x, y, _ = seen.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) >= 8 * foes.HULL_LEAST
+    view = live.view_shown(pic)
+    assert trial.wrecks_on_view(m, view) == []
+    builds = trial.buildings_on_view(m, view)
+    assert foes.read(pic, builds).ships == 0
+    assert foes.read(pic, builds, ship_skip=[]).bodies == seen.bodies
+
+
+def test_a_ship_left_out_by_a_circle_still_shows_that_ships_are_there():
+    """Trial 45: three bodies of his Battlecruisers, only one of them
+    showing the row of pods (365, 560). With that one inside a circle
+    (our own buildings' lamps, a wreck) the other two are still read:
+    the ship left out, with its hull and its row, shows that ships are
+    in the picture."""
+    pic = picture("foes_ships_trial45.jpg")
+    assert [b[:2] for b in foes.read(pic).bodies] == [(218, 405), (354, 342), (365, 560)]
+    seen = foes.read(pic, ship_skip=[(365, 560, 60)])
+    assert [b[:2] for b in seen.bodies] == [(218, 405), (354, 342)]
+    assert foes.read(pic, ship_skip=[(365, 560, 60), (218, 405, 60), (354, 342, 60)]).ships == 0
+
+
+def test_his_tanks_at_berlin_are_no_battlecruisers(monkeypatch):
+    """The reference recording, Berlin: packs of his tanks (a red dome on
+    a pale grey hull) carry a ship's red paint in as many blocks, three
+    domes in a row as a ship's pods, and their grey counts as a ship's
+    plates (2,000 to 3,000 round them). What tells them is the lower rim
+    of each dome, a flat crescent of paint: two or more in a pack of
+    tanks, one at most on a ship (foes.TANK_PACK)."""
+    pic = picture("foes_tank_packs_reference.jpg")
+    seen = foes.read(pic)
+    monkeypatch.setattr(foes, "TANK_PACK", 99)          # without the crescents
+    was = foes.read(pic)
+    assert seen.ships == 0 and was.ships == 3
+    view = foes._view(pic)
+    assert all(foes.hull(view, x, y) >= 2000 for x, y, _ in was.bodies)   # (2,031 and 2,918)
+
+
+def test_a_pack_of_his_scouts_beside_his_ships_is_no_battlecruiser(monkeypatch):
+    """The reference recording: his Battlecruisers over his city, and off
+    to the right a pack of his Scouts, whose paint makes a ship's blocks
+    with some grey round them (467 plates) but no row of pods. A body
+    without the row is a ship only with a full hull round it
+    (foes.NO_ROW_HULL): the ships are read, and the Scouts as fighters."""
+    pic = picture("foes_scouts_beside_ships_reference.jpg")
+    seen = foes.read(pic)
+    monkeypatch.setattr(foes, "NO_ROW_HULL", 0)         # without the floor
+    was = foes.read(pic)
+
+    def scouts(bodies):
+        return [b for b in bodies if abs(b[0] - 1860) <= 100 and abs(b[1] - 92) <= 60]
+    assert {(1287, 129), (1575, 133)} <= {b[:2] for b in seen.bodies}
+    assert scouts(seen.bodies) == [] and len(scouts(was.bodies)) == 1
+    assert len(scouts(seen.flyers)) == 2 and scouts(was.flyers) == []
+
+
+def test_the_hull_floor_lies_between_a_crowd_with_a_row_and_the_faintest_ship(monkeypatch):
+    """The floor of hull plates (foes.HULL_LEAST) lies above a crowd of
+    his men on a beacon's blue glow in Norway's trial 51, three of their
+    pads in a row (104 plates round them), and no higher than the
+    faintest Battlecruiser held, a body whose middle falls on a building
+    beside the ship (189, the reference recording)."""
+    crowd = picture("foes_crowd_row_trial51.jpg")
+    faint = picture("foes_faint_ship_reference.jpg")
+    assert foes.read(crowd).ships == 0 and foes.read(faint).bodies == [(1048, 117, 1)]
+    floor = foes.HULL_LEAST
+    monkeypatch.setattr(foes, "HULL_LEAST", 104)        # (as low as the crowd's)
+    x, y, _ = foes.read(crowd).bodies[0]
+    assert foes.hull(foes._view(crowd), x, y) == 104
+    monkeypatch.setattr(foes, "HULL_LEAST", 190)        # (one above the ship's)
+    assert foes.read(faint).ships == 0
+    assert foes.hull(foes._view(faint), 1048, 117) == 189 and 104 < floor <= 189
 
 
 def test_anything_that_is_not_a_whole_screen_reads_as_nothing():

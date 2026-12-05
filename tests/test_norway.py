@@ -1353,10 +1353,11 @@ def eyes_on(monkeypatch):
             if u.get("side") == side and not u["inside"] and 0 < x < 1920 and 40 < y < 760:
                 yield u["kind"], x, y
 
-    def read(s, skip=()):
+    def read(s, skip=(), ship_skip=None):
         out = {"battlecruiser": [], "marine": [], "fighter": [], "tank": []}
         for kind, x, y in (on_view(s, "his") if isinstance(s, Snap) else ()):
-            if not any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in skip):
+            left_out = ship_skip if kind == "battlecruiser" and ship_skip is not None else skip
+            if not any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in left_out):
                 out[kind if kind in out else "marine"].append((x, y, 1))
         return foes.Reading(out["battlecruiser"], out["marine"], out["fighter"],
                             [(x, y, k, "Germany") for x, y, k in out["tank"]])
@@ -3067,11 +3068,11 @@ def test_the_dropships_leave_before_the_zone_is_looked_at_and_are_aimed_again(mo
     sent_when = []
     read = foes.read
 
-    def reading(pic, skip=()):
+    def reading(pic, skip=(), ship_skip=None):
         sent_when.append(len([o for o in w.orders if o[0] == "unload"]))
         for i in range(3):                  # (in the game they are still flying,
             w.units[i]["cargo"] = 8         # loaded: the fake puts men down at once)
-        return read(pic, skip)
+        return read(pic, skip, ship_skip)
     monkeypatch.setattr(foes, "read", reading)
     norway.cycle_step(w, front, m, st, "pic")
     unloads = [o for o in w.orders if o[0] == "unload"]
@@ -3619,12 +3620,12 @@ def test_a_drop_aimed_again_under_a_battlecruiser_watches_russia_where_it_looks(
                         inside=False, side="his"))
     read = foes.read
 
-    def reading(pic, skip=()):
+    def reading(pic, skip=(), ship_skip=None):
         for i in (0, 1):                # (still flying, loaded)
             w.units[i]["cargo"] = 8
         for u in w.units[3:19]:
             u["inside"] = True
-        return read(pic, skip)
+        return read(pic, skip, ship_skip)
     monkeypatch.setattr(foes, "read", reading)
     st.go = ("Berlin 1000", w.t, "gone east")
     w.sleep(norway.GO_DELAY + 1)
@@ -4049,6 +4050,24 @@ def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings(monk
     st.drop_men = 0                                 # nobody aboard, none of ours seen
     his.brown = 0
     assert norway.zone_trade(st, his, 1.0)[:2] == (0.0, "no men of ours")
+
+
+def test_the_drop_zone_reads_his_battlecruisers_over_his_buildings():
+    """Step 7b.4: his ships fly over his cities, and the circles round the
+    map's buildings, which keep their red from being read as his men,
+    took in the ships above them too (and the ships' paint left over was
+    read as men). A picture of Russia's trial 47 at Berlin: three
+    Battlecruisers over a building of his. The drop zone leaves out only
+    the map's wrecks for ships (the hull the eyes look for, eyes/foes.py,
+    keeps his men and the wrecks out besides); his men are still left
+    out on the buildings (the test above)."""
+    m = trial.load_map()
+    pic = Image.open("tests/data/foes_ships_over_berlin_trial47.jpg").convert("RGB")
+    view = live.view_shown(pic)
+    old = foes.read(pic, trial.buildings_on_view(m, view))  # (as the drop zone read them:
+    assert old.ships == 0 and old.men > foes.read(pic).men  # their paint taken for men)
+    zone = norway.read_zone(pic, view, (108.0, 97.0), m)    # (a drop point by them)
+    assert len(zone.ships) == 3 and zone.men == foes.read(pic).men
 
 
 def test_the_wait_keeps_off_a_gun_that_stands_unseen(monkeypatch):

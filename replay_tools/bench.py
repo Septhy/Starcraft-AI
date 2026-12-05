@@ -483,7 +483,12 @@ def probe_air(fights, frames, picture, watch, mapdata):
                 if found is not None and (found[0] - trial.CENTRED_AT[0]) ** 2 + \
                         (found[1] - trial.CENTRED_AT[1]) ** 2 <= trial.TRACK_KEEP ** 2:
                     fleet = found
-                seen = foes.read(pic, lamps)
+                if hasattr(trial, "wrecks_on_camera"):
+                    # (as the bot: no Battlecruiser on the map's wrecks)
+                    seen = foes.read(pic, lamps,
+                                     ship_skip=lamps + trial.wrecks_on_camera(mapdata, cam))
+                else:
+                    seen = foes.read(pic, lamps)
                 if tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
                     # (as the bot: on a whole screen his men are those the
                     # eyes named, not every patch of his colour)
