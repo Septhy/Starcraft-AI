@@ -1957,7 +1957,11 @@ point its drop logged.
   home still loaded) was aimed behind Russia's front near Oslo, as
   Russia's word is, and counted only Russia's men at launch: the word
   it is made for was taken as "again". It is now the word before
-  (`made_for`): Oslo itself, with the UK's units counted.
+  (`made_for`): Oslo itself, with the UK's units counted. It also went
+  while Oslo was attacked even with his Battleships there and none of
+  our allies (the owner: "otherwise don't get involved in defending
+  Oslo"); now it does not (`oslo_kept_out`), and goes if our allies are
+  seen there again while the attack lasts.
 
 ## 4 December 2026: Oslo with Germany's Battleships
 

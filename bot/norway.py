@@ -4150,9 +4150,10 @@ def cycle_step(io, watch, mapdata, st, picture):
     if st.cycle == "home":
         if st.go is None and st.came_full >= CAME_FULL and st.last_go and \
                 not st.redrop and not st.turned_back and \
-                (st.last_go[2] != "oslo" or oslo_attacked(st)):
+                (st.last_go[2] != "oslo" or oslo_attacked(st) and not oslo_kept_out(st, now)):
             # (trial 70: the nine came home with every man still aboard;
-            # not those that came home with their men on purpose)
+            # not those that came home with their men on purpose; for Oslo,
+            # not while his Battleships are there with none of our allies)
             st.redrop = True
             st.go = (st.last_go[0], now, "again")
             io.log(f"norway: the Dropships came home still loaded: the last "
@@ -5797,6 +5798,14 @@ def oslo_believed(st, now):
     Oslo now, by the looks."""
     return (now - st.oslo_ships_at <= OSLO_SHIPS_KEEP,
             now - st.oslo_allies_at <= OSLO_ALLIES_KEEP)
+
+
+def oslo_kept_out(st, now):
+    """His Battleships believed at Oslo with none of our allies' units:
+    Norway keeps out of Oslo (the owner: "otherwise don't get involved in
+    defending Oslo"), a drop made again for it too."""
+    ships, allies = oslo_believed(st, now)
+    return ships and not allies
 
 
 def oslo_words(st, now):

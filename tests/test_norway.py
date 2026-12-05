@@ -3557,6 +3557,28 @@ def test_a_drop_made_again_for_oslo_goes_to_oslo_itself(monkeypatch):
     assert any("(again; on the city;" in l for l in w.lines)
 
 
+def test_a_drop_made_again_for_oslo_keeps_out_while_his_battleships_are_there_alone(monkeypatch):
+    """The owner: "it must make sure teal or brown participate - otherwise
+    don't get involved in defending Oslo". Dropships home still loaded
+    from a drop at Oslo do not go again while his Battleships are believed
+    there with none of our allies' units; with our allies there again,
+    they do."""
+    m, w, st, watch = oslo_flight(monkeypatch)
+    home_again(w, watch, m, st)
+    st.home_attack = (norway.OSLO, (89.5, 54.0))         # (Oslo still attacked)
+    st.oslo_ships_at, st.oslo_allies_at = w.t, -1e9      # his Battleships there alone
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):                                    # (full, as they were found)
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.go is None and st.cycle == "home" and not st.redrop
+    assert not any("came home still loaded" in l for l in w.lines)
+    st.oslo_allies_at = w.t                             # our allies there again
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.drop_at == (89.5, 54.0)
+
+
 def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monkeypatch):
     """What is not seen is no opening, so a drop waiting by a zone that
     nobody of ours could see any more waited out the whole DROP_WAIT_MOST
