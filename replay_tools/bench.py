@@ -596,7 +596,7 @@ ZONE_IN_VIEW = (3.0, 1.0)      # tiles across and down from the middle of the fr
                                # recorded picture is taken for a look at the drop zone
 
 
-def zone_seen(pic, point, mapdata, secs):
+def zone_seen(pic, point, mapdata, secs, centre=None):
     """The drop zone round a tile point read off a recorded picture as
     the bot's look at it reads it (norway.read_zone), if the picture's
     view (its minimap's box) has the point within ZONE_IN_VIEW of the
@@ -612,7 +612,8 @@ def zone_seen(pic, point, mapdata, secs):
     if abs(sx - mx) > ZONE_IN_VIEW[0] * live.TILE_PX or \
             abs(sy - my) > ZONE_IN_VIEW[1] * live.TILE_PX:
         return None
-    zone = norway.read_zone(pic, view, point, mapdata)
+    zone = norway.read_zone(pic, view, point, mapdata, centre=centre) if centre is not None \
+        else norway.read_zone(pic, view, point, mapdata)
     zone.at = secs
     return zone
 
@@ -646,8 +647,8 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     if zoned:
         # (a look the code under test makes elsewhere: what the recorded
         # picture of the moment shows there, if it shows it)
-        norway.zone_look = lambda io_, st_, m_, point, label="", keep=False: \
-            zone_seen(io_.pic, point, m_, io_.t)
+        norway.zone_look = lambda io_, st_, m_, point, label="", keep=False, **k: \
+            zone_seen(io_.pic, point, m_, io_.t, k.get("centre"))
     try:
         for drop in fights["drops"]:
             probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, counts)
