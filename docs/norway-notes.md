@@ -2752,10 +2752,27 @@ jobs take), and two looks running on two bars would name a standing
 building gone and, since this step, send an SCV to rebuild it. Tried
 on these recordings with looks at uneven gaps (1.5 to 4 s, drawn at
 random): a false sign in about one game in twenty; with gaps on the
-bars' own beat one in ten. Nothing is changed in the play for it (no
-false sign was seen, and the rule is the owner's row). A proposal:
-"gone" only when every look over 12 s says so, three looks at the
-least (a lost building stays lost; the bars are over a place for
-under a second at a time): none in 2,000 tries at any gap. The bench
-cannot show this by itself, because the recordings do not hold when
-the live board looked.
+bars' own beat one in ten. The proposal that came of it: "gone"
+only when every look over 12 s says so, three looks at the least (a
+lost building stays lost; the bars are over a place for under a second
+at a time): none in 2,000 tries at any gap. The bench cannot show this
+by itself, because the recordings do not hold when the live board
+looked.
+
+**Taken, 5 December 2026, as a proposal for the owner.** A false sign
+now does harm: it stops the marines and sends an SCV to build a second
+Barracks (or Starport, or Command Center) beside one that stands, and
+says so to the allies. The three "is gone" signs are now believed as
+the board's `Held` facts, as the "under attack" bars already are:
+every look over `GONE_HOLD` = 12 s must show none of our colour there,
+`GONE_LOOKS` = 3 looks at the least (`Held` took a `least` for it; the
+board's other situations, and Russia's, are believed on two looks in a
+row as before). A building really lost is named about 12 s later than
+before; a rebuild takes a minute and more, and the Barracks and the
+Starport have their own sign besides (three reads of their buttons).
+The table's rows say so. Tests: `tests/test_board.py`,
+`test_a_held_fact_needs_its_hold_and_its_least_looks` and
+`test_a_building_is_named_gone_only_once_every_look_over_its_hold_shows_none`
+(bars on two looks running, and on three 2.6 s apart, name nothing; a
+building gone at every look is named at 12 s; a look that shows ours
+starts it again; two looks 12 s apart are not enough).

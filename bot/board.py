@@ -97,30 +97,44 @@ class Fact:
 
 class Held(Fact):
     """A fact believed once every look over at least `hold` seconds has
-    said it: the look that first showed the change and each one after.
-    With looks `hold` apart that is two looks in a row, as a Fact; looks
-    in between make it surer, not quicker (the game's "under attack"
-    bars sweep past our buildings for a second or two)."""
+    said it: the look that first showed the change and each one after,
+    and at least `least` looks in all. With looks `hold` apart and
+    `least` 2 that is two looks in a row, as a Fact; looks in between
+    make it surer, not quicker (the game's "under attack" bars sweep
+    past our buildings for a second or two)."""
 
-    def __init__(self, value=None, hold=ATTACK_HOLD):
+    def __init__(self, value=None, hold=ATTACK_HOLD, least=2):
         super().__init__(value)
-        self.hold, self.first = hold, None
+        self.hold, self.least, self.first, self.agreed = hold, least, None, 0
 
     def offer(self, value, now):
         if value == self.value:
-            self.offered, self.first = _NOTHING, None
+            self.offered, self.first, self.agreed = _NOTHING, None, 0
             return False
         if self.offered is not _NOTHING and self.offered == value:
-            if now - self.first < self.hold - 1e-6:
+            self.agreed += 1
+            if now - self.first < self.hold - 1e-6 or self.agreed < self.least:
                 return False
-            self.value, self.since, self.offered, self.first = value, now, _NOTHING, None
+            self.value, self.since, self.offered = value, now, _NOTHING
+            self.first, self.agreed = None, 0
             return True
-        self.offered, self.first = value, now
+        self.offered, self.first, self.agreed = value, now, 1
         return False
 
     def up(self, now):
         """True if a change waits and its hold is up: a look now decides it."""
-        return self.first is not None and now - self.first >= self.hold - 1e-6
+        return (self.first is not None and now - self.first >= self.hold - 1e-6
+                and self.agreed + 1 >= self.least)
+
+
+def _alarm(test):
+    """What a situation's test is believed by: a Fact (two looks in a
+    row), or a Held one for a test that carries its own `hold` (seconds)
+    and `least` (looks)."""
+    hold = getattr(test, "hold", None)
+    if hold is None:
+        return Fact()
+    return Held(None, hold=hold, least=getattr(test, "least", 2))
 
 
 def _plain(name):
@@ -232,7 +246,8 @@ class Board:
         is followed from the start (others join once our men stand there).
         `facts`: gives the bot's own knowledge as {name: words}.
         `situations`: (name, test) pairs, test(board) giving words while
-        the situation holds, else None. `round_of`: the round's countdown
+        the situation holds, else None (believed on two looks in a row, or
+        as a Held fact if the test carries a `hold` and a `least`). `round_of`: the round's countdown
         for a game clock. `skip_of`: screen circles for a camera that hold
         our own buildings (their lamps are not the enemy); `wrecks_of`:
         those round the map's wrecks, where no Battlecruiser is read (a
@@ -275,7 +290,7 @@ class Board:
         self.outline = None             # the view's rectangle at the last look
         self.holders, self.attacked, self.losing = {}, {}, {}
         self.present = set()            # (city, side) standing there now
-        self.alarms = {name: Fact() for name, _ in self.situations}
+        self.alarms = {name: _alarm(test) for name, test in self.situations}
         self.sights = {}                # city -> what kinds were seen there
         self.seen = {}                  # city -> (when, the reading there)
         self.history = []               # (when, our men a city, the supply used)

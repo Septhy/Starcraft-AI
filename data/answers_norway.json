@@ -111,7 +111,7 @@
       "kind": "once",
       "sign": "starport_lost",
       "failure_of": "Murmansk",
-      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered, each read looked at until the game had answered (up to 0.45 s) (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
+      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered, each read looked at until the game had answered (up to 0.7 s) (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
       "answer": [
         {
           "do": "set",
@@ -143,7 +143,7 @@
       "kind": "once",
       "sign": "barracks_lost",
       "failure_of": "marines",
-      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered, each read looked at until the game had answered (up to 0.45 s); or the board's 'the Barracks is gone' (none of our colour where it stood, two looks).",
+      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered, each read looked at until the game had answered (up to 0.7 s); or the board's 'the Barracks is gone' (none of our colour where it stood at every look over 12 s, three at the least).",
       "answer": [
         {
           "do": "stop",
@@ -182,7 +182,7 @@
       "kind": "once",
       "sign": "cc_lost",
       "failure_of": "Command Center landing",
-      "known_by": "Down by Kiruna: the board's 'the Command Center is gone' (none of our colour where it came down, two looks). Nothing clicks or keys it once it is down, so the board is the only sign; while it flies nothing can tell.",
+      "known_by": "Down by Kiruna: the board's 'the Command Center is gone' (none of our colour where it came down at every look over 12 s, three at the least). Nothing clicks or keys it once it is down, so the board is the only sign; while it flies nothing can tell.",
       "answer": [
         {
           "do": "set",

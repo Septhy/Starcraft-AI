@@ -841,3 +841,62 @@ def test_the_trouble_signs_of_phase_0_that_were_missing():
     assert starport(b) is None
     looks(b, screen(buildings=home), 80.0)
     assert starport(b).startswith("none of our colour where it stood")
+
+
+def test_a_held_fact_needs_its_hold_and_its_least_looks():
+    h = board.Held(None, hold=0.0, least=3)
+    assert not h.offer("x", 0.0) and not h.offer("x", 1.0)     # two looks
+    assert h.offer("x", 2.0) and h.value == "x"                # the third
+    h = board.Held(None, hold=12.0, least=3)
+    assert not h.offer("x", 0.0) and not h.up(12.0)            # a look then: the second
+    assert not h.offer("x", 12.0) and h.up(12.5)               # its hold, two looks
+    assert h.offer("x", 13.0) and h.value == "x"               # the third decides
+    h = board.Held(False)                                      # the attacks' as before
+    assert not h.offer(True, 0.0) and h.up(board.ATTACK_HOLD) and h.offer(True, board.ATTACK_HOLD)
+
+
+def test_a_building_is_named_gone_only_once_every_look_over_its_hold_shows_none():
+    """The bench over the recordings held (5 December 2026): the game's
+    bars on the minimap (the frame closing in on a place) hide our colour
+    at a standing building for a picture or two, a few times 2.6 s apart.
+    Two looks that fell on bars named the building gone, and its rebuild
+    started by a building that stands. Norway's "is gone" signs are
+    believed only once every look over GONE_HOLD seconds, GONE_LOOKS of
+    them at least, has shown none of ours there; its other situations on
+    two looks in a row, as before."""
+    m = trial.load_map()
+    ns = norway.State()
+    m, b, home = setup(m, situations=norway.board_situations(ns, m))
+    name = "the Barracks is gone"
+    assert isinstance(b.alarms[name], board.Held)
+    assert (b.alarms[name].hold, b.alarms[name].least) == (norway.GONE_HOLD, norway.GONE_LOOKS) == (12.0, 3)
+    assert not isinstance(b.alarms["the Dropships did not come back"], board.Held)
+    ns.landed.add("Barracks")
+    ns.at["Barracks"] = (140.0, 33.0)
+    xy = (140 * T, 33 * T)
+    there, none = screen(buildings=home, ours=[xy]), screen(buildings=home)
+
+    def named(picture, t):
+        return [l for l in b.look(picture, t) if l.startswith(f"board: {name}:")]
+    assert not named(there, 100.0)
+    # bars over it on two looks in a row, then on three looks 2.6 s apart: nothing
+    assert not named(none, 101.5) and not named(none, 103.0)
+    assert not named(there, 104.5)
+    assert not named(none, 106.0) and not named(none, 108.6) and not named(none, 111.2)
+    assert not named(there, 112.7) and b.alarms[name].value is None
+    # gone: every look shows none of ours; named once 12 s of them have
+    t = 120.0
+    for i in range(8):
+        assert not named(none, t + i * board.EVERY)                # up to 10.5 s
+    assert named(none, t + 12.0) == [f"board: {name}: none of our colour where it stood (140, 33)"]
+    assert b.alarms[name].value
+    # a look that shows ours between starts it again; and two looks 12 s
+    # apart are not enough
+    ns.at["Barracks"] = (141.0, 33.0)
+    b.alarms[name] = board.Held(None, hold=norway.GONE_HOLD, least=norway.GONE_LOOKS)
+    assert not named(none, 200.0) and not named(screen(buildings=home, ours=[(141 * T, 33 * T)]), 210.0)
+    assert not named(none, 211.5) and not named(none, 223.4)
+    assert named(none, 223.5)
+    b.alarms[name] = board.Held(None, hold=norway.GONE_HOLD, least=norway.GONE_LOOKS)
+    assert not named(none, 300.0) and not named(none, 312.0)  # two looks only
+    assert named(none, 313.0)

@@ -7685,6 +7685,7 @@ def board_situations(st, mapdata=None):
             if b.under_view((x, y), GONE_REACH) or b.count_near("own", (x, y), GONE_REACH):
                 return None
             return f"none of our colour where it stood ({int(x) // T}, {int(y) // T})"
+        test.hold, test.least = GONE_HOLD, GONE_LOOKS   # (believed as the board's Held)
         return test
 
     return [("Finland", finland), ("the Dropships did not come back", not_back),
@@ -7696,6 +7697,11 @@ def board_situations(st, mapdata=None):
 BACK_SHARE = 0.5               # of the Dropships that flew, this share or fewer
                                # back on the key: they did not come back
 GONE_REACH = 2                 # minimap pixels round a building's middle looked at
+GONE_HOLD = 12.0               # seconds over which every look must have shown none of
+GONE_LOOKS = 3                 # our colour there, and at least so many looks: the
+                               # game's bars on the minimap (the frame closing in on a
+                               # place) hide a standing building for a picture or two,
+                               # a few times 2.6 s apart (the bench, 5 December 2026)
 
 
 def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
