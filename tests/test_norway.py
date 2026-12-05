@@ -1305,6 +1305,11 @@ def eyes_on(monkeypatch):
     monkeypatch.setattr(live, "placing_shown", lambda s: s.card == "blank")
     monkeypatch.setattr(live, "cancel_shown", lambda s: s.card == "blank" and s.cancel)
     monkeypatch.setattr(live, "building_card", lambda s: s.card == "building")
+    # (a building standing with its queue full: the first button empty, the
+    # rally point and Cancel; and a picture that came back black)
+    monkeypatch.setattr(live, "full_queue_shown", lambda s: s.card == "blank"
+                        and s.cancel and getattr(s, "rally", False))
+    monkeypatch.setattr(live, "unreadable", lambda s: getattr(s, "black", False))
     monkeypatch.setattr(live, "frames_shown",
                         lambda s: len(s.kinds) if len(s.kinds) >= 2 else 0)
     monkeypatch.setattr(live, "frames_like",
@@ -5274,9 +5279,41 @@ class BuildWorld(World):
         self.keys_fail = True           # a key other than Esc or a number with a
                                         # building being built selected fails the
                                         # test (off: it does nothing, as in the game)
+        self.hands = dict(self.HANDS)   # the seconds the hands take over an input
+                                        # before the game has it (None: none, as
+                                        # the World had it before the fourth review)
+        self.marine_time = None         # seconds the Barracks takes for a marine,
+                                        # queued five at most (None: out at once)
+        self.marine_queue = []          # when each marine in the making is out
+        self.black_until = -1e9         # every picture comes back black until then
 
     def game(self):
         return self.t * trial.COUNTDOWN_RATE + self.game0
+
+    # -- the hands' time (the fourth review of step 7b.5): hands/win.py takes
+    # about 0.19 s over a box before the button is let go, 0.06 s over a
+    # click, 0.12 s over a click with a key held, 0.04 s before the second
+    # key of two; a key alone is down at once. The game has the input only
+    # then, and the screen shows what it selected `lag` after that.
+    HANDS = {"drag": 0.19, "click": 0.06, "click_with": 0.12, "combo": 0.04, "key": 0.0}
+
+    def _hand(self, name, give):
+        if not self.hands:
+            return give()
+        self.sleep(self.hands[name])
+        end = self.t
+        try:
+            return give()
+        finally:
+            self.t = max(end, self.t - self.hands[name]) if self.hands[name] else self.t
+
+    def _queued(self, kind):
+        """How many units a standing building has in its queue."""
+        if kind == "Starport":
+            return len(self.queue)
+        if kind == "Barracks":
+            return len(self.marine_queue)
+        return 0
 
     # -- the screen shown late (lag_buildings): what was selected, the
     # card's mode and what was in the air, and when
@@ -5326,6 +5363,9 @@ class BuildWorld(World):
 
     def sleep(self, s):
         super().sleep(s)
+        while self.marine_queue and self.marine_queue[0] <= self.t:
+            self.marine_queue.pop(0)
+            self._marine_out()
         g = self.game()
         while self.taxes and self.taxes[0][0] <= g:
             self.money += self.taxes.pop(0)[1]
@@ -5388,6 +5428,14 @@ class BuildWorld(World):
                 (s.building in self.unfinished or
                  (s.building == "Starport" and self.addon_until is not None)):
             s.card, s.cancel = "blank", True    # only Cancel shows
+        elif mode is None and not s.sel and s.building in self.buildings and \
+                s.building not in flying and self._queued(s.building) >= 5:
+            # (its queue full: the unit's button is gone; the rally point
+            # and Cancel show: the owner's picture of the Starport with five)
+            s.card, s.cancel, s.rally = "blank", True, True
+        if self.t < self.black_until:   # (the capture came back black)
+            s.black, s.card, s.cancel, s.rally = True, "black", False, False
+            s.sel, s.kinds, s.building = [], [], None
         return s
 
     def shot(self, label, keep=True):
@@ -5455,9 +5503,11 @@ class BuildWorld(World):
         if held == "ctrl" and y <= 760 and self.mode is None and \
                 self._unit_at(x, y) is None:    # (Ctrl+click on a building: it)
             tx, ty = self._tile(x, y)
+            now, self.t = self.t, self.t - 0.1      # (shown with the click itself)
             for kind, (tile, _) in self.unfinished.items():
                 if tile[0] <= tx < tile[0] + 4 and tile[1] <= ty < tile[1] + 3:
                     self.sel, self.building = [], kind
+            self.t = now
 
     def _click(self, x, y, button="left"):
         if button == "left" and (x, y) == tuple(norway.LAND_BUTTON):
@@ -5586,6 +5636,15 @@ class BuildWorld(World):
             self.money -= 50
             self.scv_queue.append(max([self.t] + self.scv_queue) + self.SCV_TIME)
             return
+        if name == "m" and standing and self.building == "Barracks" and \
+                self.marine_time is not None:
+            self.keys.append(name)
+            self.t += 0.05
+            if len(self.marine_queue) < 5 and self.money >= 50:
+                self.money -= 50
+                self.marine_queue.append(max([self.t] + self.marine_queue)
+                                         + self.marine_time)
+            return
         if name == "d" and self.building == "Starport" and not self.sel and \
                 (self.building in self.flying or (self.need_tower and not self.port_tower)):
             self.keys.append(name)
@@ -5621,6 +5680,14 @@ class BuildWorld(World):
             self.sel, self.building = was[1], was[2]
         self.t = now
 
+    def _marine_out(self):
+        if "Barracks" not in self.buildings:
+            return
+        at = self.rallies.get("Barracks") or self.buildings["Barracks"]
+        k = sum(u["kind"] == "marine" for u in self.units)
+        self.units.append(dict(kind="marine", x=at[0] + 0.5 * (k % 6),
+                               y=at[1] + 0.5 * (k // 6 % 4), busy=0.0, inside=False))
+
     def _choose(self, kind):
         need = self.NEEDS.get(kind)
         if need is not None and need not in self.have:
@@ -5652,7 +5719,24 @@ class BuildWorld(World):
             self.building = None
         if kind == "Command Center":
             self.scv_queue = []
+        if kind == "Barracks":
+            self.marine_queue = []
+        if kind == "Starport":
+            self.queue = []
         self._note()
+
+
+def _with_hands(name):
+    real = getattr(BuildWorld, name)
+
+    def given(self, *a, **kw):
+        return self._hand(name, lambda: real(self, *a, **kw))
+    given.__name__ = name
+    return given
+
+
+for _name in BuildWorld.HANDS:
+    setattr(BuildWorld, _name, _with_hands(_name))
 
 
 class RebuildBoard:
@@ -7247,10 +7331,10 @@ def test_a_key_of_ours_after_a_selection_makes_no_mode_ours_before_the_screen_sh
     io.click(x + 600, y)                                    # (the attack's click)
     assert w.mode is None
     io.click(x, y)
-    assert w.building == "Barracks" and not st.mode_ours
+    assert w.building == "Barracks"     # (whose click it was is told at the Esc)
     w.sleep(1.0)
     norway.clear_modes(io)
-    assert st.esc_held == 2 and st.unfinished_selected
+    assert st.esc_held == 2 and st.unfinished_selected and not st.mode_ours
     # an Esc held back, then our men by a key and A: nothing is left to let go
     io.key("1")
     w.sleep(1.0)
@@ -7719,3 +7803,619 @@ def test_oslo_is_read_in_its_box(monkeypatch):
     assert (zone.teal, zone.men) == (3, 3)
     zone = norway.zone_look(w, st, m, (px, py))     # (the drop zone's circle)
     assert zone.teal < 3 and zone.men < 3
+
+
+# ------------------------------------- the fourth review of step 7b.5
+def on_the_new_barracks(monkeypatch, lag):
+    """A Barracks being built, our men selected, the view on it, the
+    screen answering `lag` late: (the World, the state, the jobs, their
+    context, the io, the building's place on the screen)."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
+    io, r = ctx.io, st.rebuild["Barracks"]
+    w.keys_fail = False
+    io.key("1")
+    w.sleep(1.0)
+    view = norway.look(io, *r.spot)
+    x, y = norway.on_view(r.spot[0], r.spot[1], view)
+    w.sleep(1.0)
+    w.lag, w.lag_buildings = lag, True
+    return w, st, jobs, ctx, io, (x, y)
+
+
+@pytest.mark.parametrize("hand, lag", [("box", 0.55), ("click", 0.66),
+                                       ("ctrl+click", 0.6)])
+def test_the_hands_time_is_not_taken_from_the_game_s_answer(monkeypatch, hand, lag):
+    """The fourth review: the time of a box, a click or a number key was
+    kept from before the hands gave it, and the hands take 0.19 s over a
+    box before the button is let go (0.06 s over a click, 0.12 s with a
+    key held): the game's answer, seen 0.55 s late in play, was waited
+    for only 0.51 s of the 0.7. A box on a Barracks being built, and Esc,
+    Esc at once: both are held back (the World fails on an Esc that
+    cancels). The World's hands take their time now, and its screen shows
+    a selection `lag` after the input's end."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, lag)
+    began = w.t
+    if hand == "box":
+        io.drag(x - 100, y - 80, x + 100, y + 80)
+    elif hand == "click":
+        io.click(x, y)
+    else:
+        io.click_with("ctrl", x, y)
+    assert w.building == "Barracks" and not w.sel
+    assert st.selected_at >= began + w.HANDS[{"box": "drag", "click": "click",
+                                              "ctrl+click": "click_with"}[hand]]
+    norway.clear_modes(io)
+    assert st.esc_held == 2 and w.building == "Barracks"
+
+
+@pytest.mark.parametrize("lag", [0.2, 0.3, 0.44, 0.6])
+@pytest.mark.parametrize("gap", [0.0, 0.1, 0.25, 1.0])
+def test_a_click_after_a_mode_s_click_may_have_selected_the_building(monkeypatch, lag, gap):
+    """The fourth review (older than step 7b.5's last change): A with the
+    men, the mode's click, and a moment later a click that misses its
+    unit and takes the Barracks being built. The second click was told
+    from the mode's by the card read at once, which still showed the mode
+    the first had ended: it was not taken as selecting, and the Esc after
+    found only Cancel, "ours", and cancelled the building. Every left
+    click off the card is now given its time to show, and only Cancel
+    after it is ours only if the selection panel shows what it showed at
+    the mode's key."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, lag)
+    io.key("a")
+    w.sleep(0.7)
+    io.click(x - 500, y + 200)                              # (the mode's click)
+    assert w.mode is None and w.orders[-1][0] == "attack"
+    w.sleep(gap)
+    io.click(x, y)
+    assert w.building == "Barracks" and not w.sel
+    w.sleep(0.8)
+    norway.clear_modes(io)                                  # (the World fails on an Esc)
+    assert st.esc_held == 2 and st.unfinished_selected and not st.mode_ours
+
+
+@pytest.mark.parametrize("lag", [0.3, 0.6])
+def test_a_mode_left_by_esc_then_a_look_and_a_click_within_the_lag(monkeypatch, lag):
+    """The same lapse by another way: a mode of ours left by Esc, Esc,
+    then a look (a click on the minimap) and a click on the building
+    while the screen still shows the mode: the Esc after is held back."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, lag)
+    r = st.rebuild["Barracks"]
+    io.key("a")
+    w.sleep(0.7)
+    norway.clear_modes(io)
+    assert w.mode is None and st.esc_held == 0
+    view = norway.look(io, *r.spot)
+    io.click(*norway.on_view(r.spot[0], r.spot[1], view))
+    assert w.building == "Barracks" and not w.sel
+    norway.clear_modes(io)
+    assert st.esc_held == 2
+
+
+def test_a_mode_s_click_refused_or_taken_still_leaves_esc_to_us(monkeypatch):
+    """What the rule above must not cost: a mode of ours whose click the
+    game refused is still up, the selection as it was at the mode's key:
+    Esc leaves it (not held). And after a mode's click that was taken,
+    with our men still selected, Esc goes through as well. The click is
+    given its time to show first (ANSWERED), no longer."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, 0.3)
+    io.key("9")
+    w.sleep(1.0)
+    norway.frame_click(io, 0, 2)                            # (one SCV alone)
+    w.sleep(1.0)
+    io.key("r")                                             # (Repair: a mode of ours)
+    w.sleep(0.5)
+    assert w.mode == "repair" and st.mode_ours
+    w.units.append(dict(kind="dropship", x=w._tile(x - 500, y + 200)[0],
+                        y=w._tile(x - 500, y + 200)[1], busy=0.0, inside=False))
+    io.click(x - 500, y + 200)                              # (a whole Dropship: refused)
+    assert w.mode == "repair"
+    began = w.t
+    norway.clear_modes(io)
+    assert w.mode is None and st.esc_held == 0
+    assert w.t - began < norway.ANSWERED + 0.3
+    io.key("1")
+    w.sleep(1.0)
+    io.key("a")
+    w.sleep(0.5)
+    io.click(x - 500, y - 200)                              # (taken: the mode is over)
+    assert w.mode is None
+    keys = len(w.keys)
+    norway.clear_modes(io)
+    assert w.keys[keys:] == ["esc", "esc"] and st.esc_held == 0
+
+
+def test_a_mode_key_right_after_a_box_is_not_ours_before_the_screen_shows_the_box(monkeypatch):
+    """A box that takes the building, a key that may bring up a mode 0.1 s
+    later (on a building being built it does nothing), then Esc: the key
+    must not make the only-Cancel ours on a card that still showed the
+    selection before the box. (The fourth review's mutation 36: the card
+    read at once at such a key passed every test.)"""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, 0.44)
+    io.drag(x - 100, y - 80, x + 100, y + 80)
+    assert w.building == "Barracks" and not w.sel
+    w.sleep(0.1)
+    io.key("a")
+    assert not st.mode_ours
+    w.sleep(1.0)
+    norway.clear_modes(io)
+    assert st.esc_held == 2 and w.building == "Barracks"
+
+
+def test_a_black_picture_lets_no_esc_through(monkeypatch):
+    """The fourth review: the hands give a black picture after four black
+    grabs; on it no Cancel is drawn, and the Esc went through with the
+    building selected. A look that cannot be read is no proof: the Esc
+    is held back, both when the quick look at the first button is black
+    and when only the whole picture is."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, 0.2)
+    io.click(x, y)
+    assert w.building == "Barracks" and not w.sel
+    w.sleep(2.0)
+    w.black_until = w.t + 5.0
+    norway.clear_modes(io)
+    assert st.esc_held == 2
+    w.black_until = -1e9
+    real = w.shot
+    monkeypatch.setattr(w, "shot", lambda label, keep=True:     # (the whole picture only)
+                        types.SimpleNamespace(black=True, card="black", cancel=False,
+                                              sel=[], kinds=[], building=None))
+    norway.clear_modes(io)
+    assert st.esc_held == 4 and w.building == "Barracks"
+    monkeypatch.setattr(w, "shot", real)
+    # the same while a building of ours may be selected and making units
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, game=600.0)
+    ctx.io.key("1")
+    w.sleep(1.0)
+    st.making_until, w.black_until = w.t + 8.0, w.t + 5.0
+    norway.clear_modes(ctx.io)
+    assert st.esc_held == 2 and "esc" not in w.keys
+    from PIL import Image as _Image                         # (and the real reader)
+    black = _Image.new("RGB", (1920, 1080))
+    monkeypatch.undo()
+    assert live.unreadable(black) and live.unreadable(card_of(black))
+    assert not live.unreadable(hud("hud_placing.jpg"))
+    assert not live.unreadable(card_of(hud("hud_placing.jpg")))
+
+
+def test_a_building_left_half_built_is_guarded_for_as_long_as_it_is_there(monkeypatch):
+    """The fourth review: the SCV killed, the Barracks stays half built
+    for good. After six looks the rebuild gives up ("left unfinished");
+    the site was kept one build time more and then dropped: its spot was
+    no longer a building's, its orange panels were men again, and a job's
+    box on it and Esc cancelled it. A building once seen unfinished on
+    its card is now kept until it is seen standing, or the board has
+    shown no building of ours there at every look for GONE_HOLD. The
+    SCVs may repair again once its time is up. It is not cancelled, and
+    no other SCV is sent."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
+    io, r = ctx.io, st.rebuild["Barracks"]
+    tile, _ = w.unfinished["Barracks"]
+    w.unfinished["Barracks"] = (tile, 1e9)                  # (never finished)
+    while r.stage != "given up":
+        run_jobs(w, jobs, ctx, 1.0, names=REBUILD_JOBS)
+        assert w.t < 400
+    assert r.why == "left unfinished"
+    assert any("is left as it is, unfinished" in l for l in w.lines)
+    run_jobs(w, jobs, ctx, 300.0, names=REBUILD_JOBS + ("let go",), every=2.0)
+    assert norway.guarded(st, w.t) and "Barracks" in w.unfinished
+    assert r.spot in norway.rebuild_spots(st) and norway.builder_near(st, r.spot)
+    assert not norway.scvs_held(io, st)                     # (its SCV is not building)
+    io.key("1")
+    w.sleep(1.0)
+    view = norway.look(io, *r.spot)
+    x, y = norway.on_view(r.spot[0], r.spot[1], view)
+    norway.boxed(io, (x - 100, y - 80, x + 100, y + 80))    # (another job's box)
+    assert w.building == "Barracks"
+    w.sleep(0.8)
+    norway.clear_modes(io)                                  # (the World fails on an Esc)
+    assert st.esc_held == 2
+    # the view's rectangle over the spot, or one look without our colour
+    # (the minimap's own bars): nothing is concluded
+    st.board.view_over = True
+    for _ in range(30):
+        w.sleep(1.0)
+        assert norway.guarded(st, w.t)
+    st.board.view_over, st.board.hidden = False, True
+    for _ in range(int(norway.GONE_HOLD) - 2):
+        w.sleep(1.0)
+        assert norway.guarded(st, w.t)
+    st.board.hidden = False
+    assert norway.guarded(st, w.t)                          # (ours again: from the start)
+    st.board.hidden = True
+    assert norway.guarded(st, w.t)
+    w.sleep(norway.GONE_HOLD + 5)                           # (two looks far apart are
+    assert norway.guarded(st, w.t)                          # not every look for its hold)
+    st.board.hidden = False
+    assert norway.guarded(st, w.t)
+    # destroyed: none of our colour at every look for GONE_HOLD
+    del w.unfinished["Barracks"]
+    w.building = None
+    began = w.t
+    while norway.guarded(st, w.t):
+        w.sleep(1.0)
+        assert w.t - began < 60
+    assert norway.GONE_HOLD <= w.t - began < norway.GONE_HOLD + 2
+    assert r.spot not in norway.rebuild_spots(st)
+
+
+def test_a_building_the_minimap_shows_but_no_click_takes_is_guarded_as_long_too(monkeypatch):
+    """The same by another way: no click on the new Barracks takes it,
+    the minimap shows a building of ours there, and after six looks the
+    rebuild gives up ("not seen"). It may be there half built: it is kept
+    as one seen unfinished is."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
+    io, r = ctx.io, st.rebuild["Barracks"]
+    w.unfinished["Barracks"] = (w.unfinished["Barracks"][0], 1e9)
+    real, silent = w.click, [True]
+
+    def click(x, y, button="left"):
+        tx, ty = w._tile(x, y)
+        if not (silent[0] and button == "left" and y <= 760 and
+                abs(tx - r.spot[0]) <= 2 and abs(ty - r.spot[1]) <= 1.5):
+            real(x, y, button)
+    w.click = click
+    while r.stage != "given up":
+        run_jobs(w, jobs, ctx, 1.0, names=REBUILD_JOBS)
+        assert w.t < 400
+    assert r.why == "not seen"
+    silent[0] = False
+    w.sleep(300.0)
+    assert norway.guarded(st, w.t) and r.spot in norway.rebuild_spots(st)
+    io.key("1")
+    w.sleep(1.0)
+    view = norway.look(io, *r.spot)
+    io.click(*norway.on_view(r.spot[0], r.spot[1], view))
+    assert w.building == "Barracks"
+    w.sleep(0.8)
+    norway.clear_modes(io)                                  # (the World fails on an Esc)
+    assert st.esc_held == 2
+
+
+def test_a_site_is_kept_as_long_as_the_looks_may_take_and_as_it_is_seen(monkeypatch):
+    """The sites' own rules, each undone once by the fourth review without
+    a test failing: a site seen under construction again is kept at least
+    until the new time, never less than it had; one that had run out is
+    written down again; and a building placed is kept through the six
+    looks after its build time (the SCV here comes 20 s late, the minimap
+    shows nothing, and the rebuild's turns are not given: 10 s after the
+    first look was due the stage says nothing and the site alone guards)."""
+    st = norway.State()
+    norway.site_placed(st, "Barracks", "build", (10.0, 10.0), 100.0)
+    norway.site_seen(st, "Barracks", "build", (10.0, 10.0), 50.0)
+    assert st.sites[0][3] == 100.0
+    norway.site_seen(st, "Barracks", "build", (10.0, 10.0), 200.0)
+    assert st.sites[0][3] == 200.0 and len(st.sites) == 1
+    assert norway.guarded(st, 150.0) and not norway.guarded(st, 201.0)
+    assert st.sites == []
+    norway.site_seen(st, "Barracks", "build", (10.0, 10.0), 300.0)
+    assert [s[:4] for s in st.sites] == [["Barracks", "build", (10.0, 10.0), 300.0]]
+    assert norway.guarded(st, 250.0)
+    norway.site_seen(st, "Starport", "tower", (20.0, 10.0), 400.0)
+    assert norway.guarded(st, 399.0) and not norway.guarded(st, 401.0)
+    norway.site_seen(st, "Starport", "tower", (20.0, 10.0), 400.0, unfinished=True)
+    assert norway.guarded(st, 401.0)                        # (seen unfinished: kept)
+    norway.site_stands(st, "Starport", "tower")
+    assert not norway.guarded(st, 401.0)
+
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.walk = 60.0                                           # (far later than reckoned)
+    st.board.hidden = True
+    io = ctx.io
+    run_jobs(w, jobs, ctx, 0.5, names=())
+    r = st.rebuild["Barracks"]
+    while not any("the Barracks did not start" in l for l in w.lines):
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+        assert w.t < 60
+    while "Barracks" not in w.unfinished:
+        w.sleep(0.5)                                        # (no turn of the rebuild's)
+    assert r.stage == "money"
+    stands = w.unfinished["Barracks"][1]
+    reckoned = r.walk_until + norway.REBUILD["Barracks"]["build"] + norway.BUILT_SLACK
+    w.sleep(stands - 3.0 - w.t)                             # (no turn of the rebuild's)
+    assert w.t > reckoned + 8 and "Barracks" in w.unfinished
+    assert norway.guarded(st, w.t)
+    tile, _ = w.unfinished["Barracks"]
+    io.key("1")
+    w.sleep(1.0)
+    view = norway.look(io, tile[0] + 2.0, tile[1] + 1.5)
+    io.click(*norway.on_view(tile[0] + 2.0, tile[1] + 1.5, view))
+    assert w.building == "Barracks"
+    w.sleep(0.8)
+    norway.clear_modes(io)
+    assert st.esc_held == 2
+
+
+def test_an_esc_held_back_is_followed_by_a_let_go_whatever_the_rebuild_s_stage(monkeypatch):
+    """The fourth review: after a rebuild given up its job has ended, and
+    an Esc held back was never followed by the let-go: the building
+    stayed selected and every Esc was held, the one that closes a window
+    of the game's too. The let-go has its own job now: due after any held
+    Esc, with a rebuild given up, and with none at all."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
+    io, r = ctx.io, st.rebuild["Barracks"]
+    w.unfinished["Barracks"] = (w.unfinished["Barracks"][0], 1e9)
+    norway.give_up(ctx, "Barracks", r, "left unfinished")
+    assert not jobs.can_run(jobs.by_name["Barracks rebuild"], ctx)
+    view = norway.look(io, *r.spot)
+    io.click(*norway.on_view(r.spot[0], r.spot[1], view))
+    w.sleep(1.0)
+    norway.clear_modes(io)
+    assert st.esc_held == 2 and st.unfinished_selected and w.building == "Barracks"
+    job = jobs.by_name["let go"]
+    assert jobs.can_run(job, ctx)
+    keys = len(w.keys)
+    jobs.give_turn(job, ctx)
+    assert w.building is None and w.sel and not st.unfinished_selected
+    assert not jobs.can_run(job, ctx)
+    assert w.keys[keys:] == [norway.SCV_KEY]                # (a key of ours, no Esc)
+    window = types.SimpleNamespace()
+    monkeypatch.setattr(live, "window_open", lambda pic: pic is window)
+    keys = len(w.keys)
+    assert norway.window_closed(io, window, st)             # (its Esc goes through)
+    assert w.keys[keys:] == ["esc"]
+    # no rebuild at all: the job is due all the same
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, game=600.0)
+    st.unfinished_selected = True
+    assert not st.rebuild and jobs.can_run(jobs.by_name["let go"], ctx)
+    jobs.give_turn(jobs.by_name["let go"], ctx)
+    assert w.sel and not st.unfinished_selected
+    # with no key that shows units it is tried again later and later
+    w.groups["9"], w.groups["1"], w.sel = [], [], []
+    st.unfinished_selected = True
+    gaps = []
+    for _ in range(6):
+        jobs.give_turn(jobs.by_name["let go"], ctx)
+        gaps.append(round(st.let_go_next - w.t))
+        w.t = st.let_go_next
+    assert gaps == [2, 4, 8, 16, 30, 30] and st.unfinished_selected
+
+
+def test_a_destroyed_barracks_is_counted_when_no_key_shows_units(monkeypatch):
+    """The fourth review: a read that showed no building was counted only
+    when a key of ours had shown units after it. With the SCVs and the
+    army dead none does, and a destroyed Barracks was never read as lost."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, game=600.0)
+    io = ctx.io
+    w.groups["9"], w.groups["1"] = [], []
+    w.sel = []
+    w.destroy("Barracks")
+    for k in range(norway.LOST_READS):
+        w.sleep(3.0)
+        st.trained_at = -1e9
+        assert norway.train_marines(io, m, st, "pic", 0.0) == 0
+        assert st.no_building["Barracks"] == k + 1
+    assert norway.barracks_lost(types.SimpleNamespace(st=st)) is not None
+
+
+def test_a_full_queue_is_read_off_real_pictures():
+    """Two pictures from the recordings held (the bottom panel): the
+    Starport with five Dropships queued and the Barracks with five
+    marines. The unit's button is gone (the first button empty), the
+    rally point and Cancel are drawn: not a building's own buttons to the
+    reader the marines and the Dropships use, and only Cancel to the
+    guard; live.full_queue_shown tells it. A depot being placed (only
+    Cancel), an SCV, its build menu, a marine and nothing selected are
+    none."""
+    import os
+    for name in ("hud_starport_full_queue.jpg", "hud_barracks_full_queue.jpg"):
+        pic = hud(name)
+        assert not live.building_card(pic) and live.placing_shown(card_of(pic))
+        assert live.cancel_shown(pic) and live.full_queue_shown(pic)
+        assert not live.full_queue_shown(card_of(pic))      # (needs the whole screen)
+    for name in ("hud_placing.jpg", "hud_scv_idle.jpg", "hud_build_menu.jpg",
+                 "hud_marine.jpg", "hud_two_scvs.jpg", "hud_dropship.jpg"):
+        assert not live.full_queue_shown(hud(name)), name
+    empty = Image.open(os.path.join(os.path.dirname(__file__), "data",
+                                    "foes_turret_trial43.jpg"))
+    assert not live.full_queue_shown(empty)
+
+
+def full_queues(monkeypatch):
+    """Norway at home in the BuildWorld, its Barracks' and its Starport's
+    queues full (five each, none out for a long time: no supply)."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=5000, game=600.0)
+    w.marine_time = 1e6
+    w.marine_queue = [w.t + 1e6 * (k + 1) for k in range(5)]
+    w.queue = [w.t + 1e6 * (k + 1) for k in range(5)]
+    st.drop_key = "3"
+    return m, w, st, jobs, ctx
+
+
+@pytest.mark.parametrize("lag", [0.0, 0.3])
+def test_a_full_queue_is_not_a_building_lost(monkeypatch, lag):
+    """The fourth review (in the build before step 7b.5 too): a Barracks
+    or a Starport with five in its queue shows none of its own buttons.
+    The marines' click and the Dropships' key took that for "no building
+    there", and three such reads running for the building lost: no more
+    marines or Dropships, and since step 7b.5 an SCV sent to build
+    another. It is the building, with its queue full: not a miss, nothing
+    ordered, the count of misses started again, and it is let go by a
+    key of ours, never by Esc (the World fails on an Esc that cancels a
+    unit). A building destroyed is still counted."""
+    m, w, st, jobs, ctx = full_queues(monkeypatch)
+    io = ctx.io
+    w.lag, w.lag_buildings = lag, True
+    st.no_building.update(Barracks=2, Starport=2)
+    for _ in range(norway.LOST_READS + 1):
+        w.sleep(3.0)
+        st.trained_at, keys = -1e9, len(w.keys)
+        assert norway.train_marines(io, m, st, "pic", 0.0) == 0
+        assert "m" not in w.keys[keys:] and "esc" not in w.keys[keys + 2:]
+        assert w.building is None and w.sel                 # (let go by a key)
+        assert st.no_building["Barracks"] == 0
+        w.sleep(1.0)
+        norway.clear_modes(io)
+        w.sleep(3.0)
+        keys = len(w.keys)
+        assert norway.order_dropships(io, st, 5, quiet=True) == 0
+        assert "d" not in w.keys[keys:] and "esc" not in w.keys[keys + 2:]
+        assert w.building is None and w.sel
+        assert st.no_building["Starport"] == 0 and st.drop_queued == norway.DROP_BATCH
+        w.sleep(1.0)
+        norway.clear_modes(io)
+    assert len(w.marine_queue) == 5 and len(w.queue) == 5   # (none cancelled)
+    c = types.SimpleNamespace(st=st)
+    assert norway.starport_lost(c) is None and norway.barracks_lost(c) is None
+    assert sum("queue is full" in l for l in w.lines) == 2 * (norway.LOST_READS + 1)
+    w.destroy("Barracks")
+    w.destroy("Starport")
+    for k in range(norway.LOST_READS):
+        w.sleep(3.0)
+        st.trained_at = -1e9
+        assert norway.train_marines(io, m, st, "pic", 0.0) == 0
+        assert norway.order_dropships(io, st, 5, quiet=True) == 0
+        assert st.no_building["Barracks"] == st.no_building["Starport"] == k + 1
+    assert norway.starport_lost(c) and norway.barracks_lost(c)
+
+
+def test_a_full_queue_shown_later_than_waited_for_is_not_a_miss_either(monkeypatch):
+    """The building's card answered later than it is waited for, and its
+    queue is full: it comes up while our units' keys are read. Not a
+    read without the building, as its own buttons shown late are not."""
+    m, w, st, jobs, ctx = full_queues(monkeypatch)
+    io = ctx.io
+    io.key("1")
+    w.sleep(1.0)
+    w.lag, w.lag_buildings = 1.0, True
+    for _ in range(norway.LOST_READS):
+        w.sleep(3.0)
+        st.trained_at = -1e9
+        assert norway.train_marines(io, m, st, "pic", 0.0) == 0
+        w.sleep(3.0)
+        assert norway.order_dropships(io, st, 5, quiet=True) == 0
+        assert w.building is None and w.sel
+    assert not st.no_building.get("Barracks") and not st.no_building.get("Starport")
+    assert len(w.marine_queue) == 5 and len(w.queue) == 5
+
+
+@pytest.mark.parametrize("lag", [0.0, 0.3, 0.6])
+def test_a_building_whose_queue_was_just_filled_is_let_go_by_a_key_that_holds_units(
+        monkeypatch, lag):
+    """The fourth review: after an order the building is left by a key of
+    ours; the first key was taken to have done it whenever the card then
+    read "not a building", which a full queue reads as. Five ordered, the
+    queue is full, and with the army's key empty (all aboard) the
+    building stayed selected: the next Esc cancelled a unit. An empty
+    first button after the key says nothing: Move is waited for, and then
+    our units are selected by a key read once the panel shows them. With
+    no key at all, every Esc is held back while the building is selected,
+    and the let-go's job tries again."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=5000, game=600.0)
+    io = ctx.io
+    w.lag, w.lag_buildings = lag, True
+    w.marine_time, w.build_time = 1e6, 1e6
+    st.drop_key = "3"
+    w.groups["1"] = []                                      # (the army all aboard)
+    st.trained_at = -1e9
+    assert norway.train_marines(io, m, st, "pic", 0.0) == 5
+    assert len(w.marine_queue) == 5 and w.building is None and w.kinds() == ["scv", "scv"]
+    w.sleep(1.0)
+    norway.clear_modes(io)
+    assert norway.order_dropships(io, st, 5, quiet=True) == 5
+    assert len(w.queue) == 5 and w.building is None and w.sel
+    w.sleep(1.0)
+    norway.clear_modes(io)                                  # (the World fails on an Esc
+    assert len(w.marine_queue) == 5 and len(w.queue) == 5   # that cancels a unit)
+    w.groups["9"], w.queue = [], w.queue[:2]                # (no key holds units now)
+    w.sleep(3.0)
+    assert norway.order_dropships(io, st, 3, quiet=True) == 3
+    assert w.building == "Starport" and st.unfinished_selected
+    assert any("every Esc is held back while it may be selected and making units"
+               in l for l in w.lines)
+    w.sleep(1.0)
+    norway.clear_modes(io)
+    assert st.esc_held == 2 and len(w.queue) == 5
+    w.queue = w.queue[:3]                                   # (its own buttons show again)
+    w.sleep(1.0)
+    norway.clear_modes(io)
+    assert st.esc_held == 4 and len(w.queue) == 3
+    w.groups["9"] = [0, 1]                                  # (and a key holds units again)
+    w.t = max(w.t, st.let_go_next)
+    assert jobs.can_run(jobs.by_name["let go"], ctx)
+    assert st.left_until > w.t
+    jobs.give_turn(jobs.by_name["let go"], ctx)
+    assert w.building is None and w.sel and not st.unfinished_selected
+    assert st.left_until < w.t                              # (let go: no Esc held any more)
+    keys = len(w.keys)
+    norway.clear_modes(io)
+    assert w.keys[keys:] == ["esc", "esc"] and st.esc_held == 4
+
+
+def test_the_minerals_reading_starts_again_at_a_reading_that_cannot_be_read(monkeypatch):
+    """Two rules of the minerals' read that the fourth review undid without
+    a test failing: the number must have stood for MINERALS_SAME (not
+    just be read twice), and a reading that cannot be read starts the
+    count again, as a different number does."""
+    from eyes import numbers
+    w = World([])
+    reads = []
+    monkeypatch.setattr(numbers, "read_minerals",
+                        lambda pic: (reads.append(w.t), 2150)[1])
+    assert norway.minerals_read(w) == 2150
+    assert reads[-1] - reads[0] >= norway.MINERALS_SAME > 0 and len(reads) >= 3
+    began = w.t                         # (unreadable in the middle: from the start)
+    gap = (began + 0.1, began + 0.2)
+    monkeypatch.setattr(numbers, "read_minerals",
+                        lambda pic: None if gap[0] <= w.t < gap[1] else 2150)
+    assert norway.minerals_read(w) == 2150
+    assert w.t >= gap[1] + norway.MINERALS_SAME
+    began = w.t                         # (never readable: tried for MINERALS_MOST)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: None)
+    assert norway.minerals_read(w) is None and w.t - began >= norway.MINERALS_MOST
+
+
+def test_a_click_on_the_minimap_is_not_waited_for_as_a_selecting_click(monkeypatch):
+    """A left click on the minimap selects nothing: it moves the view, or
+    it is a mode's click (a rally point, an attack sent there). The guard
+    neither keeps its time as a selecting click's nor takes it for a
+    click that may have selected a building: with a building guarded, A,
+    a click on the minimap and Esc, Esc cost no wait, and a look leaves
+    the time of the last selecting input as it was."""
+    w, st, jobs, ctx, io, (x, y) = on_the_new_barracks(monkeypatch, 0.3)
+    r = st.rebuild["Barracks"]
+    at = st.selected_at
+    norway.look(io, *r.spot)
+    assert st.selected_at == at
+    io.key("a")
+    w.sleep(0.5)
+    io.click(*live.mm_point(100, 100))                      # (the attack's click)
+    assert w.mode is None and st.mode_ours and not st.mode_clicked
+    began, keys = w.t, len(w.keys)
+    norway.clear_modes(io)
+    assert w.keys[keys:] == ["esc", "esc"] and w.t - began < 0.3
+    assert norway.on_minimap(*live.mm_point(0, 0)) and norway.on_minimap(*live.mm_point(255, 191))
+    assert not norway.on_minimap(x, y) and not norway.on_minimap(*norway.LAND_BUTTON)
+
+
+def test_a_tower_far_slower_than_reckoned_is_guarded_until_it_stands(monkeypatch):
+    """A Control Tower seen being built is guarded as a building left
+    half built is: the tower here takes two minutes longer than reckoned
+    (the rebuild gives it up after its six looks, "left unfinished"),
+    and for as long as it is being built every Esc is checked: the
+    Starport's key, and Esc, Esc after it, are held back. (The looks'
+    notes of the site were undone by the fourth review without a test
+    failing.) Once the Starport is destroyed the site is done with."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    io = ctx.io
+    w.tower_build = norway.TOWER_BUILD + 120
+    while "c" not in w.keys:
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)
+        assert w.t < 200
+    began = w.t
+    while w.addon_until is not None:
+        assert norway.guarded(st, w.t), w.t - began
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS + ("let go",))
+        if w.addon_until is not None and int(w.t - began) % 20 == 0:
+            held = st.esc_held
+            io.key(norway.KEYS["Starport"])                 # (another job's key)
+            w.sleep(0.8)
+            norway.clear_modes(io)                          # (the World fails on an Esc)
+            assert st.esc_held == held + 2
+    assert w.t - began > norway.TOWER_BUILD + 100 and w.port_tower
+    assert st.rebuild["Starport"].why == "left unfinished" and w.keys.count("c") == 1
+    assert norway.guarded(st, w.t)                          # (never seen standing)
+    w.destroy("Starport")
+    began = w.t
+    while norway.guarded(st, w.t):
+        w.sleep(1.0)
+        assert w.t - began < 60

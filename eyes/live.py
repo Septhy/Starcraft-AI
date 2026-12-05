@@ -210,6 +210,47 @@ def cancel_shown(screen):
         > CANCEL_ICON
 
 
+RALLY_CELL = (1822, 891, 1902, 971)     # inside the right column's middle button
+RALLY_ICON = 300                        # yellow pixels there: a button is drawn
+
+
+def _yellow(screen, cell):
+    a = np.asarray(screen.convert("RGB").crop(cell)).astype(int)
+    return int(((a[..., 0] > 180) & (a[..., 1] > 150) & (a[..., 2] < 90)).sum())
+
+
+def full_queue_shown(screen):
+    """True when the card is that of a building of ours that stands with
+    its queue full: the first command button empty (no more can be
+    ordered: the game takes the unit's button away), Cancel drawn bottom
+    right, and the rally point drawn above it (the right column's middle
+    button). Seen in the recordings held: the Starport with five Dropships
+    queued and the Barracks with five marines (13 pictures of five games;
+    704 yellow pixels in the rally's button, 1,182 in Cancel's, in each).
+    A building being placed, and a targeting mode, show Cancel alone (the
+    530 other pictures with only Cancel: none in the rally's button);
+    nothing selected shows nothing. Needs the whole screen. The fourth review of step 7b.5: read as "no building", a
+    standing Starport or Barracks with five queued was a miss, and three
+    misses running took it for lost."""
+    if not cancel_shown(screen):
+        return False
+    return _yellow(screen, RALLY_CELL) > RALLY_ICON
+
+
+def unreadable(picture):
+    """A picture that came back black (the capture does at times; the
+    hands take it again four times, and then give what they have): nothing
+    can be read off it, and nothing may be concluded from it. The whole
+    screen, or the quick look at the first command button."""
+    if picture is None or not hasattr(picture, "convert"):
+        return picture is None
+    return bool(np.asarray(picture.convert("L")).mean() <= BLACK_MEAN)
+
+
+BLACK_MEAN = 6                 # mean brightness at or under which a picture is
+                               # black (the hands' own test of a black grab)
+
+
 def building_card(picture):
     """A building's own buttons: not empty, not Move in either colour,
     not an SCV's build menu."""

@@ -2714,6 +2714,205 @@ is in the queue); that a box with nothing in it leaves the selection;
 how late the game shows a selection at its worst (0.55 s was seen); and
 how many minimap pixels a new building and a body of men give.
 
+### The fourth review of step 7b.5 (5 December 2026)
+
+A fourth review (it read only) raised seven faults, with a test that
+failed for each and a test that gives the guard random inputs: of
+6,000 sequences, 13 ended in an Esc that cancelled the building. Each
+was first shown on the code as it stood; all seven held. Two are older
+than step 7b.5, and one of those, the full queue, is in the build the
+owner has (b8add50). None of this has been played either.
+
+**The full queue, which is in the build the owner has.** A Barracks or
+a Starport whose queue holds five shows none of its own buttons: the
+game takes the unit's button away (no more can be ordered), and the
+card is an empty first button, the rally point and Cancel. Thirteen
+pictures of five recorded games show it (the Starport with five
+Dropships, the Barracks with five marines; one has the Starport still
+selected three seconds after the order). The bot read that card as "no
+building": the marines' click and the Dropships' key counted a read
+without the building, and three running took it for lost. In b8add50
+that already acts (step 7.6): "the Barracks lost" stops the marines for
+the rest of the game, "the Starport lost" the Dropships. With step
+7b.5 it would also have sent an SCV to build a second one beside the
+one standing, and said so to the allies. It needs the queue to be
+still full when the bot comes back: every 20 s for marines, so when
+nothing comes out for a minute (no supply) or a marine takes 20 s and
+more. In no recorded game did it happen (no log holds a read without
+a building). In the simulated game, a marine in 15 s and a Dropship in
+31 s: the Barracks never met full in 16 rounds; a marine in 25 s: 6 of
+16; nothing coming out: 15 of 16, and the Starport 10 of 11. (The
+tests' own games never met one: 100 clicks on the Barracks, where the
+simulated game made marines at once, and 52 keys of the Starport,
+which is ordered by reckoning.) The second half is in b8add50 as well:
+after an order the building was left by a key of ours, and the first
+key was taken to have done it whenever the card then read "not a
+building", which the full queue reads as, right after five were
+ordered. With that key empty (the army all aboard) the building stayed
+selected, and the next Esc of any job cancelled a Dropship or a marine
+(trial 63's fault, by another way).
+Changed: on the building's own key or click, the empty first button
+with the rally point and Cancel (`live.full_queue_shown`, the whole
+screen looked at only when the first button is empty) is the building
+standing with its queue full: not a miss, nothing ordered, the count
+of misses started again, the Dropships' reckoning set to five in the
+making, and the building let go by a key of ours read once the panel
+shows them, never Esc. The same card coming up later than waited for
+is not a miss either. After an order, an empty first button after the
+key says nothing: Move is waited for (up to 0.7 s from the key), and
+if it does not come our units are selected by a key that is read. If
+no key of ours holds units, every Esc is held back while the card
+shows a building's buttons or only Cancel, for 160 s or until a let-go
+takes, and the let-go is tried again.
+
+What else was wrong, and is changed:
+
+- **The hands' time was taken from the game's answer.** The time of a
+  box, a click or a number key was kept before the hands gave it. The
+  hands take about 0.19 s over a box before the button is let go (0.06
+  s over a click, 0.12 s with a key held), so of the 0.7 s the game is
+  given to show a selection, a box had 0.51 s; the game answered 0.55
+  s late in play. A box on a building being built, and Esc at once:
+  cancelled. The time is now kept once the hands have given the input.
+- **A click after a mode's click was taken for the mode's** (older than
+  the third review). With a mode of ours up, a left click is that
+  mode's and selects nothing; whether the mode was still up was read
+  off the card at once, which still showed the mode the click before
+  had ended. A, the attack's click, and a moment later a click that
+  missed its unit and took the building: the Esc after found only
+  Cancel, "ours", and cancelled it. Now every left click off the card
+  is given its 0.7 s, and only Cancel after a click is still ours only
+  if the selection panel shows what it showed at the mode's key (a mode
+  leaves the selection as it was; a building selected does not). A
+  placing or a repair the game refused is still left by Esc. A click on
+  the minimap selects nothing (it moves the view, or is the mode's
+  click: a rally point, an attack sent there), so it is neither waited
+  for nor taken for such a click; that also takes back some of the
+  third review's cost (a look just before an Esc is no longer waited
+  out).
+- **A building left half built outlived its guard.** Its SCV killed, it
+  stays unfinished for good; after six looks the rebuild gave up, the
+  site was kept one build time more and dropped: its orange panels
+  were men again, a job's box took it, and Esc cancelled it. A building
+  once seen unfinished on its card, or shown by the minimap where no
+  click took one (given up as "not seen"), is now kept (every Esc
+  checked, nothing on it taken for men, no men boxed aside near it)
+  until it is seen standing, or the board has shown no building of ours
+  on its spot at every look for 12 s, three looks at the least
+  (destroyed). The SCVs may repair again once its time is up. The same
+  for a Control Tower seen being built whose six looks ran out (the
+  simulated tower two minutes slower than reckoned was unguarded 126 s
+  after its order): kept until the Starport's key shows its own
+  buttons, or the Starport is gone. **For the owner: such a building
+  is left as it is.** No other SCV is sent to finish it, it is not
+  cancelled on purpose (its price stays in it), and the rebuild is
+  given up ("left unfinished"). The log says so. Should another SCV
+  finish it?
+- **After a rebuild given up, a held Esc was never followed by the
+  let-go**: its job had ended. The building stayed selected and every
+  Esc was held, the one that closes a window of the game's too. The
+  let-go has its own job now ("let go"): due after any Esc held back,
+  whatever the rebuilds' stages, and with no rebuild at all. With no
+  key of ours showing units it is tried again after 2, 4, 8, 16 and
+  then every 30 s (each try reads every key).
+- **A destroyed building was not counted when no key showed units.**
+  With the SCVs and the army dead no key does, and six rounds at a
+  Barracks that was gone counted nothing. A read without the building
+  now counts unless a building's card came up while the keys were
+  read.
+- **A black picture let the Esc through.** The hands give a black
+  picture after four black grabs; no Cancel is drawn on it. A look
+  that cannot be read now holds the Esc (`live.unreadable`: the quick
+  look or the whole picture), also while a building may be making
+  units.
+
+What the simulated game could not show, and now can (`BuildWorld`):
+the hands take their time before the game has the input (0.19 s a box,
+0.06 s a click, 0.12 s a click with a key held, 0.04 s before the
+second key of two), and the screen shows a selection `lag` after the
+input's end, in every test of the rebuild; a Barracks can take its
+time over a marine and queue five (`marine_time`); a Barracks or a
+Starport with five queued shows the full queue's card; a picture can
+come back black.
+
+Tests (each change was undone once, and its test seen to fail): the
+review's four cases, and with them: the hands' time for a box, a click
+and a Ctrl+click; the click after a mode's click at four lags and four
+pauses, and by a look after Esc, Esc; a mode refused, or taken, still
+left by Esc; a click on the minimap not waited for; a black picture;
+the half-built building over five minutes, the view over its spot, one
+look without our colour, and destroyed; the let-go after a give-up,
+with no rebuild, and its waits; the destroyed Barracks with no key;
+the full queue read off the two real pictures
+(`tests/data/hud_starport_full_queue.jpg`,
+`hud_barracks_full_queue.jpg`: the bottom panel only), four rounds
+against a full queue never counted (a destroyed building still is),
+the card shown late, and the building left after five were ordered
+with the army's key empty, and with no key at all. The review undid
+58 small things in the code, and 21 passed every test. Tests now fail
+for: a mode key read at once right after a box; a site not kept
+longer, or not written down again, when it is seen again; a site's
+time without the six looks; the minerals' count not started again by
+a reading that cannot be read, and not held for its 0.15 s; and the
+miss counted only with a key (now the other way round). "The click
+told by the quick look alone" is gone with the code it was in. The
+notes of a site at the minimap's sight and at a tower's looks fail a
+test now too. Left, nine of the 21: the site's note when a tower is
+found being built at its order (the site is written down at the order
+already); the late start's path (the test
+of its mark, the mark taken off at a new placement, its site's time
+still running, its site kept longer, its SCV marked busy), which
+decides whether a building the minimap shows is placed a second time,
+and is tested for the one case it was written for; a click that took
+a unit told by Move as well as by the panel; a building seen standing
+ending its tower's site as well as its own (the tower is ordered
+after); and the SCVs held for a tower's site as for a building's.
+None of them is in the guard's reading of the card.
+
+The random test is kept (`tests/test_nocancel_fuzz.py`): 1,500 fixed
+sequences of the jobs' inputs on a Barracks left half built and a
+Starport making Dropships, with the hands' time, the game 0 to 0.65 s
+late, black pictures, full queues and keys that hold nothing; about 15
+s with the two tests below. On the code before this review 134 of the
+1,500 ended in an Esc that cancelled; now none (none in 20,000
+either). With the first
+change alone undone 55 do, with the second 6: two tests show it.
+
+What it costs, measured in the simulated game (the screen 0.1, 0.3 and
+0.55 s late). With nothing guarded: the marines' turn as before (1.60,
+1.93, 2.17 s); a round of five Dropships 1.64, 1.96, 2.44 s (was 1.60,
+1.72, 1.96: the wait for Move after the key, the queue being full),
+and one Dropship 1.21, 1.46, 1.93 s (was 1.57 at 0.55 s: the card
+still showed the rally's mode); the keys and clicks are the same. A
+miss costs as before (the marines 1.50 to 1.97 s, the Dropships 1.54
+to 1.65 s); a full queue costs the marines the same as a miss, the
+Dropships 1.18 to 1.65 s. While a building is
+guarded: the marines' turn 2.16, 2.29, 2.29 s (was 2.08, 2.21, 2.21),
+five Dropships 2.16, 2.36, 2.60 s (was 2.08, 2.40, 2.40), and twelve
+Dropships loaded in 31.70 s (was 31.82; 31.54 with nothing guarded).
+The pins did not move.
+
+New numbers, all proposals for the owner: 300 yellow pixels in the
+rally point's button for "drawn" (`live.RALLY_ICON`; 704 in every
+picture that has it, none in the 530 others with only Cancel); a mean
+brightness of 6 or less for a black picture (`live.BLACK_MEAN`, the
+hands' own number); every Esc held for 160 s after a building making
+units could not be let go of (`QUEUE_HOLD`: five Dropships at 31 s);
+the let-go's waits doubled up to 30 s (`LET_GO_MOST`); and two looks
+at a half-built building's spot counted as two when 1.5 s apart
+(`GONE_LOOK`), with the board's 12 s and three looks (`GONE_HOLD`,
+`GONE_LOOKS`).
+
+To be seen live besides: how long a marine takes on this map (under 20
+s, and the Barracks' queue is not full when the bot comes back unless
+supply is short); a building under construction with no rally point
+drawn (taken from the game's layout; if one is drawn, a building being
+built would read as a full queue, which is let go by a key and never
+Esc all the same); that a click on the minimap never selects; that
+the selection panel stays as it was while a mode is up (a unit of the
+selection dying meanwhile holds the Esc, which is then let go by a
+key); and how often a look comes back black.
+
 ### The "is gone" signs run over the recordings held (5 December 2026)
 
 What the second review left open is done: the bench now gives its

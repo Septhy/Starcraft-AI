@@ -874,6 +874,14 @@ Each part with its tests, the bench, and a build:
    been); the game's bars on the minimap could make two uneven looks
    name a standing building gone, so a building is now named gone only
    when every look over 12 s shows none of ours, three at the least.
+   Reviewed a fourth time (the notes, "The fourth review of step
+   7b.5"): a Barracks or Starport with five in its queue is no longer
+   read as lost (this fault is in the build before the step as well);
+   the hands' time is not taken from the game's answer; a click after
+   a mode's click may have selected the building; a building left half
+   built is guarded for as long as it is there; a held Esc is always
+   followed by a let-go; a black picture lets no Esc through. A test
+   of random inputs is kept.
 
 ## Phase 4: Russia on the same pieces
 
