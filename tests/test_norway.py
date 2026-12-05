@@ -3427,6 +3427,32 @@ def test_russia_s_men_beside_the_drop_point_beyond_the_picture_are_looked_for(mo
     assert st.cycle == "back" and st.turned_back
 
 
+def test_a_drop_over_its_drop_point_is_not_turned_home(monkeypatch):
+    """Review of step 7b.3: whether they were still flying out was judged
+    once, after the main look; the look on toward the city and the
+    selection that came before the order took over a second, and the
+    order to turn home went out after they should have been over the drop
+    point, cutting the unload short (men put down, the rest flown off).
+    It is judged again just before the order: too late, the drop lands
+    whole, and the log says so."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    gone(w, "brown")
+    every = norway.DROP_LOOK_EVERY + 0.1
+    assert steps(w, allies, m, st, 1) == [None]              # the first look agrees
+    assert st.russia_gone == 1
+    # (the second look starts 1.6 s before they should be over the drop
+    # point: the main look and the count on their key take 1.3 s in the
+    # simulated game, and the look on toward the city ends past arrival)
+    st.drop_arrive = w.t + every + 1.6
+    homes = len([o for o in w.orders if o[0] == "move"])
+    assert steps(w, allies, m, st, 1, every) == [None]
+    assert len([o for o in w.orders if o[0] == "move"]) == homes   # no order home
+    assert st.cycle == "out" and not st.turned_back
+    assert any("too late to turn home, they should be over the drop point: the drop "
+               "lands" in l for l in w.lines)
+    assert not norway.before_landing(w, st)
+
+
 def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monkeypatch):
     """What is not seen is no opening, so a drop waiting by a zone that
     nobody of ours could see any more waited out the whole DROP_WAIT_MOST

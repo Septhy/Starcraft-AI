@@ -1929,6 +1929,19 @@ point its drop logged.
   says where to look, the camera counts). His men there are still not
   counted: two more pictures a look would take about a second every
   1.5 s. Whether they should be is a question for the owner.
+- **Too late to turn home.** Whether the Dropships were still flying out
+  was judged once, after the main look; the look on toward the city and
+  the selection came after it, over a second, and the order to turn home
+  could go out once they should be over the drop point (cutting the
+  unload short: men put down, the rest flown off). It is judged again
+  just before the order (`before_landing`), and before the looks that
+  take the time; too late, the drop lands whole and the log says so:
+
+      norway: drop 1: too late to turn home, they should be over the drop point: the drop lands
+
+  The same for the order to wait short of the drop point. (The reckoned
+  arrival is early: the Dropships start from a standstill, about 3 s to
+  full speed, which the reckoning leaves out.)
 - **The real-picture test** of the circles round the map's buildings
   did not test them (the four men on Germany's buildings were out of
   reach anyway); it now reads a point among them, with and without the

@@ -3761,12 +3761,14 @@ def hold_point(point, start, his, guns):
     return start
 
 
-def turn_home(io, st, words):
+def turn_home(io, st, words, landing_ok=True):
     """The flying Dropships sent home, men and all, at once. They are not
     sent again for the same word: they came home on purpose. Only to
     Dropships shown on the panel: if their own key shows none, those on
     the drop key; if none show anywhere once they are taken as lost, the
-    drop is over, and nothing is waited for."""
+    drop is over, and nothing is waited for. Not `landing_ok`: no order
+    once they should be over the drop point (before_landing), when they
+    are selected; None then."""
     n = flight_selected(io, st, "drop-back")
     if not n and st.flight_key:
         # (their own key shows none: every Dropship on the drop key is
@@ -3782,6 +3784,10 @@ def turn_home(io, st, words):
         st.cycle, st.cycle_at, st.cycle_far = "back", io.now(), 0.0
         st.turned_back, st.hold_at = True, None
         return words + "; none could be selected: none is waited for"
+    if not landing_ok and not before_landing(io, st):
+        io.log(f"norway: drop {st.drops}: too late to turn home, they should be "
+               f"over the drop point: the drop lands")
+        return None
     io.click(*live.mm_point(*DROP_RALLY), button="right")
     io.sleep(0.05)
     x, y = where_flying(st, io.now())
@@ -3789,6 +3795,19 @@ def turn_home(io, st, words):
     st.cycle, st.cycle_at, st.cycle_far = "back", io.now() + far / DROP_SPEED, far
     st.turned_back, st.hold_at = True, None
     return words
+
+
+def before_landing(io, st):
+    """Whether the Dropships are still short of landing: waiting for an
+    opening, or flying out and not yet over the drop point as reckoned.
+    Checked again just before an order that keeps them from landing:
+    the looks and the selection before it take a second or more, and an
+    order given over the drop point cuts the unload short, men put down
+    and the rest flown off (review of step 7b.3)."""
+    if st.cycle == "hold":
+        return True
+    arrive = st.drop_arrive if st.drop_arrive > 0 else st.cycle_at - UNLOAD_TIME
+    return st.cycle == "out" and io.now() < arrive
 
 
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
@@ -3949,6 +3968,8 @@ def drop_reflexes(io, st, mapdata):
         if drop_allies(st.last_go, zone) >= left:
             st.russia_gone = 0
             return None
+        if not before_landing(io, st):
+            return None                 # (over the drop point by now)
         ahead = ahead_of(st)
         far = zone_look(io, st, mapdata, ahead, label="drop-ahead") if ahead else zone
         if far is None:
@@ -3961,7 +3982,8 @@ def drop_reflexes(io, st, mapdata):
             # the drop zone beyond both pictures, north or south of them,
             # the camera looks there too; they count only if it sees them,
             # the review of step 7b.3)
-            beside = allies_beside(st, look, (zone, far))
+            beside = allies_beside(st, look, (zone, far)) \
+                if before_landing(io, st) else None
             by = zone_look(io, st, mapdata, beside, label="drop-beside",
                            centre=st.drop_at) if beside is not None else None
             if by is not None and drop_allies(st.last_go, by) >= left:
@@ -3985,7 +4007,8 @@ def drop_reflexes(io, st, mapdata):
         return allies_gone(look, ("oslo",))
 
     def go_home(look):
-        return turn_home(io, st, "the Dropships turn home with the men aboard")
+        return turn_home(io, st, "the Dropships turn home with the men aboard",
+                         landing_ok=False)
 
     def not_safe(look):
         if st.cycle != "out" or not look.flying or look.zone is None:
@@ -4010,6 +4033,10 @@ def drop_reflexes(io, st, mapdata):
                             his, guns)
         if not flight_selected(io, st, "drop-wait"):
             io.log("norway: the Dropships to wait could not be selected")
+            return None
+        if not before_landing(io, st):
+            io.log(f"norway: drop {st.drops}: too late to wait, they should be "
+                   f"over the drop point: the drop lands")
             return None
         here = where_flying(st, io.now())
         io.click(*live.mm_point(qx, qy), button="right")
