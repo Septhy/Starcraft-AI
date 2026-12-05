@@ -2889,7 +2889,7 @@ def test_a_drop_for_oslo_with_a_crowd_at_oslo_is_aimed_back_the_way_it_came(monk
     st.go = (norway.OSLO, w.t, "oslo")
     read = foes.read
 
-    def reading(pic, skip=()):
+    def reading(pic, skip=(), ship_skip=None):
         for i in (0, 1):                    # (in the game they are still flying,
             w.units[i]["cargo"] = 8         # loaded: the fake puts men down at once)
         return read(pic, skip)
@@ -2925,7 +2925,7 @@ def crowd_at_oslo(monkeypatch, during_look=lambda w: None):
     st.go = (norway.OSLO, w.t, "oslo")
     read = foes.read
 
-    def reading(pic, skip=()):
+    def reading(pic, skip=(), ship_skip=None):
         for i in (0, 1):                    # (still flying, loaded)
             w.units[i]["cargo"] = 8
         seen = read(pic, skip)
