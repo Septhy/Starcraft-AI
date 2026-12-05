@@ -267,7 +267,7 @@ def test_the_enemy_in_view_is_read_only_where_the_minimap_shows_him(monkeypatch)
     w = place(m, "Warsaw 200")
     calls = []
 
-    def read(pic, skip=()):
+    def read(pic, skip=(), ship_skip=None):
         calls.append(1)
         return foes.Reading([(600, 300, 2)], [(700, 400, 3)], [(500, 200, 2)],
                             [(900, 500, 1, "Italy")])

@@ -1,5 +1,6 @@
 """What the enemy has on the screen (eyes/foes.py), on pictures from
-Russia's trials 43 to 45, and what the fleet does about it."""
+Russia's trials 43 to 47 and Norway's 61 and 62, and what the fleet does
+about it."""
 import os
 
 import numpy as np
@@ -50,6 +51,74 @@ def test_a_pack_of_enemy_fighters_and_a_striped_turret_are_not_ships():
     and were read as one at first; neither has the row of pods."""
     assert foes.read(picture("foes_fighters_trial44.jpg")).ships == 0
     assert foes.read(picture("foes_turret_trial43.jpg")).ships == 0
+
+
+def test_a_crowd_of_his_men_is_no_battlecruiser(monkeypatch):
+    """Norway's trial 61, Finland: some 25 of his men read as one
+    Battlecruiser in four pictures of five. A ship's paint sits on its
+    hull, steel plates of a cool, violet grey; his men carry as much
+    paint on dark armour, with no hull round it. Without the hull's
+    floor the crowd reads as the ship it was taken for."""
+    pic = picture("foes_clump_trial61.jpg")
+    seen = foes.read(pic)
+    assert seen.ships == 0 and seen.men >= 10           # (men, read as men)
+    floor = foes.HULL_LEAST
+    monkeypatch.setattr(foes, "HULL_LEAST", 0)          # the eye as it was
+    was = foes.read(pic)
+    assert was.ships == 1
+    x, y, _ = was.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) * 10 < floor
+
+
+def test_the_map_s_wrecks_are_no_battlecruisers(monkeypatch):
+    """Norway's trial 62, Finland: the wreck by the factory there (the
+    map's "Crashed Norad II", given to Germany, in his red) read as one
+    of his Battlecruisers: red panels on a grey hull, and a row of
+    lights. Its grey is no ship's hull, and no ship is read on the map's
+    wrecks at all: either alone keeps it out."""
+    m = trial.load_map()
+    pic = picture("foes_wreck_trial62.jpg")
+    wrecks = trial.wrecks_on_view(m, live.view_shown(pic))
+    assert len(wrecks) == 1
+    assert foes.read(pic).ships == 0 and foes.read(pic, ship_skip=wrecks).ships == 0
+    floor = foes.HULL_LEAST
+    monkeypatch.setattr(foes, "HULL_LEAST", 0)          # without the hull's floor
+    was = foes.read(pic)
+    assert was.ships == 1                               # (as it was read then)
+    x, y, _ = was.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) * 10 < floor
+    assert foes.read(pic, ship_skip=wrecks).ships == 0  # the wreck's circle
+    cam = live.camera_from_minimap(pic)                 # (the board's and the fleet's form)
+    assert foes.read(pic, ship_skip=trial.wrecks_on_camera(m, cam)).ships == 0
+
+
+def test_the_map_data_holds_its_thirteen_wrecks():
+    """replay_tools/mapdata.py: the map's wrecks (unit 126), thirteen,
+    twelve of them by a city's factory, each a structure of the side it
+    is given to."""
+    m = trial.load_map()
+    structures = {tuple(p) for side in m["slots"].values() for p in side["structures"]}
+    assert len(m["wrecks"]) == 13 and all(tuple(w) in structures for w in m["wrecks"])
+    assert trial.wrecks_on_view({"slots": {}}, (100, 30)) == []     # (map data without them)
+
+
+def test_battlecruisers_over_his_city_show_their_hull():
+    """Russia's trial 47: three of his Battlecruisers over Berlin, their
+    body over a building of his. Their hull is plain to see, some ten
+    times the floor, and no wreck is near. The circles round the map's
+    buildings leave them out unless ships are given circles of their own
+    (as Norway's drop zone gives them: the wrecks')."""
+    m = trial.load_map()
+    pic = picture("foes_ships_over_berlin_trial47.jpg")
+    seen = foes.read(pic)
+    assert seen.ships == 3 and len(seen.bodies) == 1
+    x, y, _ = seen.bodies[0]
+    assert foes.hull(foes._view(pic), x, y) >= 8 * foes.HULL_LEAST
+    view = live.view_shown(pic)
+    assert trial.wrecks_on_view(m, view) == []
+    builds = trial.buildings_on_view(m, view)
+    assert foes.read(pic, builds).ships == 0
+    assert foes.read(pic, builds, ship_skip=[]).bodies == seen.bodies
 
 
 def test_anything_that_is_not_a_whole_screen_reads_as_nothing():

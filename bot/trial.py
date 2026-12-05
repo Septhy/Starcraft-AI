@@ -6359,9 +6359,15 @@ def buildings_on_view(mapdata, view, reach=BUILDING_CLEAR):
             pts += [(b["x"], b["y"]) for b in side.get("buildings", [])]
             pts += [tuple(p) for p in side.get("structures", [])]
         held = _map_buildings[id(mapdata)] = (mapdata, pts)
+    return _circles_on_view(held[1], view, reach)
+
+
+def _circles_on_view(points, view, reach):
+    """Screen circles (x, y, reach) round map points (map pixels) for an
+    exact view: only those that reach the game view."""
     l, t, r, b = live.GAME_AREA
     out = []
-    for x, y in held[1]:
+    for x, y in points:
         sx, sy = live.tile_xy(x / 32, y / 32, view)
         if l - reach <= sx <= r + reach and t - reach <= sy <= b + reach:
             out.append((int(round(sx)), int(round(sy)), reach))
@@ -6373,6 +6379,34 @@ def buildings_on_camera(mapdata, cam, reach=BUILDING_CLEAR):
     middle of its view box): good to about a tile."""
     return buildings_on_view(mapdata, (cam[0] / 32 - live.VIEW_MIDDLE[0],
                                        cam[1] / 32 - live.VIEW_MIDDLE[1]), reach)
+
+
+WRECK_CLEAR = 120              # screen pixels round each of the map's wrecks in
+                               # which no Battlecruiser is read: about twice as far
+                               # as a wreck's paint reads from its place. Over every
+                               # picture held (the view read off the minimap), the
+                               # wreck by Finland's factory showed its red panels
+                               # 49 px from its place in the middle of 461 pictures
+                               # of Norway's games, 62 at most; the three read as a
+                               # ship (recordings n24, n27, n28) 9 to 35 px. No ship
+                               # of his came within 2,000 px of a wreck
+
+
+def wrecks_on_view(mapdata, view, reach=WRECK_CLEAR):
+    """Screen circles (x, y, reach) round the map's wrecks (map data's
+    "wrecks": "Crashed Norad II", thirteen, twelve of them by a city's
+    factory) for an exact view, as buildings_on_view. No Battlecruiser is read in them:
+    a wreck in Germany's red has a ship's red panels and row of lights,
+    and only its grey tells it apart (eyes/foes.py). Empty for map data
+    without them."""
+    return _circles_on_view(mapdata.get("wrecks", ()), view, reach)
+
+
+def wrecks_on_camera(mapdata, cam, reach=WRECK_CLEAR):
+    """wrecks_on_view for a camera read off the minimap (as
+    buildings_on_camera)."""
+    return wrecks_on_view(mapdata, (cam[0] / 32 - live.VIEW_MIDDLE[0],
+                                    cam[1] / 32 - live.VIEW_MIDDLE[1]), reach)
 
 
 def near_point(p, q, reach):
@@ -7044,7 +7078,7 @@ def dogfight(io, watch, mapdata, st, target):
                 if quick and tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
                     # (Germany's fighters are gold Scouts too: gold among
                     # them is not taken for ours; Ctrl+C settles it)
-                    read_now = foes.read(pic, lamps)
+                    read_now = foes.read(pic, lamps, ship_skip=no_ships)
                     quick = read_now.fighters_near(fleet[0], fleet[1], TRACK_APART) == 0
         if not quick:
             # Ask the game where the fleet is (phase 2; trial 40: looked
@@ -7070,6 +7104,10 @@ def dogfight(io, watch, mapdata, st, target):
             if pic is None:
                 break
             lamps = own_buildings_on_screen(cam)
+            # and no Battlecruiser on the map's wrecks (one in Germany's red
+            # reads as his ship); the fleet's place is the camera the find
+            # read off the minimap
+            no_ships = lamps + wrecks_on_camera(mapdata, fleet_xy)
             fleet, enemies = sense_fight(pic, CENTRED_AT, lamps)
             if fleet is None:
                 fleet = CENTRED_AT      # (one or two Scouts: too few to be
@@ -7088,7 +7126,8 @@ def dogfight(io, watch, mapdata, st, target):
         # as men (the second fight of trial 45: "16 enemy near")
         seen = None
         if tuple(getattr(pic, "size", ())) == tuple(live.SCREEN):
-            seen = read_now if quick and read_now is not None else foes.read(pic, lamps)
+            seen = read_now if quick and read_now is not None else \
+                foes.read(pic, lamps, ship_skip=no_ships)
             enemies = [(x, y) for x, y, k in seen.soldiers for _ in range(k)]
         got = scanner.result(io)            # the model's last look, if done
         if got is not None:
@@ -8020,7 +8059,8 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         mapdata, watch, first, SLOT, HOSTILE, sorted(ALLY_SLOTS.values()),
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st), round_of=round_timer,
-        skip_of=own_buildings_on_screen, schedule=timetable.load())
+        skip_of=own_buildings_on_screen, schedule=timetable.load(),
+        wrecks_of=lambda cam: wrecks_on_camera(mapdata, cam))
     st.start_px = watch.units(first)
     since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}

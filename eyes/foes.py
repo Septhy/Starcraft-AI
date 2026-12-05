@@ -63,6 +63,21 @@ SHIP_EACH = 900                 # pixels of paint to one ship, where several ove
 ROW_SPAN = (24, 68)             # screen pixels from the first pod of a row to the third
 ROW_OFF = 5                     # and how far the middle one may stand off their line
 SHIP_BOX = (120, 90)            # screen pixels from a ship's middle that are its own
+# A ship's paint sits on its hull, steel plates of a cool, violet grey; a
+# crowd of his men carries as much paint on dark armour (Norway's trial
+# 61, Finland: some 25 of his men read as one Battlecruiser in four
+# pictures of five). Counted in the window round each body's middle on
+# every body the rules above took in all the recordings held (22,771
+# pictures, 427 bodies): crowds of men 0 to 134 (a beacon's glow by them
+# included; 299 with a pale machine among them, read as no ship all the
+# same), packs of his fighters 1 to 327 (no row of pods on those above
+# the floor), buildings and turrets at most 137, the map's wrecks 4 to
+# 40; Battlecruisers 555 and more, 286 for one half off the screen's edge
+# in an explosion, 206 for a body whose middle falls on a turret beside
+# them. Any floor from 100 to 200 reads the same; this one drops nine
+# wrong readings (six crowds of men, three wrecks) and no ship.
+HULL_WINDOW = (80, 60)          # screen pixels round a body's middle its hull is looked for in
+HULL_LEAST = 160                # hull pixels there that make a Battlecruiser
 MAN_LEAST = 16                  # bright pixels that make a man's patch
 MAN_PIXELS = 150                # bright pixels to one man, where a patch is large
 BLOOD_WINDOW = 24               # screen pixels round a patch looked at for blood
@@ -181,14 +196,34 @@ def _row(grp):
     return False
 
 
-def ships(screen, skip=(), found=None):
+def _plates(R, G, B):
+    """A Battlecruiser's hull plates: a lit grey with a cool, violet cast
+    (blue above red, green nearer red than blue). A beacon's glow, a
+    Scout's flare and Italy's paint are too blue to be grey; ground,
+    buildings, the wrecks and men's armour are not blue enough."""
+    d = B - R
+    return (B >= 90) & (d >= 20) & (10 * d <= 3 * B) & (5 * (G - R) <= 3 * d)
+
+
+def hull(view, x, y):
+    """Pixels of a Battlecruiser's hull plates in the window round a
+    screen point (`view`: the game view as _view gives it)."""
+    l, t = live.GAME_AREA[:2]
+    u, v = int(x) - l, int(y) - t
+    w = view[max(0, v - HULL_WINDOW[1]):max(0, v + HULL_WINDOW[1]),
+             max(0, u - HULL_WINDOW[0]):max(0, u + HULL_WINDOW[0])]
+    return int(_plates(w[..., 0], w[..., 1], w[..., 2]).sum())
+
+
+def ships(screen, skip=(), found=None, view=None):
     """Battlecruisers on the screen: (x, y, how many) for each body of
     them (ships that overlap read as one body). A picture holds ships
     when one body shows the row of pods; then every body with a ship's
-    blocks and paint is counted (ships fly together, and a row is lost
-    where two overlap or the picture is soft). Bodies within a `skip`
-    circle (x, y, radius: our own buildings' lamps) are left out."""
-    left = sorted(blocks(screen) if found is None else found, key=lambda b: -b[0])
+    blocks and paint, and the hull round them, is counted (ships fly
+    together, and a row is lost where two overlap or the picture is
+    soft). Bodies within a `skip` circle (x, y, radius: our own
+    buildings' lamps, the map's wrecks) are left out."""
+    left = sorted(blocks(screen, view=view) if found is None else found, key=lambda b: -b[0])
     out, sure = [], False
     while left:
         grp = [left.pop(0)]
@@ -215,6 +250,10 @@ def ships(screen, skip=(), found=None):
              and large >= SHIP_MANY[2])
         if not ship or any((cx - x) ** 2 + (cy - y) ** 2 <= r * r for x, y, r in skip):
             continue
+        if view is None:
+            view = _view(screen)
+        if hull(view, cx, cy) < HULL_LEAST:
+            continue                    # paint with no hull round it: his men
         sure = sure or _row(grp)
         out.append((int(cx), int(cy), max(1, int(round(paint / SHIP_EACH)))))
     return out if sure else []
@@ -439,13 +478,18 @@ class Reading:
         return out
 
 
-def read(screen, skip=()):
+def read(screen, skip=(), ship_skip=None):
     """Everything above from one picture. An empty reading for anything
-    that is not a whole screen (a stand-in, in the tests)."""
+    that is not a whole screen (a stand-in, in the tests). Nothing is read
+    inside a `skip` circle (x, y, radius); no Battlecruiser inside a
+    `ship_skip` one, which is `skip` unless given (Norway's drop zone
+    leaves out the map's buildings for men, tanks and fighters, and only
+    the map's wrecks for ships)."""
     if screen is None or tuple(getattr(screen, "size", ())) != tuple(live.SCREEN):
         return Reading()
     a = _view(screen)
-    bodies = ships(screen, skip, blocks(screen, view=a))
+    bodies = ships(screen, skip if ship_skip is None else ship_skip,
+                   blocks(screen, view=a), a)
     flyers, machines = craft(screen, bodies, skip, a)
     # a Scout's pods and a tank's collar are bright paint too: not men
     taken = [(x, y) for x, y, _ in flyers] + [(m[0], m[1]) for m in machines]

@@ -3185,9 +3185,12 @@ def read_zone(pic, view, point, mapdata):
     drop point (a tile point; `view` the picture's top-left tile): his
     men, machines, Battlecruisers and fighters, as the eyes read them
     (eyes/foes.py: Germany's), and our allies' men, Russia's brown and
-    the UK's teal (live.allies_seen); none of it in the circles round the
-    buildings the map places (trial 70: Germany's buildings at Berlin
-    read as 3 to 5 of his men)."""
+    the UK's teal (live.allies_seen); no men, tanks or fighters in the
+    circles round the buildings the map places (trial 70: Germany's
+    buildings at Berlin read as 3 to 5 of his men), and no Battlecruisers
+    in those round the map's wrecks only (his ships fly over his cities:
+    on a picture of Russia's trial 47, three over Berlin were inside a
+    building's circle)."""
     sx, sy = live.tile_xy(point[0], point[1], view)
     reach = DROP_ZONE_REACH * live.TILE_PX
     skip = trial.buildings_on_view(mapdata, view)
@@ -3198,7 +3201,7 @@ def read_zone(pic, view, point, mapdata):
     def free(x, y):
         return near(x, y) and not any((x - cx) ** 2 + (y - cy) ** 2 <= r * r
                                       for cx, cy, r in skip)
-    seen = foes.read(pic, skip)
+    seen = foes.read(pic, skip, ship_skip=trial.wrecks_on_view(mapdata, view))
     allies = live.allies_seen(pic)
     ships = sorted(((x, y) for x, y, k in seen.bodies if near(x, y) for _ in range(k)),
                    key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
@@ -5587,8 +5590,10 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         situations=board_situations(st, mapdata), round_of=trial.round_timer,
         schedule=timetable.load(), quick=True,     # (quick looks: home attacked)
         # (the map's buildings are no men where the camera looks: Germany's
-        # at Berlin were read as his men while Norway looked at a drop zone)
-        skip_of=lambda cam: trial.buildings_on_camera(mapdata, cam))
+        # at Berlin were read as his men while Norway looked at a drop zone;
+        # nor are its wrecks Battlecruisers)
+        skip_of=lambda cam: trial.buildings_on_camera(mapdata, cam),
+        wrecks_of=lambda cam: trial.wrecks_on_camera(mapdata, cam))
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

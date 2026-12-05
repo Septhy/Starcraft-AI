@@ -237,7 +237,7 @@ def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True):
     cam = (4000, 2000)
     monkeypatch.setattr(live, "camera_from_minimap", lambda pic: cam)
     monkeypatch.setattr(trial, "sense_fight", lambda pic, guess, lamps=(): (trial.CENTRED_AT, []))
-    monkeypatch.setattr(foes, "read", lambda pic, skip=(): reading or foes.Reading())
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(), ship_skip=None: reading or foes.Reading())
     if gun is not None:
         fx, fy = trial.screen_to_map(trial.CENTRED_AT[0], trial.CENTRED_AT[1], cam)
         g = (fx + gun * 32, fy)
@@ -304,7 +304,7 @@ def test_a_drop_zone_full_of_his_men_is_found_in_a_recorded_flight(tmp_path, mon
     view, men = [at_zone], []
     monkeypatch.setattr(live, "view_shown", lambda pic: view[0])
     monkeypatch.setattr(live, "allies_seen", lambda pic: {})
-    monkeypatch.setattr(foes, "read", lambda pic, skip=(): foes.Reading(soldiers=men))
+    monkeypatch.setattr(foes, "read", lambda pic, skip=(), ship_skip=None: foes.Reading(soldiers=men))
     gun = ((133 + 3) * 32, 91 * 32)
     monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([gun], [gun]))
     monkeypatch.setattr(trial, "gun_kind", lambda m, g: "bunker")

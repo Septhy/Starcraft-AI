@@ -1605,7 +1605,7 @@ def strike_setup(monkeypatch, readings, counts=None):
     io.shot = lambda label, keep=True: ScreenPic()
     seq = iter(readings)
     monkeypatch.setattr(trial.foes, "read",
-                        lambda pic, skip=(): next(seq, trial.foes.Reading()))
+                        lambda pic, skip=(), ship_skip=None: next(seq, trial.foes.Reading()))
     return st, io
 
 
@@ -1810,7 +1810,7 @@ def reflex_fight(monkeypatch, panel=(), counts=None, reading=None, looks=None):
     monkeypatch.setattr(trial.live, "move_shown", lambda pic: True)
     # (the enemy near the fleet is read off the picture: a man 4.5 tiles off)
     near = Reading([], [(enemy[0], enemy[1], 1)])
-    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(): reading or near)
+    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(), ship_skip=None: reading or near)
     return st, io
 
 
@@ -1868,7 +1868,7 @@ def test_one_look_against_us_is_no_reason(monkeypatch):
     few = Reading([], [], [(fleet[0] + 150, fleet[1], 1)])
     st, io = reflex_fight(monkeypatch, counts=[5] * 40, reading=few)
     looks = iter([many, few] * 2000)
-    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(): next(looks))
+    monkeypatch.setattr(trial.foes, "read", lambda pic, skip=(), ship_skip=None: next(looks))
     trial.dogfight(io, None, m, st, "Warsaw 200")
     assert not any(l.startswith("reflex: the trade against us") for l in io.lines)
 
