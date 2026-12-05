@@ -2046,3 +2046,261 @@ of filling at most (`OSLO_FILL_MOST`). Questions for the owner:
   Oslo (as built), or carry on with the drops for Russia's words?
 - While they are filled for Oslo, Russia's "gone east" waits and is
   set aside. Should Russia's word go first?
+
+## 5 December 2026: lost buildings rebuilt (step 7b.5)
+
+The owner's answer 11 after step 7 (docs/adaptive-plan.md): the table
+"Everything seems good", but "a lost Barracks, Command Center or
+Starport is rebuilt (the bot tries to), not given up". Three rows of
+the table act on it: "the Barracks lost" and "the Starport lost" now
+rebuild (they gave up before), and a new row, "the Command Center
+lost", does the same. All three are proposals, and none of it has been
+played. Until a building is lost the play is the script's key for key
+(the pins did not move, and a game with nothing lost presses the same
+keys and clicks as without the rebuild).
+
+- **A loss is known as before.** The Barracks and the Starport by three
+  reads running that do not show them, or by the board's "the
+  {building} is gone" (none of our colour where it came down, two
+  looks). Nothing clicks or keys the Command Center once it is down by
+  Kiruna, so the board is its only sign; while it flies nothing can
+  tell. The row takes the building out of those that are down (nothing
+  clicks or keys it then, and the board's test of it rests), tells the
+  allies "Norway: rebuilding our {building}." and starts the job
+  "{building} rebuild". The Barracks' row still stops the marines, its
+  landing and its repair; the Starport's still orders no Dropships
+  (those out still load and drop).
+- **What the map asks, checked first.** The map's numbers (its unit
+  section; build times at the Fastest speed): the Barracks 500 minerals
+  and 37.8 s, from an SCV's B menu (B), needing a Command Center (one
+  in the air will do); the Starport 800 and 78.8 s, from the V menu
+  (S), needing the Factory; the Command Center 700 and 63 s (B, then
+  C), needing nothing; the Starport's Control Tower 500 and 31.5 s (C
+  on the Starport). Each costs the same again in gas, which the tax
+  pays alike, so the minerals alone are read. Whether what it needs
+  stands is read off the game: the building's button grey (its key
+  gives neither a footprint nor the game's error line) twice, and it is
+  given up ("no Command Center", "no Factory"). A Barracks waits while
+  a lost Command Center is being rebuilt, and one given up for want of
+  a Command Center is tried again once a new one stands. A lost Factory
+  is not rebuilt (the owner named three buildings), so the Starport is
+  then given up, and that is said.
+- **One at a time, in the owner's order.** One building is placed at a
+  time (its start is told by the minerals): the Barracks, the Starport,
+  then the Command Center; the Command Center first when the Barracks
+  waits for it, or when fewer than two SCVs are left.
+- **The money: from the first tax after the loss, before marines and
+  Dropships.** At once if it is there already, and no tax falls during
+  the SCV's walk (the tax would hide the price taken). Else from the
+  next tax: the rebuild whose turn it is has the money's first call for
+  up to 45 game seconds from it, and marines and Dropships wait
+  meanwhile (and while a building placed has not yet been paid for).
+  The minerals are taken for the tax's 10 game seconds after it (the
+  board's middle of its last three readings); still short then, or the
+  game's error line when the building is picked, it waits for the next
+  tax, and the money goes to the rest. Nothing is kept back between
+  taxes.
+- **Where it stood, unless the enemy is there.** Where the board sees
+  three or more of his minimap pixels within 4 tiles of the spot
+  (looked at again every 10 s), the Barracks is built at the camp's
+  spots (where it lands when Finland is not taken), the Command Center
+  beside where the SCVs wait, and the Starport waits: only by
+  Murmansk's tower can it take one. Our men standing where the Barracks
+  goes step aside first, as for its landing; never within 10 tiles of a
+  building being built, where a box could take its SCV, or the building
+  alone (a box with no unit in it selects a building: trials 24 and
+  25), and the next Esc would cancel it. The footprint is read on the
+  spot: green, one click; red, the spots round it, up to two tiles off.
+- **One SCV, alone.** The one free the longest: key 9 read once the
+  panel shows SCVs (every small picture an SCV's), its picture clicked,
+  and that one seen alone (its Build button); then its menu, the
+  building's key and a click, each read once the game has answered. It
+  is marked busy for its walk and the build time, so the depots and the
+  Barracks' repair take the other. No SCV on key 9, twice: given up
+  ("no SCV").
+- **Started, then left alone.** The game takes the price when the SCV
+  gets there; nine tenths of it gone from the minerals show it started.
+  Not by the walk's time and 8 s: if none is gone, another try (the
+  spot taken, the SCV lost), its SCV free again; if the minerals cannot
+  tell, it is looked at once it would stand, never placed twice on a
+  guess. It is never clicked or keyed until its build time and 6 s have
+  passed. Then our units are selected by a key and its place is
+  clicked: its own buttons, read twice 0.1 s apart, and it stands; only
+  Cancel, it is still being built: let go at once by a key of ours, and
+  looked at again every 10 s, six times at most ("left unfinished"). A
+  click that shows nothing new is let go by a key all the same (the
+  game may have answered after the read).
+- **The Barracks**, once it stands: let go by a key, its rally set
+  again by the marines, and the marines' job given another go, which
+  arms the row for a second loss.
+- **The Command Center**, once it stands: two SCVs (S, S), let go by a
+  key, and the two boxed below it onto key 9 (looked for twice).
+- **The Starport**, once it stands: on key 7, lifted (L), and landed on
+  Murmansk's Control Tower as the first one took Russia's: Land, the
+  mouse on the tower's light green box, one click. Red on the box (our
+  men on it): they step aside, and it is tried again, up to eight
+  times. No box (no tower there), or red eight times: it lands back
+  where it was built, and builds a tower (C) when the money allows, at a
+  tax as a building is. Every step reads key 7 once the panel shows what
+  it holds: our units by a key first, so that the panel changes only if
+  key 7 holds the Starport; Move (in the air), its buttons (down), only
+  Cancel (being built, or building its tower: let go at once), or no
+  change (the key is empty: an empty key leaves the old selection
+  shown). Three reads running with the key empty: the new Starport is
+  lost again, and built again (a try). It is rebuilt once it is down on
+  the tower, or, building its own, once key 7 shows its own buttons
+  after the tower's time, not only Cancel. Then Dropships again, and the
+  row is armed for a second loss.
+- **Three tries, then given up and said.** A try is a placement and the
+  check that it started (or the Starport lost again). The allies read
+  "Norway: our {building} is rebuilt." or "Norway: cannot rebuild our
+  {building}: {why}." (never started, no free ground, no build menu, no
+  SCV, no Command Center, no Factory, left unfinished, lost again,
+  cannot land), each within the chat's 60 characters. The board's line
+  shows each rebuild not yet done: its stage, and why if given up.
+- **Esc never while a building under construction may be selected.**
+  On one, Esc is its Cancel (and on a building making units it cancels
+  the last). The rebuild selects one only to look at a new building or
+  to order the tower, and lets it go at once by a key of ours (the
+  SCVs', the army's, the Dropships'), never by Esc. If no key shows
+  units, every Esc of every job is held back while the card shows only
+  Cancel (logged once). Its bottom-right button (Lift Off on a building
+  down, Land on one in the air, Cancel on one being built) is clicked
+  only after key 7 has shown Move. No key read is taken as proof that a
+  building stands: an empty key leaves the old selection shown, so its
+  own buttons must show after our units were shown. In the simulated
+  game an Esc, any key but a number, or a click on that button with
+  such a building selected fails the test.
+
+**The review (this day).** The first build (609665d, cut off by a usage
+limit) was finished and checked against the owner's rules; these were
+changed:
+- **Reads once the screen shows them**, never after a fixed short wait:
+  the SCV is picked by key 9 read until it shows SCVs, not by the
+  opening's one_scv (its reads come after fixed waits); every read of
+  key 7 goes through one function (`port_on_key`); the placing click is
+  waited for up to 1 s (a refusal leaves the footprint on the cursor);
+  a building's buttons are read twice before it is taken as standing.
+- **Another job's input a moment before a turn.** The game shows it a
+  little late, so a look taken before the turn's first key could show
+  the selection before it, and the first change after the key would be
+  that job's. In the simulated game, one SCV picked alone just before
+  each turn (as the Barracks' repair and the depots do) was taken for
+  key 9's SCVs, the new Starport's key then read as in the air while it
+  was down, and it was lifted again and again (Lift Off) and never got
+  its tower; with the tower being built, Land would have been its
+  Cancel. Each rebuild turn that acts now first gives the game 0.45 s
+  (`catch_up`), and a key's read that changed to something other than
+  what the key holds waits for the next change.
+- **A look answered late.** A click on the new building answered later
+  than its read waited left the building selected unseen, and the next
+  Esc cancelled it. Such a click is now let go by a key all the same.
+- **The tower is known by key 7** (its own buttons, not only Cancel),
+  not by its time alone; a tower order the minerals could not tell,
+  found as only Cancel at the next order, is not given again.
+- **The new Starport lost before it lands** is noticed (key 7 empty
+  three reads running) and built again.
+- **The Barracks given up for want of a Command Center** is tried again
+  once one stands.
+- **The game's error line seen before the building's key** (it stays a
+  few seconds, and another job's click may have drawn it) is not taken
+  for no money, which waits for the next tax: it is tried again 3 s
+  later.
+- **No men stepped aside** within 10 tiles of a building being built.
+- **The Dropships' repair** (whose turns "Dropships at home" and "Oslo
+  drop" give) ordered every SCV on key 9, the builder too, and the game
+  halts a building whose SCV is given another order. While a rebuild's
+  SCV walks to its spot or builds, the repair gives key 9 no order (the
+  damaged Dropship waits aside), and its walk to the repair spot waits
+  too; the log says when this begins and ends.
+
+**With Oslo and the defence of home** (step 7b.4), which share the
+SCVs, the money, the camera and the chooser's turns:
+- *SCVs*: of those jobs only the Dropships' repair orders SCVs; it is
+  held while one builds (above). "Oslo look" and "defend home" order
+  none.
+- *Money*: "Oslo look", "Oslo drop" and "defend home" spend nothing;
+  marines and Dropships wait for the rebuild as above.
+- *Camera*: a rebuild turn moves it only within that turn (to the spot,
+  to Murmansk), and no turn is cut into while it places or lands;
+  "Oslo look" brings it back to Oslo at its own turn and reads the
+  picture only once the minimap shows the view there.
+- *Turns*: "Oslo look" and the defence, raised, come first in each
+  pass. A rebuild turn already begun delays them by itself only: in
+  the simulated game the longest took about 2.4 s (a placement, a look
+  at the new building, or the Starport's landing).
+
+Tested in the simulated game: the Barracks lost between taxes (nothing
+placed before the tax; built where it stood at the tax; not touched
+while being built; marines again once it stands); the money short at
+the tax (nothing placed, nothing kept until the next); no SCV, and no
+Command Center (given up and said; the Barracks not tried while the
+Command Center's rebuild is given up); a second loss (rebuilt again);
+the spot taken before the SCV gets there (another try beside it), and
+taken three times (given up and said: "never started"); a building
+slower than reckoned (only Cancel at the look: let go by a key, looked
+at again); a look answered later than its read waited (let go all the
+same); Esc held back while no key shows units; the enemy where the
+Barracks stood (built by the camp) and where the Starport stood (it
+waits); the Starport rebuilt onto Murmansk's tower, and with no tower
+(lands back, builds one; a tower slower than reckoned is waited for and
+never cancelled; a tower order the minerals could not tell is not given
+twice); the new Starport lost before it lands (built again); the
+Factory lost (the Starport given up and said); the Command Center and
+the Barracks lost (the Command Center first, its two SCVs on key 9,
+then the Barracks); the Barracks given up for want of a Command Center,
+tried again once one stands; the turns for the money in the owner's
+order; the rebuild paid before marines at the tax; a start the minerals
+cannot tell (looked at, never built twice); the game's error line for
+money (the next tax), and one already on the screen before the key
+(tried again); the Dropships' repair while an SCV builds; the screen a
+third of a second late with another job's selection before each turn
+(the marines; a building; one SCV picked alone); and nothing lost
+(input for input as before). Every line a rebuild says, with each
+reason it can give, fits the chat's 60 characters.
+
+The numbers are proposals for the owner (bot/norway.py): the order
+Barracks, Starport, Command Center (`REBUILD_ORDER`; the Command Center
+first below two SCVs), three tries (`REBUILD_TRIES`), the money's first
+call for 45 game seconds at a tax (`TAX_HOLD`), the minerals taken for
+the tax's 10 game seconds after it (`TAX_READ`), an SCV's walk reckoned
+at 3.6 tiles a second and 1.4 times the straight line (`SCV_SPEED`,
+`WALK_SLACK`), 8 s past the walk before a start is missed
+(`START_SLACK`), nine tenths of the price gone for a start
+(`START_SHARE`), the first look 6 s past the build time
+(`BUILT_SLACK`), then every 10 s, six times (`BUILT_AGAIN`,
+`BUILT_LOOKS`), its button grey twice for "no Command Center" or "no
+Factory" (`NOT_ALLOWED_READS`), five menus not shown for a try
+(`NO_MENU_READS`), the enemy at a spot as three of his minimap pixels
+within 4 tiles (`ENEMY_THERE`, `ENEMY_REACH`), looked at again every
+10 s (`ENEMY_WAIT`), the Command Center 4 tiles to either side of where
+the SCVs wait, 1.5 below, when he holds its place (`CC_BY_SCVS`), two
+new SCVs, out in 8 s (`NEW_SCVS`, `NEW_SCVS_OUT`), Move waited for
+1.5 s after L (`LIFT_SEEN`), a placing click waited for 1 s
+(`PLACED_SEEN`), a building's buttons read again after 0.1 s
+(`STOOD_AGAIN`), no men stepped aside within 10 tiles of a building
+being built (`BUILDER_REACH`), the tower's box red eight times before
+the Starport lands back, six tries to land back, three empty reads of
+key 7 for the new Starport lost again (`LOST_READS`), and 0.45 s for
+the screen to catch up at the start of a turn that acts (`catch_up`).
+
+To be seen live first, as none of it has been: the V menu's card (never
+seen in a picture: read as a building's buttons); the Barracks', the
+Starport's and the Command Center's footprints read under the cursor
+(only the depot's and the landing Barracks' have been seen); a building
+under construction, and a Starport building its tower, showing only
+Cancel; the price taken when the SCV gets there (not at the order); the
+game's error line when the money is short; a new Starport landing on a
+free tower (the first one did, on Russia's); the new Command Center's
+SCVs coming out where the home one's do; and how long a rebuild's turns
+hold the chooser.
+
+Questions for the owner:
+- With the enemy at Murmansk the Starport waits, as only there can it
+  take a tower. Should it be built at home instead, with a tower of its
+  own (another 500)?
+- A new Barracks is not repaired (it is built whole), and a lost Factory
+  is not rebuilt. Should either be?
+- At a tax the rebuild takes the money before marines and Dropships,
+  for up to 45 game seconds. Is that the order wanted while the enemy
+  is at home?
