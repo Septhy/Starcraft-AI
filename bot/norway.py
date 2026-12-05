@@ -3478,9 +3478,11 @@ def launch(io, watch, mapdata, st, picture):
     city = st.go[0]
     c = trial.place(mapdata, city)
     home = (c["x"] / T, c["y"] / T)
+    word = made_for(st)
     # (Oslo's: where our allies fight his Battleships, in Oslo itself; not
-    # behind Russia's front on its way there)
-    (px, py), seen = (home, 0) if st.go[2] == "oslo" else \
+    # behind Russia's front on its way there; a drop made again for Oslo
+    # too)
+    (px, py), seen = (home, 0) if word[2] == "oslo" else \
         drop_point(watch, picture, mapdata, city)
     sent, n, start = unload_at(io, st, px, py)
     if not sent:
@@ -3529,7 +3531,7 @@ def launch(io, watch, mapdata, st, picture):
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
            + (f"just behind Russia's front, {seen} of its pixels near"
-              if seen else "on the city" if st.go[2] == "oslo" else
+              if seen else "on the city" if word[2] == "oslo" else
               "no Russian troops seen near: on the city")
            + f"; the drop zone: {zone})")
     st.go = None
@@ -3859,6 +3861,15 @@ def allies_beside(st, look, zones):
     return sum(p[0] for p in out) / len(out), sum(p[1] for p in out) / len(out)
 
 
+def made_for(st):
+    """The word the drop being sent is made for: the word to go (st.go),
+    or, for a drop made again (the Dropships came home still loaded), the
+    word before it (st.last_go): a drop made again for Oslo goes to Oslo
+    itself and counts the UK's units there as well as Russia's."""
+    go = st.go
+    return st.last_go if go and go[2] == "again" and st.last_go else go
+
+
 def drop_allies(go, zone):
     """The allies a drop is made with, seen in a look at its zone: Russia's
     men for Russia's word; for Oslo, Russia's and the UK's units (the
@@ -3896,7 +3907,7 @@ def first_seen_there(st):
     ahead = ahead_of(st)
     for x, y in [st.drop_at] + ([ahead] if ahead else []):
         if (x - zone.point[0]) ** 2 + (y - zone.point[1]) ** 2 <= REAIM ** 2:
-            return drop_allies(st.go, zone)
+            return drop_allies(made_for(st), zone)
     return 0
 
 

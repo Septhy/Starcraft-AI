@@ -1946,6 +1946,18 @@ point its drop logged.
   did not test them (the four men on Germany's buildings were out of
   reach anyway); it now reads a point among them, with and without the
   circles.
+- **Tests that were missing.** A picture whose minimap box still shows
+  the old view (the game moves the view a little late) is refused and
+  taken again, at most `DROP_LOOK_TRIES` times, then no look; and a drop
+  over its drop point, its men being put down, is left to land when
+  Russia's attack goes (the owner: "Dropships should not come back and
+  pick up") and flies home as the cycle sends it. A drop made again for
+  Russia's word turns home, as the first did, when its attack has gone.
+- **A drop made again for Oslo** (Oslo still attacked, the Dropships
+  home still loaded) was aimed behind Russia's front near Oslo, as
+  Russia's word is, and counted only Russia's men at launch: the word
+  it is made for was taken as "again". It is now the word before
+  (`made_for`): Oslo itself, with the UK's units counted.
 
 ## 4 December 2026: Oslo with Germany's Battleships
 
