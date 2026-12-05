@@ -811,33 +811,58 @@ MEN30 = [(norway.FREE_MIDDLE[0] + dx * 40, norway.FREE_MIDDLE[1] + dy * 40, 1)
 
 def test_a_drop_on_the_city_is_judged_at_the_city_s_own_place(tmp_path, monkeypatch):
     """A drop on the city (Oslo's, or one with no Russian troops seen near)
-    goes to the city's own place, where the rule for the drop zone
-    (norway.judge_drop) moves nothing: nothing there is away from the city.
-    The line gives the place rounded (Berlin's 100.5, 89 as "100, 89",
-    Oslo's 89.5, 54 as "90, 54"), and from that point the rule would move
-    the drop DROP_SHIFT tiles whichever way the rounding went. So thirty of
-    his men at the city aim nothing again, and the Dropships would wait
-    for another opening."""
+    goes to the city's own place, where nothing is away from the city. The
+    line gives the place rounded (Berlin's 100.5, 89 as "100, 89", Oslo's
+    89.5, 54 as "90, 54"), and from that point the rule for the drop zone
+    (norway.judge_drop) would move the drop DROP_SHIFT tiles whichever way
+    the rounding went. At the city's own place the rule moves a drop back
+    the way the Dropships came, toward where they set off from, and the
+    bench gives it that point as launch does, where the recording says it
+    (the U is found: here the rally point, the drop key was pressed):
+    thirty of his men at the city aim the drop again DROP_SHIFT tiles
+    toward the rally point. Where no U is found the rule is not told, the
+    drop is not moved, and the Dropships would wait for another opening.
+    A rule that takes no set-off point (older code) is given none."""
+    rx, ry = norway.DROP_RALLY
     for city, x, y, why, where in (
             ("Berlin 1000", 100, 89, "order", "no Russian troops seen near: on the city"),
             ("Oslo 1000", 90, 54, "oslo", "on the city")):
         c = trial.place(trial.load_map(), city)
-        assert (x, y) != (c["x"] / 32, c["y"] / 32)
+        hx, hy = c["x"] / 32, c["y"] / 32
+        assert (x, y) != (hx, hy)
+        sent = ("   1.40  key u\n"
+                "   1.50  click left %d,%d\n" % live.mm_point(hx, hy))
         log = ("   0.00  playing Norway\n"
                "   1.00  norway: 3 Dropships out, on key 5\n"
-               "   1.40  key u\n"
-               "   1.50  click left %d,%d\n" % live.mm_point(c["x"] / 32, c["y"] / 32)
+               "%s"
                + f"   2.00  norway: drop 1: 3 loaded Dropships fly to unload at {x}, {y} for "
                f"{city} ({why}; {where}; the drop zone: 30 of his men, ...)\n")
-        path = drop_recording(str(tmp_path / city.split()[0]), 40, log)
+        looked = (1.5, f"the drop zone at {x}, {y}, looked at as they were sent: "
+                       "30 of his men, " + NONE_ELSE)
+        path = drop_recording(str(tmp_path / city.split()[0]), 40, log % sent)
         drop_eyes(monkeypatch, lambda i, x=x, y=y: view_at(x, y), men=lambda i: MEN30)
         said, counts = drop_probe(path)
-        assert eyes(said) == [(1.5, f"the drop zone at {x}, {y}, looked at as they were sent: "
-                                    "30 of his men, " + NONE_ELSE)], city
+        d = ((rx - hx) ** 2 + (ry - hy) ** 2) ** 0.5
+        qx, qy = hx + (rx - hx) / d * norway.DROP_SHIFT, hy + (ry - hy) / d * norway.DROP_SHIFT
+        assert eyes(said) == [looked, (1.5, (
+            f"the drop zone at {x}, {y}: aimed again to {qx:.0f}, {qy:.0f} (too many under "
+            f"it, {norway.DROP_SHIFT} tiles back toward where they set off from (the drop "
+            "point is the city's own place))"))], city
+        assert not fired(said) and counts["drop zone looks"] == 1   # (none centred on it)
+        # no U before the line: where they set off from is not known
+        path = drop_recording(str(tmp_path / (city.split()[0] + "-no-u")), 40, log % "")
+        said, counts = drop_probe(path)
+        assert eyes(said) == [looked], city
         # (the looks in flight at 3.5 and 5 s)
         assert [(t, w.split(":")[0]) for t, w in fired(said)] == \
             [(5.0, "the drop zone not safe")], city
         assert "24 marine against 30 marine" in fired(said)[0][1]
+    # code whose rule takes no set-off point: given none, and not moved
+    rule = norway.judge_drop
+    monkeypatch.setattr(norway, "judge_drop", lambda io, mapdata, st, point, city:
+                        rule(io, mapdata, st, point, city))
+    said, _ = drop_probe(drop_recording(str(tmp_path / "older"), 40, log % sent))
+    assert eyes(said) == [looked]
 
 
 def test_a_drop_on_the_city_aimed_again_was_looked_at_at_the_city_s_place(tmp_path,
@@ -885,4 +910,232 @@ def test_a_drop_is_reckoned_from_its_recorded_unload():
     assert bench.drop_sent(keyed, 4.0, full, rally) == (3.3, rally)
     assert bench.drop_sent(keyed, 30.0, full, rally) == (30.0, full)    # (too long before)
     assert bench.drop_sent([], 4.0, full, rally) == (4.0, full)
+
+
+def late(said):
+    """The signs the bench says the code would refuse to act on."""
+    return [(t, w) for t, w, *kind in said if kind == ["reflex"]]
+
+
+RUSSIANS = [(norway.FREE_MIDDLE[0] + 30 * k, norway.FREE_MIDDLE[1]) for k in range(5)]
+GONE = ("Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point "
+        "and 0 7 tiles on toward Berlin 1000, on 2 looks running (5 were seen there at this "
+        "drop)")
+
+
+def ahead_of_the_drop():
+    berlin = trial.place(trial.load_map(), "Berlin 1000")
+    st = norway.State()
+    st.drop_at, st.drop_home = (133.0, 91.0), (berlin["x"] / 32, berlin["y"] / 32)
+    rx, ry = norway.DROP_RALLY
+    arrive = 1.50 - bench.LOG_AHEAD + ((133 - rx) ** 2 + (91 - ry) ** 2) ** 0.5 \
+        / norway.DROP_SPEED
+    assert 16.5 < arrive < 17.0          # (over the drop point between two pictures)
+    return norway.ahead_of(st)
+
+
+def test_a_sign_to_turn_home_read_too_late_is_refused_not_fired(tmp_path, monkeypatch):
+    """The code under test gives no order to turn home once the Dropships
+    should be over the drop point (norway.turn_home, landing_ok=False): it
+    checks after its looks elsewhere and the selection, since an order
+    there cuts the unload short. The bench counted the sign as a fire all
+    the same. Russia's men gone from the drop point on the last two looks
+    of the flight (14 and 15.5 s; they arrive at about 16.7 s): the look
+    on toward the city for the second is the recorded picture at 17 s, the
+    code's clock is past the arrival, and it would refuse: the bench says
+    so in the code's own words, counts no fire, says it in the header, and
+    the flight's probe ends (the drop lands). With that look at 16.5 s,
+    before the arrival, the sign fires as before."""
+    path = drop_recording(str(tmp_path / "n1"), 40, DROP_LOG)
+    ahead = ahead_of_the_drop()
+    looked_on = {29, 34}                 # (14.5 s; 17 s, after the arrival)
+    drop_eyes(monkeypatch, lambda i: view_at(*ahead) if i in looked_on else view_at(133, 91),
+              allies=lambda i: {"brown": RUSSIANS} if i <= 27 else {})
+    said, counts = drop_probe(path)
+    assert not fired(said)
+    assert late(said) == [(15.5, GONE + "; refused: too late to turn home, they should be "
+                                        "over the drop point: the drop lands")]
+    assert counts["signs too late"] == 1 and not [k for k in counts if k.startswith("reflex ")]
+    assert counts["probed pictures"] == sum(1 for i in range(40) if 1.75 <= i * 0.5 <= 15.5)
+    lines, _ = bench.bench_one("n1", path)
+    assert [l for l in lines if l.startswith("# reflexes probed: none fired (") and
+            l.endswith("; 1 signs the code would refuse as too late)")]
+    assert [l.split(" reflex ")[1] for l in lines if " reflex " in l] == [late(said)[0][1]]
+    # the look on toward the city before the arrival: they turn home
+    looked_on.remove(34)
+    looked_on.add(33)
+    said, counts = drop_probe(path)
+    assert fired(said) == [(15.5, GONE)] and not late(said)
+    assert counts["reflex Russia's attack at the drop point gone"] == 1
+    assert not counts["signs too late"]
+    lines, _ = bench.bench_one("n1", path)
+    assert not [l for l in lines if "too late" in l]
+
+
+def test_a_wait_ordered_too_late_is_refused_not_fired(tmp_path, monkeypatch):
+    """The code under test gives no order to wait short of the drop point
+    once the Dropships should be over it (wait_short in
+    norway.drop_reflexes). His men come to the drop point at the end of
+    the flight, Russia's men there move on toward the city: on the look at
+    15.5 s the landing's trade is not ours for the second time running,
+    but the look on toward the city that came before it in the same turn
+    (Russia's men are there: no turning home) is the recorded picture at
+    17 s, after the arrival: the wait would be refused, and the bench says
+    so and counts no fire. With that look at 16.5 s it fires as before,
+    and says where they would wait."""
+    path = drop_recording(str(tmp_path / "n1"), 40, DROP_LOG)
+    ahead = ahead_of_the_drop()
+    looked_on = {29, 34}
+    drop_eyes(monkeypatch, lambda i: view_at(*ahead) if i in looked_on else view_at(133, 91),
+              men=lambda i: MEN[:19] if i >= 28 and i not in looked_on else [],
+              allies=lambda i: {"brown": RUSSIANS} if i <= 27 or i in looked_on else {},
+              guns=BUNKERS)
+    said, counts = drop_probe(path)
+    assert not fired(said) and len(late(said)) == 1
+    t, words = late(said)[0]
+    assert t == 15.5 and words.startswith(
+        "the drop zone not safe: the landing's trade is not ours (")
+    assert "24 marine against 25 marine" in words and "they would wait" not in words
+    assert words.endswith("; refused: too late to wait, they should be over the drop point: "
+                          "the drop lands")
+    assert counts["signs too late"] == 1 and not [k for k in counts if k.startswith("reflex ")]
+    looked_on.remove(34)
+    looked_on.add(33)
+    said, counts = drop_probe(path)
+    assert not late(said) and [t for t, _ in fired(said)] == [15.5]
+    assert fired(said)[0][1].startswith(words.split("; refused")[0] + "; they would wait at ")
+    assert counts["reflex the drop zone not safe"] == 1
+
+
+def test_our_allies_gone_from_oslo_seen_too_late_is_refused_not_fired(tmp_path, monkeypatch):
+    """A drop at Oslo is on the city: no look on toward it, but before the
+    Dropships turn home the code looks beside the drop point, where the
+    minimap shows our allies beyond the picture. That look takes time
+    too: the recorded bot's own look there at 19 s is after the arrival
+    (about 18.5 s), none of our allies are seen there, and the order to
+    turn home would be refused. At 18 s it would be given."""
+    hx, hy = 89.5, 54.0
+    log = ("   0.00  playing Norway\n"
+           "   1.00  norway: 3 Dropships out, on key 5\n"
+           "   1.20  key 5\n"
+           "   1.40  key u\n"
+           "   1.50  click left %d,%d\n" % live.mm_point(hx, hy)
+           + "   2.00  norway: drop 1: 3 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
+           "(oslo; on the city; the drop zone: 0 of his men, ...)\n")
+    path = drop_recording(str(tmp_path / "n1"), 40, log)
+    rx, ry = norway.DROP_RALLY
+    arrive = 1.25 + ((hx - rx) ** 2 + (hy - ry) ** 2) ** 0.5 / norway.DROP_SPEED
+    assert 18.2 < arrive < 18.8
+    # (four of Russia's minimap pixels about seven tiles north of Oslo: in
+    # the drop zone, beyond the picture)
+    c0, r0 = (int(v) for v in live.to_drawn(hx * 32, (hy - 7.5) * 32))
+    north = {(c, r) for c in (c0, c0 + 1) for r in (r0, r0 + 1)}
+    tiles = [(x / 32, y / 32) for x, y in (live.from_drawn(c, r) for c, r in north)]
+    beside = (sum(x for x, _ in tiles) / 4, sum(y for _, y in tiles) / 4)
+    assert all((x - hx) ** 2 + (y - hy) ** 2 <= norway.DROP_ZONE_REACH ** 2 and y < hy - 6
+               for x, y in tiles)
+    monkeypatch.setattr(live.Watch, "russia", lambda self, pic: set(north))
+    monkeypatch.setattr(live.Watch, "others", lambda self, pic, slots, *a, **k: set())
+    looked_beside = {38}                 # (19 s)
+    drop_eyes(monkeypatch, lambda i: view_at(*beside) if i in looked_beside else
+              view_at(hx, hy), allies=lambda i: {"teal": RUSSIANS} if i <= 30 else {})
+    gone = ("our allies at Oslo gone: 0 of our allies' units seen at the drop point, on 2 "
+            "looks running (5 were seen there at this drop)")
+    said, counts = drop_probe(path)
+    # (the looks in flight at 15.5 and 17 s see none of them)
+    assert not fired(said)
+    assert late(said) == [(17.0, gone + "; refused: too late to turn home, they should be "
+                                        "over the drop point: the drop lands")]
+    assert counts["signs too late"] == 1
+    looked_beside.clear()
+    looked_beside.add(36)                # (18 s)
+    said, counts = drop_probe(path)
+    assert fired(said) == [(17.0, gone)] and not late(said)
+
+
+TRIAL_69 = ("   0.00  playing Norway\n"
+            "   1.00  norway: 3 Dropships out, on key 5\n"
+            "   4.20  key 5\n"
+            "   4.40  key u\n"
+            "   4.50  click left %d,%d\n"
+            "   4.60  norway: drop 1: 3 Dropships fly to unload at 139, 91 for Berlin 1000 "
+            "(gone east; just behind Russia's front, 668 of its pixels near; the drop zone: 20 "
+            "Firebats, 0 infantry, 0 vehicles, 0 fighters, 0 Battlecruisers, 0 of ours seen: "
+            "too many under it, 6 tiles back)\n")
+
+
+def test_an_older_bot_s_look_before_the_send_is_found_at_the_point_before_the_move(
+        tmp_path, monkeypatch):
+    """Trial 69's bot looked at the drop zone before it sent the
+    Dropships, moved the drop by its rule, sent them to the moved point
+    and logged that point with "6 tiles back" (no "aimed again": it aimed
+    once). Its look is the recorded picture, from before the U, of the
+    line's point taken those tiles nearer the city, where the U's click
+    agrees with the line's point: the bench says what the eyes of the
+    code under test read there, and does not judge the drop again (the
+    move is that bot's own; judged again it would go six tiles more).
+    Russia's men that look saw are its attack, as the code counts them.
+    Without such a picture before the U nothing says the bot looked
+    there (the code under test logs the same line when its Dropships
+    cannot be aimed again, and it looks after the U, at the line's
+    point): the line's point is looked for as before."""
+    path = drop_recording(str(tmp_path / "n1"), 40, TRIAL_69 % live.mm_point(139, 91))
+    berlin = trial.place(trial.load_map(), "Berlin 1000")
+    st = norway.State()
+    st.drop_at, st.drop_home = (139.0, 91.0), (berlin["x"] / 32, berlin["y"] / 32)
+    ahead = norway.ahead_of(st)
+    until = [8]
+
+    def view(i):
+        # (the bot's look at 133, 91 from 1 s until just before the U, at
+        # 4.25 s; then the camera at home; the code's looks in flight at the
+        # moved point, and on toward the city half a second after each)
+        if 2 <= i <= until[0]:
+            return view_at(133, 91)
+        if i < 12:
+            return view_at(155, 33)
+        return view_at(*ahead) if i % 3 == 0 else view_at(139, 91)
+    drop_eyes(monkeypatch, view, men=lambda i: MEN if i <= 11 else [],
+              allies=lambda i: {"brown": RUSSIANS} if i <= 11 else {})
+    said, counts = drop_probe(path)
+    seen = ("20 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; 5 of Russia's men and 0 of "
+            "the UK's seen")
+    assert eyes(said) == [
+        (4.0, "the drop zone at 133, 91, looked at before they were sent: " + seen),
+        (4.0, "the drop zone at 133, 91: moved 6 tiles back to 139, 91 before they were sent, "
+              "as the bot's line says"),
+        (6.5, "the drop zone at 139, 91: 0 of his men, " + NONE_ELSE)]
+    # (the line at 4.35 s; the looks in flight at 6.5 and 8 s: Russia's men,
+    # seen by the look before the send, are gone)
+    assert fired(said) == [(8.0, GONE.replace("133", "139"))]
+    # the camera at that place only after the U (4.5 s on): not that bot's look
+    until[0] = 1
+    drop_eyes(monkeypatch, lambda i: view_at(133, 91) if 9 <= i <= 11 else view(i),
+              men=lambda i: MEN if i <= 11 else [])
+    said, counts = drop_probe(path)
+    assert not [w for _, w in eyes(said) if "133, 91" in w]
+    # the U's click elsewhere than the line's point: not known where it looked
+    until[0] = 8
+    path = drop_recording(str(tmp_path / "n2"), 40, TRIAL_69 % live.mm_point(133, 91))
+    drop_eyes(monkeypatch, view, men=lambda i: MEN if i <= 11 else [])
+    said, counts = drop_probe(path)
+    assert not [w for _, w in eyes(said) if "before they were sent" in w]
+
+
+def test_where_an_older_bot_looked_before_it_moved_the_drop():
+    """point_first: the line's point `back` tiles nearer the city, with
+    the half tile of the line's rounding round it, if the U's click went to
+    the line's point; nothing without the tiles, the city, the U, or with
+    the city nearer than that."""
+    home, cell = (100.5, 89.0), (138, 90, 140, 92)
+    (x, y), box = bench.point_first((139.0, 91.0), home, 6, cell)
+    d = ((139 - 100.5) ** 2 + 2 ** 2) ** 0.5
+    assert abs(x - (139 - 38.5 / d * 6)) < 1e-9 and abs(y - (91 - 2 / d * 6)) < 1e-9
+    assert box == (x - 0.5, y - 0.5, x + 0.5, y + 0.5)
+    for point, h, back, c in (((139.0, 91.0), home, None, cell),
+                              ((139.0, 91.0), None, 6, cell),
+                              ((139.0, 91.0), home, 6, None),
+                              ((139.0, 91.0), home, 6, (132, 90, 134, 92)),
+                              ((104.0, 89.0), home, 6, (104, 88, 106, 90))):
+        assert bench.point_first(point, h, back, c) == (None, None)
 

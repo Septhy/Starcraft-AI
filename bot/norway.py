@@ -3148,6 +3148,13 @@ DROP_GROUND = 20               # his ground units in the drop zone: too many (th
                                # eyes do not tell his Firebats from his men yet:
                                # all count alike)
 DROP_SHIFT = 6                 # tiles the drop is moved back, away from the city
+CITY_OWN = 0.5                 # tiles from the city's place within which a drop
+                               # point is the city's own place: nothing there is
+                               # away from the city, so "back" is back the way the
+                               # Dropships came (a proposal, 5 December 2026: the
+                               # log's points are rounded to the tile, and within
+                               # half a tile the way away from the city is the
+                               # rounding's)
 # The camera at the drop zone (step 7b.3 of docs/adaptive-plan.md): the
 # owner, 4 December 2026, "don't count men from mini map dots". The men at
 # the drop zone, his and our allies', are counted only where the camera
@@ -3302,16 +3309,21 @@ def zone_words(zone):
             f"{unread_words(zone)}")
 
 
-def judge_drop(io, mapdata, st, point, city):
+def judge_drop(io, mapdata, st, point, city, start=None):
     """The owner's rules for the drop zone, as the camera sees it: under
     Germany's Battlecruisers if there are any; not among many of his
     ground troops (then the drop goes DROP_SHIFT tiles back, away from
-    the city). The place is looked at (zone_look) and the eyes read it;
-    the model that counted it before misread both drop zones it was
-    shown (trial 69: three of Norway's own men as Firebats; trial 70:
-    Russia's men as his) and held an ordered drop 6.5 s. Returns the
-    point to use and a word for the log; the look is the drop's first
-    (st.zone_look)."""
+    the city; on the city's own place, within CITY_OWN of it, where
+    nothing is away from the city (a drop for Oslo, or on a city with no
+    Russian troops seen near), DROP_SHIFT tiles back the way they came,
+    toward `start`, the tile point they set off from; not moved if that
+    is not known or is there too, and the word says so: it said "6 tiles
+    back" there, and launch logged a move that never happened). The
+    place is looked at (zone_look) and the eyes read it; the model that
+    counted it before misread both drop zones it was shown (trial 69:
+    three of Norway's own men as Firebats; trial 70: Russia's men as his)
+    and held an ordered drop 6.5 s. Returns the point to use and a word
+    for the log; the look is the drop's first (st.zone_look)."""
     zone = zone_look(io, st, mapdata, point, label="drop-zone", keep=True)
     st.zone_look = zone
     if zone is None:
@@ -3320,10 +3332,24 @@ def judge_drop(io, mapdata, st, point, city):
     if zone.men + zone.tanks >= DROP_GROUND:
         c = trial.place(mapdata, city)
         cx, cy = c["x"] / T, c["y"] / T
-        d = ((point[0] - cx) ** 2 + (point[1] - cy) ** 2) ** 0.5 or 1.0
-        back = (point[0] + (point[0] - cx) / d * DROP_SHIFT,
-                point[1] + (point[1] - cy) / d * DROP_SHIFT)
-        return back, said + f": too many under it, {DROP_SHIFT} tiles back"
+        d = ((point[0] - cx) ** 2 + (point[1] - cy) ** 2) ** 0.5
+        if d > CITY_OWN:
+            back = (point[0] + (point[0] - cx) / d * DROP_SHIFT,
+                    point[1] + (point[1] - cy) / d * DROP_SHIFT)
+            return back, said + f": too many under it, {DROP_SHIFT} tiles back"
+        # (the city's own place: back the way they came)
+        s = ((start[0] - point[0]) ** 2 + (start[1] - point[1]) ** 2) ** 0.5 \
+            if start is not None else 0.0
+        if s <= CITY_OWN:
+            why = "where they set off from is not known" if start is None else \
+                "where they set off from is there too"
+            return point, (said + f": too many under it; not moved: the drop point "
+                           f"is the city's own place, and {why}")
+        k = min(DROP_SHIFT, s)
+        back = (point[0] + (start[0] - point[0]) / s * k,
+                point[1] + (start[1] - point[1]) / s * k)
+        return back, (said + f": too many under it, {k:.0f} tiles back toward where "
+                      f"they set off from (the drop point is the city's own place)")
     if zone.ships:
         bx, by = zone.ships[0]          # (the one nearest the drop point)
         under = (zone.view[0] + bx / live.TILE_PX, zone.view[1] + by / live.TILE_PX)
@@ -3489,7 +3515,7 @@ def launch(io, watch, mapdata, st, picture):
         return False
     held = io.now() - st.drop_key_at <= 1.0     # (those sent still selected)
     st.zone_look = None
-    (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city)
+    (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city, start=start)
     (qx, qy), moved = to_land((qx, qy), home)
     if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 >= REAIM:
         if held:

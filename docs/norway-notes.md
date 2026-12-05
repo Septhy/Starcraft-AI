@@ -1888,7 +1888,27 @@ look reads is said when it changes.
   aim the drop again: the bench then says "aimed again to X, Y (why)",
   reckons the flight to the new point, and counts as looks only the
   pictures with that point in their middle. A line that already says
-  "aimed again" is not judged twice.
+  "aimed again" is not judged twice. The rule is given where the
+  Dropships set off from, as launch gives it (for a crowd at the city's
+  own place), when the recording says it: the U is found, and they set
+  off from the full ones' place if a box was drawn just before it,
+  else from the rally point. With no U found the rule is told nothing
+  and such a drop is not moved; a rule that takes no set-off point
+  (older code) is given none.
+- **An older bot's look before the send.** Trial 69's and 70's bots
+  looked first, moved the drop by their rule, then sent the Dropships
+  to the moved point; the line gives that point with "N tiles back"
+  and no "aimed again". The look was N tiles nearer the city
+  (`point_first`). It is taken for the look made at launch only if the
+  U's click went to the line's point and the recording holds a picture
+  of that place from before the U; the drop is then not judged again
+  (the move is that bot's own), and the bench says "looked at before
+  they were sent" and "moved N tiles back to X, Y before they were
+  sent, as the bot's line says". The picture from before the U is
+  what makes it safe: the code under test writes the same line when
+  its Dropships could not be aimed again, but it looks after the U, at
+  the line's point, and its camera was at home before. Without such a
+  picture the line's point is looked for as before.
 - **In flight.** The flight is probed from the line, and the next look
   comes `DROP_LOOK_EVERY` seconds after it. A look the code makes
   elsewhere (on toward the city, beside the drop point) is the
@@ -1899,19 +1919,46 @@ look reads is said when it changes.
   header counts them. A drop made again is judged for the word before
   it, as launch keeps it, and at Oslo the UK's men count with Russia's,
   as in flight.
+- **Too late.** The code gives no order to turn home with the men
+  aboard (Russia's attack gone, our allies at Oslo gone) or to wait
+  short of the drop point once the Dropships should be over it: it
+  checks after its looks elsewhere and the selection
+  (`before_landing`). The bench runs the code's own answer on the
+  code's clock, which a look elsewhere moves on to the recorded
+  picture taken for it (`too_late`): a sign the code would refuse is
+  written as refused, in the code's words, counted apart in the
+  header ("signs the code would refuse as too late") and is no fire;
+  the code's next reflex is tried, as the code does, and the flight's
+  probe ends there, since the drop lands:
 
-On the recordings held nothing changes. Only trial 70's two drops have
-a look at the drop point: at the first (115, 67) it sees nothing, none
-of his men and none of Russia's; at the second (117, 92) ten of
-Russia's men and none of his, so neither is aimed again. After that
-the recorded camera was at home, so there was no look in flight or
-elsewhere, and no reflex fires. Trial 69's look was not at the point
-its drop logged. Still open on the bench: it counts a sign as fired
-where the code would refuse it as too late (before landing, after the
-looks elsewhere and the selection; turning home when landing is not
-allowed; a short wait); and a line from an older bot that says "tiles
-back" without "aimed again" has no launch look, since that bot looked
-before the U, at the point before the move.
+      reflex Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point and 0 7 tiles on toward Berlin 1000, on 2 looks running (5 were seen there at this drop); refused: too late to turn home, they should be over the drop point: the drop lands
+
+  The other places where the code stops for lateness are inside its
+  signs, which the bench already ran: no look on toward the city, and
+  none beside the drop point, once over it. An order to turn back
+  after Dropships were lost is never refused. Code from before the
+  check (`before_landing`) refuses nothing, and its answers are not
+  run.
+
+On the recordings held the change to the code alters nothing (the
+bench against b8add50 lists no recording as changed).
+The bench itself now finds trial 69's look: its drop was logged at 95,
+63 "6 tiles back", and the camera stood at 96, 69 for the three
+seconds before the U, where the eyes read none of his men and none of
+Russia's (that bot's model had read three of Norway's own men as
+Firebats, and moved the drop for them); the camera then went home, so
+there is no look in flight. Trial 70's two drops are as they were: at
+the first (115, 67) the look sees nothing; at the second (117, 92) ten
+of Russia's men and none of his, so neither is aimed again, and the
+recorded camera was at home after that. No drop held is on a city, no
+sign fires on any of the three flights, and so none is refused as too
+late. Still open on the bench: the selection before an order is
+taken as made at once (the recording shows the recorded bot's
+selection, not how long the code's would take), so a sign read a few
+tenths of a second before the arrival counts as a fire though the code
+might refuse it; and an older bot's drop that was moved and then
+taken ashore, or whose U is not in the log, has no launch look (the
+point before the move cannot be told).
 
 ### The review of step 7b.3 (5 December 2026)
 
@@ -1997,6 +2044,33 @@ before the U, at the point before the move.
   our allies (the owner: "otherwise don't get involved in defending
   Oslo"); now it does not (`oslo_kept_out`), and goes if our allies are
   seen there again while the attack lasts.
+- **A crowd at the city's own place (a proposal, 5 December 2026).**
+  With twenty or more of his men and tanks under the drop point the
+  drop goes 6 tiles back, "away from the city". A drop for Oslo is
+  aimed at Oslo itself, and so is a drop logged "on the city" (no
+  Russian troops seen near): there nothing is away from the city, the
+  point did not move, and the line still said "too many under it, 6
+  tiles back" (the drop then flew on to Oslo, and waited when the
+  trade in flight said so). Within half a tile of the city's place
+  (`CITY_OWN`, 0.5: the line's points are rounded to the tile) "back"
+  is now back the way the Dropships came: 6 tiles (`DROP_SHIFT`, or as
+  far as there is) toward where they set off from, the full ones'
+  place or the rally point, which `launch` gives the rule; taken
+  ashore toward the city as before. From Oslo (89.5, 54) that is 95,
+  52, on land; from Berlin 105, 85. The line says, for example:
+
+      norway: drop 1: 3 loaded Dropships fly to unload at 95, 52 for Oslo 1000 (oslo; on the city; the drop zone: 20 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the UK's seen: too many under it, 6 tiles back toward where they set off from (the drop point is the city's own place); aimed again)
+
+  If where they set off from is not known, or is at the city too, the
+  drop is not moved and the word says so ("too many under it; not
+  moved: the drop point is the city's own place, and where they set
+  off from is not known"). A drop on any other point moves away from
+  the city exactly as before. Whether toward home is the right way
+  back from a city, and the half tile, are for the owner. Still as it
+  was: a move the Dropships could not be given (they could not be
+  selected), or one taken ashore to within 1.5 tiles of the first
+  point, leaves the rule's "6 tiles back" in the line without "aimed
+  again".
 
 ## 4 December 2026: Oslo with Germany's Battleships
 

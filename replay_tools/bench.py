@@ -33,7 +33,9 @@ The lines of a trace, each with the game clock:
           every picture of each dogfight (Russia) and of each drop's flight
           out (Norway) read by the reflexes' own signs, in their order and
           with their rests; the panel's key taken from the bot's logged
-          keys. A fall of Scouts says whether the panel held it
+          keys. A fall of Scouts says whether the panel held it. A sign
+          of a drop that the code would refuse to act on as too late (the
+          Dropships over the drop point by then) says so, and is no fire
   did     what the bot's own log says it did then (no chat)
 """
 import argparse
@@ -286,6 +288,8 @@ def bench_one(name, path, keep_log=True):
                   if "drop zone looks" in counts else "")
                + (f"; {counts['looks not in the recording']} looks elsewhere not in "
                   "the recording" if counts.get("looks not in the recording") else "")
+               + (f"; {counts['signs too late']} signs the code would refuse as too late"
+                  if counts.get("signs too late") else "")
                + ")"))
     stats["looks"] = b.looks
     stats["passed over"] = b.skipped
@@ -665,6 +669,32 @@ def point_before(point, home, back, cell):
     return None, cell
 
 
+def point_first(point, home, back, cell):
+    """Where a bot that looked at the drop zone BEFORE it sent the
+    Dropships (trial 69's and 70's) made that look, for a drop whose line
+    says the rule moved it `back` tiles and does not say "aimed again":
+    that bot's rule moved the point before the U, so the first U's click
+    (`cell`, sent_cell) went to the line's point, and the look was `back`
+    tiles nearer the city (`home`). (the point, the box of tiles it lies
+    in: the line's point is rounded); (None, None) unless the line says
+    how far back, the city is known and farther off than that, and a U is
+    found whose click agrees with the line's point to within the rounding.
+    The same line from the code under test (its Dropships could not be
+    aimed again) gives the same answer here: only a picture of that place
+    from before the U says which it was (probe_drop)."""
+    if not back or home is None or cell is None:
+        return None, None
+    if not (cell[0] - 0.5 <= point[0] <= cell[2] + 0.5 and
+            cell[1] - 0.5 <= point[1] <= cell[3] + 0.5):
+        return None, None
+    d = ((point[0] - home[0]) ** 2 + (point[1] - home[1]) ** 2) ** 0.5
+    if d <= back:
+        return None, None
+    k = back / d
+    x, y = point[0] + (home[0] - point[0]) * k, point[1] + (home[1] - point[1]) * k
+    return (x, y), (x - 0.5, y - 0.5, x + 0.5, y + 0.5)
+
+
 ZONE_IN_VIEW = (3.0, 1.0)      # tiles across and down from the middle of the free view
                                # (where the bot's look at a place brings it) within which a
                                # recorded picture is taken for a look at the drop zone
@@ -723,11 +753,14 @@ def kept(picture, most=8):
     return get
 
 
-def first_aim(io, st, mapdata, first, city):
+def first_aim(io, st, mapdata, first, city, start=None):
     """Where the code under test aims the drop again after the look made
     at launch (`first`): its own rule (norway.judge_drop) on that look,
     and a point the rule moves taken ashore toward the city (st.drop_home)
-    as launch takes it. ((x, y), the rule's reason in words) if that is
+    as launch takes it. `start`: the tile point the Dropships set off
+    from, if the recording says (launch gives it to the rule, which moves
+    a drop on the city's own place back toward it); given only to a rule
+    that takes it. ((x, y), the rule's reason in words) if that is
     REAIM or more from the drop point; None if not, for code without the
     rule (or with another judge_drop), and for a city the map does not
     name."""
@@ -736,14 +769,18 @@ def first_aim(io, st, mapdata, first, city):
     if judge is None or not hasattr(norway, "zone_look") or not city or \
             not any(p["name"] == city for p in mapdata["places"]):
         return None
+    more = {}
     try:
-        inspect.signature(judge).bind(io, mapdata, st, st.drop_at, city)
+        sig = inspect.signature(judge)
+        sig.bind(io, mapdata, st, st.drop_at, city)
+        if start is not None and "start" in sig.parameters:
+            more["start"] = start       # (older code's rule takes none)
     except (TypeError, ValueError):     # (another judge_drop)
         return None
     held = norway.zone_look
     norway.zone_look = lambda *a, **k: first
     try:
-        out = judge(io, mapdata, st, st.drop_at, city)
+        out = judge(io, mapdata, st, st.drop_at, city, **more)
     finally:
         norway.zone_look = held
     st.zone_look = first
@@ -778,6 +815,41 @@ def not_held(st, point, label):
                 f"{point[1]:.0f} ({label or 'elsewhere'}) is not in the recording")
     return (f"the drop zone at {px:.0f}, {py:.0f}: {whose} gone from it; {what} (at "
             f"{point[0]:.0f}, {point[1]:.0f}) is not in the recording: {then}")
+
+
+LANDS = ("an opening at the drop zone",)    # the reflex whose answer lands them
+
+
+def too_late(io, st, reflex, look, flying):
+    """Whether the code under test would refuse to act on a sign it has
+    just read, as too late, and in its own words: its answer (turning
+    home, waiting short of the drop point) checks once more, after its
+    looks elsewhere and the selection, that the Dropships are still short
+    of landing (norway.before_landing), and gives no order once they
+    should be over the drop point: the drop lands. The answer itself is
+    run, on the code's clock as its looks elsewhere left it (ReplayIO.t);
+    its keys and clicks do nothing here, and the `flying` Dropships are
+    taken as selected at once (the recording shows the recorded bot's
+    selection, not this one, and not how long it would take). None if it
+    would act, for the answer that lands them, and for code that never
+    refuses (none before norway.before_landing)."""
+    from bot import norway
+    answer = getattr(reflex, "answer", None)
+    if not hasattr(norway, "before_landing") or not callable(answer) or \
+            reflex.name in LANDS:
+        return None
+    st.drop_key_at, st.drop_shown = io.t, flying
+    had = len(io.lines)
+    try:
+        done = answer(look)
+    except Exception:                   # (an answer that needs the game)
+        return None
+    if done:
+        return None
+    for line in io.lines[had:]:
+        if "too late" in line:
+            return line[line.index("too late"):]
+    return None
 
 
 def probe_drops(fights, frames, picture, watch, mapdata):
@@ -816,8 +888,18 @@ def probe_drops(fights, frames, picture, watch, mapdata):
     ends the flight (the bot would have turned back), and so does one that
     would have held the Dropships short of the drop point or turned them
     home (the recording went on to the drop): where they would have waited
-    is said with it. What each look at the zone reads is said when it
-    changes. ([(recorder seconds, words[, kind])], counts)."""
+    is said with it. A sign the code would refuse to act on as too late
+    (too_late: its looks elsewhere took the clock past the arrival) is
+    written as refused, counted apart ("signs too late") and is no fire;
+    the code goes on to its next reflex, and the flight's probe ends
+    there: the drop lands. A line that says the rule moved the drop "N
+    tiles back" and not "aimed again" may be an older bot's, which looked
+    before the U at the point before the move and sent them to the moved
+    one: if the recording holds a picture of that place (point_first) from
+    before the U, it is the look made at launch, and the drop is not
+    judged again (the move is that bot's own). What each look at the zone
+    reads is said when it changes. ([(recorder seconds, words[, kind])],
+    counts)."""
     from bot import norway
     counts = collections.Counter()
     if not hasattr(norway, "drop_reflexes"):
@@ -852,6 +934,8 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
                              getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
                              norway.DROP_RALLY)
+    # (where they set off from is known only if their U is found)
+    start = (fx, fy) if _unload(fights["inputs"], t_line)[1] is not None else None
     st = norway.State()
 
     def aim(point):
@@ -926,7 +1010,7 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
             said.append((io_.t, not_held(st_, point, label), "eyes"))
         return None
 
-    def launch_looks(when):
+    def launch_looks(when, looked=looked, box=box):
         # (the pictures of the place the look made at launch was at, whose
         # recorder seconds are `when`)
         for frame in frames:
@@ -947,8 +1031,18 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
         # look shows the drop point only from about half a second after the
         # U's click to its line, and the recorder takes a picture every half
         # second, but the camera stays there until the next look)
-        first = None
-        if looked is not None or box is not None:
+        first, before = None, False
+        if back and not aimed:
+            # (a line that says "tiles back" and not "aimed again": an older
+            # bot's, if a picture from before the U shows the point before
+            # the move; that bot's look, and its move)
+            was, wbox = point_first(st.drop_at, home, back,
+                                    sent_cell(fights["inputs"], t_line))
+            if was is not None:
+                for zone in launch_looks(lambda s: t0 - DROP_SENT_WITHIN <= s <= t0,
+                                         was, wbox):
+                    first, before = zone, True
+        if first is None and (looked is not None or box is not None):
             for zone in launch_looks(lambda s: t0 - DROP_SENT_WITHIN <= s <= t_line):
                 first = zone
             if first is None:
@@ -959,14 +1053,20 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
             st.zone_look = first
             read = norway.zone_words(first)
             lx, ly = getattr(first, "point", None) or st.drop_at
-            said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}, looked at as they "
-                                   f"were sent: {read}", "eyes"))
-            if aimed:
+            said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}, looked at "
+                                   + ("before" if before else "as") + f" they were sent: {read}",
+                         "eyes"))
+            if before:
+                read = None             # (the first look at the moved point is said)
+                said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}: moved {back} "
+                                       f"tiles back to {x}, {y} before they were sent, as the "
+                                       f"bot's line says", "eyes"))
+            elif aimed:
                 read = None             # (the first look at the new point is said)
                 said.append((first.at, f"the drop zone at {lx:.0f}, {ly:.0f}: aimed again to "
                                        f"{x}, {y}, as the bot's line says", "eyes"))
             else:
-                moved = first_aim(io, st, mapdata, first, city)
+                moved = first_aim(io, st, mapdata, first, city, start)
                 if moved is not None:
                     (qx, qy), because = moved
                     aim((qx, qy))
@@ -1003,7 +1103,7 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
                                        f"{st.drop_at[1]:.0f}: {words}", "eyes"))
         look = types.SimpleNamespace(at=secs, now=secs, watch=watch, picture=pic,
                                      all_guns=[], his=(), flying=True, zone=zone)
-        fired = None
+        fired, lands = None, False
         # (a panel that shows no Dropship is what the recorded bot had
         # selected, not what the code under test would have: no loss)
         st.drop_none = 0
@@ -1012,6 +1112,14 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
                 continue
             words = r.sign(look)
             if words:
+                late = too_late(io, st, r, look, getattr(st, "drop_last", None) or n)
+                if late:
+                    # (refused: no fire, no rest, and the next reflex is
+                    # tried, as the code does)
+                    lands = True
+                    counts["signs too late"] += 1
+                    said.append((secs, f"{r.name}: {words}; refused: {late}", "reflex"))
+                    continue
                 rested[r.name], fired = secs, r.name
                 counts["reflex " + r.name] += 1
                 if r.name == "the drop zone not safe" and hasattr(norway, "hold_point"):
@@ -1023,8 +1131,9 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
                     words += f"; they would wait at {qx:.0f}, {qy:.0f}"
                 said.append((secs, f"{r.name}: {words}"))
                 break
-        if fired is not None and fired != "an opening at the drop zone":
-            break                   # (the bot would have turned back, or waited)
+        if lands or (fired is not None and fired not in LANDS):
+            break                   # (the bot would have turned back, or waited;
+                                    # or they are over the drop point: it lands)
     return st.last_go
 
 

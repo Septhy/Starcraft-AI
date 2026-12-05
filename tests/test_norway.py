@@ -2817,6 +2817,101 @@ def test_the_drop_zone_is_judged_by_the_owner_s_rules(monkeypatch):
     assert (p, said) == (point, "not looked at") and st.zone_look is None
 
 
+def test_a_crowd_at_the_city_s_own_place_moves_the_drop_back_the_way_it_came(monkeypatch):
+    """A proposal, 5 December 2026. The rule moves a drop with DROP_GROUND
+    or more of his men and tanks under it DROP_SHIFT tiles back, away from
+    the city. At the city's own place (within CITY_OWN tiles of it: every
+    drop for Oslo, and a drop on a city with no Russian troops seen near)
+    nothing is away from the city: the point stayed where it was, and the
+    word still said "6 tiles back". There "back" is back the way the
+    Dropships came: DROP_SHIFT tiles toward the point they set off from.
+    With that point unknown, or at the city too, the drop is not moved,
+    and the word says so. A drop on an ordinary point moves away from the
+    city exactly as before, whatever it set off from."""
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    assert norway.CITY_OWN == 0.5
+    read = "20 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; " \
+           "0 of Russia's men and 0 of the UK's seen"
+
+    def judged(city, point, **start):
+        w = World([])
+        put(w, m, "his", point, 20)
+        return norway.judge_drop(w, m, norway.State(), point, city, **start)
+    for city in (norway.OSLO, "Berlin 1000"):
+        c = trial.place(m, city)
+        home = (c["x"] / 32, c["y"] / 32)
+        for start in (norway.DROP_RALLY, norway.FULL_SPOT):
+            (x, y), said = judged(city, home, start=start)
+            s = ((start[0] - home[0]) ** 2 + (start[1] - home[1]) ** 2) ** 0.5
+            assert abs(x - (home[0] + (start[0] - home[0]) / s * norway.DROP_SHIFT)) < 1e-9
+            assert abs(y - (home[1] + (start[1] - home[1]) / s * norway.DROP_SHIFT)) < 1e-9
+            assert said == read + (": too many under it, 6 tiles back toward where they set "
+                                   "off from (the drop point is the city's own place)")
+        # where they set off from not known, or at the city too: not moved
+        assert judged(city, home) == (home, read + (
+            ": too many under it; not moved: the drop point is the city's own place, and "
+            "where they set off from is not known"))
+        assert judged(city, home, start=(home[0] + 0.3, home[1])) == (home, read + (
+            ": too many under it; not moved: the drop point is the city's own place, and "
+            "where they set off from is there too"))
+        # set off from nearer than DROP_SHIFT: no farther back than there
+        (x, y), said = judged(city, home, start=(home[0] + 4.0, home[1]))
+        assert (x, y) == (home[0] + 4.0, home[1]) and ", 4 tiles back toward where" in said
+    # an ordinary point: away from the city, as before
+    berlin = trial.place(m, "Berlin 1000")
+    bx, by = berlin["x"] / 32, berlin["y"] / 32
+    point = (133.0, 91.0)
+    d = ((point[0] - bx) ** 2 + (point[1] - by) ** 2) ** 0.5
+    away = (point[0] + (point[0] - bx) / d * norway.DROP_SHIFT,
+            point[1] + (point[1] - by) / d * norway.DROP_SHIFT)
+    for start in ({}, {"start": norway.DROP_RALLY}, {"start": point}):
+        assert judged("Berlin 1000", point, **start) == \
+            (away, read + ": too many under it, 6 tiles back")
+    # a point just beyond CITY_OWN from the city is an ordinary one
+    (x, y), said = judged("Berlin 1000", (bx + 0.75, by), start=norway.DROP_RALLY)
+    assert (x, y) == (bx + 0.75 + norway.DROP_SHIFT, by) and said.endswith("6 tiles back")
+
+
+def test_a_drop_for_oslo_with_a_crowd_at_oslo_is_aimed_back_the_way_it_came(monkeypatch):
+    """In the simulated game: a drop for Oslo is aimed at Oslo itself.
+    Twenty of his men seen there at the look made at launch: the Dropships
+    are aimed again DROP_SHIFT tiles back toward where they set off from
+    (here the rally point: the drop key was pressed), on land, and the
+    drop's line says so. It said "6 tiles back" and aimed nothing."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    hx, hy = 89.5, 54.0
+    put(w, m, "his", (hx, hy), 20)
+    st.go = (norway.OSLO, w.t, "oslo")
+    read = foes.read
+
+    def reading(pic, skip=()):
+        for i in (0, 1):                    # (in the game they are still flying,
+            w.units[i]["cargo"] = 8         # loaded: the fake puts men down at once)
+        return read(pic, skip)
+    monkeypatch.setattr(foes, "read", reading)
+    norway.cycle_step(w, Allies([]), m, st, "pic")
+    rx, ry = norway.DROP_RALLY
+    s = ((rx - hx) ** 2 + (ry - hy) ** 2) ** 0.5
+    bx, by = hx + (rx - hx) / s * norway.DROP_SHIFT, hy + (ry - hy) / s * norway.DROP_SHIFT
+    assert norway.on_land(bx, by)
+    unloads = [o for o in w.orders if o[0] == "unload"]
+    assert len(unloads) == 2
+    (ax, ay), (qx, qy) = unloads[0][2], unloads[1][2]
+    # (a click on the minimap is good to two tiles)
+    assert abs(ax - hx) <= 2 and abs(ay - hy) <= 2              # first at Oslo itself
+    assert abs(qx - bx) <= 2 and abs(qy - by) <= 2              # then back toward home
+    assert qx >= ax + 4
+    assert st.cycle == "out" and st.drop_at == (bx, by) and st.drop_home == (hx, hy)
+    said = [l for l in w.lines if l.startswith("norway: drop 1: ")]
+    assert len(said) == 1 and said[0].endswith(
+        f"fly to unload at {bx:.0f}, {by:.0f} for Oslo 1000 (oslo; on the city; the drop "
+        "zone: 20 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; 0 of Russia's men and "
+        "0 of the UK's seen: too many under it, 6 tiles back toward where they set off from "
+        "(the drop point is the city's own place); aimed again)")
+
+
 def test_a_picture_still_showing_the_old_view_is_never_read_as_the_drop_zone(monkeypatch):
     """The game moves the view a little late after the click on the
     minimap (and the flight's count may jump it to the Dropships): a
@@ -3873,7 +3968,7 @@ def test_dropships_sent_one_at_a_time_fly_on_a_key_of_their_own(monkeypatch):
     allies = Allies([(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)])
     moved = []
 
-    def judge(io, mapdata, st_, point, city):
+    def judge(io, mapdata, st_, point, city, start=None):   # (launch says where from)
         moved.append(point)
         for i in (0, 1):                            # (still aboard, in the game:
             w.units[i]["cargo"] = 8                 # the World unloads at once)
