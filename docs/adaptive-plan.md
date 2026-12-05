@@ -861,7 +861,12 @@ Each part with its tests, the bench, and a build:
    be selected; the new Starport landed on Murmansk's tower, or with
    none there landed back to build one; the Factory lost, the Starport
    given up; three tries, then given up; each said in chat. The
-   numbers are proposals.
+   numbers are proposals. Reviewed a second time the same day (the
+   notes, "The second review of step 7b.5"): no Esc of any job on a
+   building being built, a late read of the SCVs' key, the minerals
+   read off the screen, a standing building not given up, the new SCVs
+   found by sight. Left open: the bench does not yet run the "is gone"
+   signs over the recordings.
 
 ## Phase 4: Russia on the same pieces
 
