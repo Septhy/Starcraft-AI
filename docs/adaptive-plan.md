@@ -865,8 +865,15 @@ Each part with its tests, the bench, and a build:
    notes, "The second review of step 7b.5"): no Esc of any job on a
    building being built, a late read of the SCVs' key, the minerals
    read off the screen, a standing building not given up, the new SCVs
-   found by sight. Left open: the bench does not yet run the "is gone"
-   signs over the recordings.
+   found by sight. Reviewed a third time (the notes, "The third review
+   of step 7b.5"): each building placed is guarded until it is seen
+   standing; an Esc only once the screen shows what was selected; an
+   empty selection is not a building's Cancel; the marines' and
+   Dropships' keys wait for the game's answer. The bench now runs the
+   "is gone" signs over the recordings (none named, none should have
+   been); the game's bars on the minimap could make two uneven looks
+   name a standing building gone, so a building is now named gone only
+   when every look over 12 s shows none of ours, three at the least.
 
 ## Phase 4: Russia on the same pieces
 
