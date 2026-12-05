@@ -836,6 +836,16 @@ Each part with its tests, the bench, and a build:
 4. Oslo with Germany's Battleships (1): the camera at Oslo, his
    Battleships and the allies' troops read on the screen, and the
    drop at Oslo.
+   The camera at Oslo and the owner's rule: done (docs/norway-notes.md,
+   "Oslo with Germany's Battleships"). While the enemy is at our
+   buildings by Oslo the camera looks at Oslo every 4 s, before any man
+   is sent there, and reads his Battlecruisers and our allies' units in
+   the place's box. Battlecruisers and the allies there: nobody walks;
+   the Dropships are filled and drop at Oslo; the drop turns home if
+   the allies leave before it lands. Battlecruisers alone: Norway keeps
+   out of Oslo and its plan goes on. None: the men walk and the loaded
+   Dropships drop at Oslo too. Two rows of the table; the numbers are
+   proposals.
 5. A lost Barracks, Command Center or Starport rebuilt (11): what the
    map needs for each is checked first (money, a place, an SCV, and
    for the Starport whether a Factory must stand).
@@ -1119,7 +1129,7 @@ Each step ends with a test game.
    - 7b. **The owner's answers after step 7** (above): the trade without
      shields, twelve Dropships, men counted only where the camera sees
      them, Oslo with Germany's Battleships, lost buildings rebuilt.
-     *The first three built 4 December 2026; not yet played live.*
+     *The first four built 4 December 2026; not yet played live.*
 8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.

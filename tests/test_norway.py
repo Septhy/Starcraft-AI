@@ -702,6 +702,24 @@ def test_an_scv_is_spotted_on_the_screen_and_the_view_read_from_the_minimap():
     assert cam and abs(cam[0] / 32 - 157) < 2
 
 
+def test_the_view_box_cut_off_at_the_map_s_left_edge_is_read():
+    """Review of step 7b.3: with the view at the map's left edge (Lisbon,
+    Casablanca: the view clamped at left 0) the box's left side lies off
+    the drawn minimap and its lines are cut short; the view read 1.2
+    tiles off, beyond VIEW_SLACK, so every look at such a drop zone was
+    refused. The trial-70 picture's minimap moved 117 drawn pixels left
+    (its view at 104 tiles across: the box's left side off the minimap)."""
+    pic = Image.open("tests/data/allies_russia_drop_zone_trial70.jpg").convert("RGB")
+    assert live.view_shown(pic)[0] == pytest.approx(104, abs=0.2)
+    d = live.DRAWN
+    box = (d["left"], d["top"], d["left"] + d["width"] + 3, d["top"] + d["height"] + 3)
+    moved = Image.new("RGB", (box[2] - box[0], box[3] - box[1]))
+    moved.paste(pic.crop(box), (-117, 0))
+    pic.paste(moved, box[:2])
+    shown = live.view_shown(pic)
+    assert abs(shown[0] - 0) <= norway.VIEW_SLACK and abs(shown[1] - 86) <= norway.VIEW_SLACK
+
+
 def test_the_starport_lands_on_the_box_the_owner_s_way():
     """The owner's recording: Land, then the mouse near the light green
     box's top-left corner. The game puts the footprint's top-left tile
@@ -2799,6 +2817,45 @@ def test_the_drop_zone_is_judged_by_the_owner_s_rules(monkeypatch):
     assert (p, said) == (point, "not looked at") and st.zone_look is None
 
 
+def test_a_picture_still_showing_the_old_view_is_never_read_as_the_drop_zone(monkeypatch):
+    """The game moves the view a little late after the click on the
+    minimap (and the flight's count may jump it to the Dropships): a
+    picture whose minimap view box shows another view, more than
+    VIEW_SLACK tiles off, is not read; another is taken 0.1 s later, at
+    most DROP_LOOK_TRIES, and if none shows the view there is no look.
+    (Review of step 7b.3: no test showed it.)"""
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    point = (133.0, 91.0)
+    w = World([])
+    put(w, m, "his", point, 6)
+    st = norway.State()
+    true_view = live.view_shown
+    pictures, old = [], [0]
+
+    def shown(s):
+        pictures.append(w.t)
+        if old[0] > 0:                  # (the view before the click took)
+            old[0] -= 1
+            v = true_view(s)
+            return (v[0] - norway.VIEW_SLACK - 1, v[1])
+        return true_view(s)
+    monkeypatch.setattr(live, "view_shown", shown)
+    old[0] = 2
+    zone = norway.zone_look(w, st, m, point)
+    assert zone is not None and zone.men == 6 and zone.view == w.view
+    assert len(pictures) == 3                           # two refused, the third read
+    assert abs(zone.at - pictures[-1]) < 1e-9
+    # the view never comes: nothing is read
+    old[0], pictures[:] = 99, []
+    assert norway.zone_look(w, st, m, point) is None
+    assert len(pictures) == norway.DROP_LOOK_TRIES
+    # within the slack: read at once
+    monkeypatch.setattr(live, "view_shown", lambda s: (true_view(s)[0] + 0.5 * norway.VIEW_SLACK,
+                                                       true_view(s)[1]))
+    assert norway.zone_look(w, st, m, point).men == 6
+
+
 def test_every_dropship_in_view_is_seen_in_one_look():
     """Trial 67's picture with the Dropships' key pressed: five in view,
     each found by the life bar under it, none of them picked."""
@@ -3375,6 +3432,153 @@ def test_a_drop_turns_home_at_once_when_russia_s_attack_there_has_gone(monkeypat
     assert st.go is None and st.cycle == "home" and len(looked) == n
 
 
+def test_russia_s_men_beside_the_drop_point_beyond_the_picture_are_looked_for(monkeypatch):
+    """Review of step 7b.3: one picture shows about 5 tiles up and down of
+    the point it looks at, and the drop zone is 8 tiles round. Russia's
+    men 6 to 8 tiles north of the drop point, still in its attack there,
+    read as gone and the drop turned home. Before it turns home, where
+    the minimap shows them in the drop zone beyond both pictures, the
+    camera looks there too and counts them; gone from there as well, the
+    drop turns home as before."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    px, py = st.drop_at
+    looked = []
+    zone_look = norway.zone_look
+
+    def looking(io, st_, mapdata, point, **k):
+        looked.append((k.get("label"), point))
+        return zone_look(io, st_, mapdata, point, **k)
+    monkeypatch.setattr(norway, "zone_look", looking)
+    gone(w, "brown")
+    men = put(w, m, "brown", (px, py - 6.6), 16, most=1.3)
+    assert all(6.0 <= py - w.units[i]["y"] and
+               (w.units[i]["x"] - px) ** 2 + (w.units[i]["y"] - py) ** 2
+               <= norway.DROP_ZONE_REACH ** 2 for i in men)
+    allies.px = {live.to_drawn(w.units[i]["x"] * 32, w.units[i]["y"] * 32) for i in men}
+    assert steps(w, allies, m, st, 2) == [None] * 2         # (the second agrees)
+    assert st.cycle == "out" and not st.turned_back and st.russia_gone == 0
+    beside = [p for label, p in looked if label == "drop-beside"]
+    assert beside and all(p[1] < py - 4 for p in beside)
+    # gone from there as well (and from the minimap): home, as before
+    gone(w, "brown")
+    allies.px = set()
+    assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
+    assert st.cycle == "back" and st.turned_back
+
+
+def test_a_drop_over_its_drop_point_is_not_turned_home(monkeypatch):
+    """Review of step 7b.3: whether they were still flying out was judged
+    once, after the main look; the look on toward the city and the
+    selection that came before the order took over a second, and the
+    order to turn home went out after they should have been over the drop
+    point, cutting the unload short (men put down, the rest flown off).
+    It is judged again just before the order: too late, the drop lands
+    whole, and the log says so."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    gone(w, "brown")
+    every = norway.DROP_LOOK_EVERY + 0.1
+    assert steps(w, allies, m, st, 1) == [None]              # the first look agrees
+    assert st.russia_gone == 1
+    # (the second look starts 1.6 s before they should be over the drop
+    # point: the main look and the count on their key take 1.3 s in the
+    # simulated game, and the look on toward the city ends past arrival)
+    st.drop_arrive = w.t + every + 1.6
+    homes = len([o for o in w.orders if o[0] == "move"])
+    assert steps(w, allies, m, st, 1, every) == [None]
+    assert len([o for o in w.orders if o[0] == "move"]) == homes   # no order home
+    assert st.cycle == "out" and not st.turned_back
+    assert any("too late to turn home, they should be over the drop point: the drop "
+               "lands" in l for l in w.lines)
+    assert not norway.before_landing(w, st)
+
+
+def test_a_drop_over_its_drop_point_is_left_to_land_when_russia_s_attack_goes(monkeypatch):
+    """The owner: "No, Dropships should not come back and pick up". Once
+    the Dropships should be over the drop point, their men being put
+    down, the drop is not looked at for Russia's attack, nor turned home
+    when it has gone: they fly home as the cycle sends them, when the
+    unload is done. (Review of step 7b.3: no test stepped past the
+    arrival.)"""
+    m, w, st, allies = flying_drop(monkeypatch)
+    w.sleep(max(0.0, st.drop_arrive - w.t) + 0.2)        # over the drop point
+    assert st.cycle == "out" and not norway.before_landing(w, st)
+    gone(w, "brown")
+    homes = len([o for o in w.orders if o[0] == "move"])
+    assert steps(w, allies, m, st, 4) == [None] * 4
+    assert not any("Russia's attack at the drop point gone" in l for l in w.lines)
+    assert len([o for o in w.orders if o[0] == "move"]) == homes   # no order home
+    assert st.cycle == "out" and not st.turned_back and st.russia_gone == 0
+    home_again(w, allies, m, st)                          # home when the unload is done
+
+
+def test_a_drop_made_again_for_russia_s_word_turns_home_when_its_attack_has_gone(monkeypatch):
+    """A drop made again (the Dropships came home still loaded) is made
+    for the word before it: for Russia's "gone east" it turns home, as the
+    first did, when Russia's attack at the drop point has gone."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):                                    # (full, as they were found)
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.last_go[2] == "gone east"
+    assert st.russia_most == 16                         # (Russia's men seen there again)
+    for i in (0, 1):                                    # (the World unloads at the order)
+        w.units[i]["cargo"] = 8
+    for u in w.units[3:19]:
+        u["inside"] = True
+    gone(w, "brown")
+    assert "Russia's attack at the drop point gone" in steps(w, allies, m, st, 3)
+    assert st.cycle == "back" and st.turned_back
+
+
+def test_a_drop_made_again_for_oslo_goes_to_oslo_itself(monkeypatch):
+    """A drop made again for Oslo (Oslo still attacked, the Dropships
+    home still loaded) is aimed at Oslo itself, where our allies fight his
+    Battleships, as the first was, not behind Russia's front near it, and
+    counts the UK's units there as well as Russia's."""
+    m, w, st, watch = oslo_flight(monkeypatch)
+    assert st.drop_at == (89.5, 54.0) and st.russia_most == 6
+    # Russia's men on the minimap ten tiles east of Oslo, on land: Russia's
+    # word would drop behind them
+    watch.px = {live.to_drawn((99.5 + i % 4) * 32, (54.0 + i // 4) * 32) for i in range(12)}
+    assert norway.drop_point(watch, "pic", m, norway.OSLO)[0] != (89.5, 54.0)
+    home_again(w, watch, m, st)
+    st.home_attack = (norway.OSLO, (89.5, 54.0))         # (Oslo still attacked)
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):                                    # (full, as they were found)
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.last_go[2] == "oslo"
+    assert st.drop_at == (89.5, 54.0)                   # Oslo itself
+    assert st.russia_most == 6                          # the UK's units there
+    assert any("(again; on the city;" in l for l in w.lines)
+
+
+def test_a_drop_made_again_for_oslo_keeps_out_while_his_battleships_are_there_alone(monkeypatch):
+    """The owner: "it must make sure teal or brown participate - otherwise
+    don't get involved in defending Oslo". Dropships home still loaded
+    from a drop at Oslo do not go again while his Battleships are believed
+    there with none of our allies' units; with our allies there again,
+    they do."""
+    m, w, st, watch = oslo_flight(monkeypatch)
+    home_again(w, watch, m, st)
+    st.home_attack = (norway.OSLO, (89.5, 54.0))         # (Oslo still attacked)
+    st.oslo_ships_at, st.oslo_allies_at = w.t, -1e9      # his Battleships there alone
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):                                    # (full, as they were found)
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.go is None and st.cycle == "home" and not st.redrop
+    assert not any("came home still loaded" in l for l in w.lines)
+    st.oslo_allies_at = w.t                             # our allies there again
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.drop_at == (89.5, 54.0)
+
+
 def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monkeypatch):
     """What is not seen is no opening, so a drop waiting by a zone that
     nobody of ours could see any more waited out the whole DROP_WAIT_MOST
@@ -3389,6 +3593,112 @@ def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monke
     assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
     assert st.cycle == "back" and st.turned_back
     assert w.t - st.hold_since < norway.DROP_WAIT_MOST / 6
+
+
+def test_a_drop_aimed_again_under_a_battlecruiser_watches_russia_where_it_looks(monkeypatch):
+    """Review of step 7b.3: Russia's men seen by the look at launch armed
+    "Russia's attack at the drop point gone", but after an aim under a
+    Battlecruiser off to one side every later look was at the new point,
+    away from them, and the drop turned home on the next two looks though
+    Russia's attack never moved. Now they count only where the later looks
+    take in the place looked at; the first look at the new point counts
+    Russia's men there."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    tip = (130.9, 91.0)
+    allies = Allies([(tip[0] + 0.9 * (i % 2), tip[1] - 0.9 + 0.9 * (i // 2))
+                     for i in range(10)])
+    first, _ = norway.drop_point(allies, "pic", m, "Berlin 1000")
+    bulk = (first[0] + 0.6, first[1] - 3.5)
+    allies.px |= {live.to_drawn((bulk[0] + dx) * 32, (bulk[1] + dy) * 32)
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    assert norway.drop_point(allies, "pic", m, "Berlin 1000")[0] == first
+    put(w, m, "brown", tip, 2, most=1.5)
+    put(w, m, "brown", bulk, 12, most=2.0)
+    w.units.append(dict(kind="battlecruiser", x=first[0], y=first[1] + 4.0, busy=0.0,
+                        inside=False, side="his"))
+    read = foes.read
+
+    def reading(pic, skip=()):
+        for i in (0, 1):                # (still flying, loaded)
+            w.units[i]["cargo"] = 8
+        for u in w.units[3:19]:
+            u["inside"] = True
+        return read(pic, skip)
+    monkeypatch.setattr(foes, "read", reading)
+    st.go = ("Berlin 1000", w.t, "gone east")
+    w.sleep(norway.GO_DELAY + 1)
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.zone_look.brown >= norway.DROP_RUSSIA_THERE
+    assert ((st.drop_at[0] - first[0]) ** 2 + (st.drop_at[1] - first[1]) ** 2) ** 0.5 \
+        >= norway.REAIM                                     # (aimed again)
+    assert st.russia_most < norway.DROP_RUSSIA_THERE
+    assert steps(w, allies, m, st, 4) == [None] * 4
+    assert st.cycle == "out" and not st.turned_back
+    # an aim DROP_SHIFT tiles back is still watched: the look on toward
+    # the city comes back over the place looked at
+    st.zone_look.point = st.drop_at = first
+    back = (first[0] - 4.0, first[1])
+    st.drop_at = back
+    st.drop_home = (back[0] + 50.0, back[1])
+    assert norway.ahead_of(st) and norway.first_seen_there(st) == 0
+    st.drop_at = (first[0] - norway.DROP_SHIFT, first[1])
+    assert norway.first_seen_there(st) == st.zone_look.brown
+
+
+def test_men_the_eyes_cannot_read_are_noticed_on_the_minimap_not_counted():
+    """Review of step 7b.3: the eyes read Germany's men only (red pads),
+    so Italy's, Spain's and the computer's men in a drop zone counted as
+    none, and nothing said so. Men are not counted from the minimap (the
+    owner, 4 December 2026), so their colours near the drop point are
+    noticed there for the log, and the trade is as before: what the map
+    places for them (and the beacons) is left out, and what is beyond
+    DROP_ZONE_REACH."""
+    from PIL import Image, ImageDraw
+    m = trial.load_map()
+    point = (40.0, 40.0)
+    skip = norway.unread_skip(m)
+    pic = Image.new("RGB", (1920, 1080))
+    d = ImageDraw.Draw(pic)
+
+    def dot(tile, rgb):
+        c, r = live.to_drawn(tile[0] * 32, tile[1] * 32)
+        x, y = live.DRAWN["left"] + c, live.DRAWN["top"] + r
+        d.rectangle((x - 1, y - 1, x + 1, y + 1), fill=rgb)
+        return {(c + dc, r + dr) for dc in (-1, 0, 1) for dr in (-1, 0, 1)}
+    near = dot((point[0] + 3, point[1] - 2), (12, 72, 204))          # Italy's
+    assert not near & skip
+    dot((point[0] + norway.DROP_ZONE_REACH + 4, point[1]), (252, 252, 56))   # beyond
+    zone = norway.read_zone(pic, (point[0] - 13, point[1] - 5), point, m)
+    assert zone.unread == {"Italy's": 9} and zone.men == 0
+    assert norway.zone_words(zone).endswith(
+        "; on the minimap near it Italy's colour (9 pixels): their men are not "
+        "read on the screen, and not counted")
+    # what the map places for them is not noticed: a building of the
+    # computer's, and the beacons
+    x, y = m["slots"]["6"]["structures"][0]
+    there = (x / 32, y / 32)
+    pic2 = Image.new("RGB", (1920, 1080))
+    d = ImageDraw.Draw(pic2)
+    dot(there, (204, 224, 208))
+    bx, by = m["beacons"][0]
+    dot((bx / 32, by / 32), (204, 224, 208))
+    assert norway.unread_near(pic2, there, m) == {}
+    assert norway.unread_near(pic2, (bx / 32, by / 32), m) == {}
+    assert norway.unread_near("not a picture", point, m) == {}
+
+
+def test_a_drop_says_once_what_the_eyes_cannot_read_near_it(monkeypatch):
+    """In flight, the first look that notices an enemy colour the eyes
+    cannot read near the drop point says so in the log, once a drop for
+    each colour; the drop's reflexes act as they would without it."""
+    m, w, st, allies = flying_drop(monkeypatch)
+    monkeypatch.setattr(norway, "unread_near", lambda pic, point, mapdata: {"Italy's": 6})
+    assert steps(w, allies, m, st, 3) == [None, None, None]
+    said = [l for l in w.lines if "near the drop point the minimap shows" in l]
+    assert said == ["norway: drop 1: near the drop point the minimap shows Italy's "
+                    "colour: their men are not read on the screen, and not counted"]
+    assert st.cycle == "out" and not st.turned_back
 
 
 def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monkeypatch):
@@ -3697,7 +4007,7 @@ def test_the_men_reckoned_aboard_are_those_seen_aboard_not_a_full_load_each(monk
     assert norway.seats_believed(st2) == 5 + 8
 
 
-def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings():
+def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings(monkeypatch):
     """Step 7b.3 (the owner, 4 December 2026: "don't count men from mini
     map dots"): the landing's trade is taken from a look at the drop zone,
     the men on both sides as the eyes read them there. Trial 70's look at
@@ -3716,6 +4026,14 @@ def test_the_drop_zone_trade_reads_russia_strictly_and_leaves_out_buildings():
     zone = norway.read_zone(pic, view, (117.0, 92.0), m)
     assert zone.men == 0 and zone.tanks == 0 and not zone.ships and not zone.fighters
     assert 7 <= zone.brown <= 12 and zone.teal == 0  # (nine within reach; a group farther)
+    # (the review: those four lie 9.6 to 12.5 tiles from that drop point, out
+    # of reach anyway. A drop point among them: the circles round the map's
+    # buildings leave them out, and without the circles they would count)
+    among = (107.5, 93.0)
+    assert norway.read_zone(pic, view, among, m).men == 0
+    monkeypatch.setattr(trial, "buildings_on_view", lambda mapdata, view_: [])
+    assert norway.read_zone(pic, view, among, m).men >= 3
+    monkeypatch.undo()
     st = norway.State()
     st.drop_at, st.drop_flew, st.drop_men = (117.0, 92.0), 3, 16
     st.drop_from, st.drop_sent_at = norway.DROP_RALLY, 0.0
@@ -3757,10 +4075,12 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     table (data/answers_norway.json). It fits Norway's signs, jobs and
     settings. Every row acts: the two Finland rows (step 7.5), the
     Dropships not back, the Starport lost and the Barracks lost (step
-    7.6), home attacked (step 7.7), and the catch-all (step 7b: the owner,
-    4 December 2026, "have Norway tell the allies in chat"). The owner
-    confirmed the rows that day, but for the lost Starport and Barracks,
-    which are rebuilt instead (step 7b.5, with the lost Command Center):
+    7.6), home attacked (step 7.7), the catch-all (step 7b: the owner,
+    4 December 2026, "have Norway tell the allies in chat"), and the two
+    of Germany's Battleships at Oslo (step 7b.4, the owner's answer that
+    day). The owner confirmed the rows that day, but for the lost
+    Starport and Barracks, which are rebuilt instead (step 7b.5, with
+    the lost Command Center):
     proposals still."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
@@ -3775,7 +4095,9 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert acting == {"Finland not taken", "Finland taken late",
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "home attacked",
-                      "nothing listed fits"}
+                      "nothing listed fits",
+                      "Germany's Battleships at Oslo, our allies there",
+                      "Germany's Battleships at Oslo, none of our allies there"}
     assert any("situations in the table of answers, 3 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
@@ -4364,15 +4686,19 @@ def test_the_key_s_count_is_dropships_only(monkeypatch):
 OSLO_RAID = (88.0, 50.0)            # tiles: where the enemy stands by our buildings
 
 
+KIRUNA_RAID = (141.0, 20.0)         # tiles: where he stands by our buildings at Kiruna
+
+
 class HomeBoard:
     """Norway's board as the defence of home reads it: the enemy beside
-    our buildings by Oslo from `came` until `left` (clock seconds), seen
-    at full looks and at the quick looks between them, believed once
-    every look for ATTACK_HOLD seconds has seen it (the board's own
-    rule), and where he stands at the last look (map pixels)."""
+    our buildings by Oslo (or `where`) from `came` until `left` (clock
+    seconds), seen at full looks and at the quick looks between them,
+    believed once every look for ATTACK_HOLD seconds has seen it (the
+    board's own rule), and where he stands at the last look (map
+    pixels)."""
 
-    def __init__(self, came, left=1e9):
-        self.came, self.left = came, left
+    def __init__(self, came, left=1e9, where="Oslo 1000"):
+        self.came, self.left, self.where = came, left, where
         self.looked = self.quick_at = -1e9
         self.attacked, self.alarms, self.quick = {}, {}, True
 
@@ -4390,13 +4716,14 @@ class HomeBoard:
     def quick_look(self, picture, now):
         from bot import board as situation
         self.quick_at = now
-        self.attacked.setdefault("Oslo 1000", situation.Held(False)).offer(self.here(now), now)
+        self.attacked.setdefault(self.where, situation.Held(False)).offer(self.here(now), now)
         return []
 
     def enemy_by_ours(self, name):
-        if name != "Oslo 1000" or not self.here(self.quick_at):
+        if name != self.where or not self.here(self.quick_at):
             return None
-        return (OSLO_RAID[0] * 32, OSLO_RAID[1] * 32)
+        raid = OSLO_RAID if self.where == "Oslo 1000" else KIRUNA_RAID
+        return (raid[0] * 32, raid[1] * 32)
 
 
 class Timed(list):
@@ -4411,12 +4738,13 @@ class Timed(list):
         self.at.append(self.w.t)
 
 
-def home_world(monkeypatch, came, left=1e9):
+def home_world(monkeypatch, came, left=1e9, where="Oslo 1000"):
     """The loading in full swing (twelve Dropships at the field, 96 men
     round them, and two fighters and a Vulture among them; the screen
     answering late), the rest of the opening's
     work over, Norway's jobs and table over it, every picture shown to a
-    board on which the enemy comes to our buildings by Oslo at `came`."""
+    board on which the enemy comes to our buildings by Oslo (or `where`)
+    at `came`."""
     from bot import board as situation
     from eyes import numbers
     eyes_on(monkeypatch)
@@ -4443,7 +4771,7 @@ def home_world(monkeypatch, came, left=1e9):
     st.repaired = norway.BARRACKS_REPAIR_TRIES
     st.army_keys = ["1", "2"]
     w.groups["1"], w.groups["2"] = list(range(12, 24)), list(range(24, 36))
-    st.board = HomeBoard(came, left)
+    st.board = HomeBoard(came, left, where)
     io = situation.Fed(w, st)
     st.jobs = norway.norway_jobs(io, st)
     ctx = types.SimpleNamespace(io=io, watch=None, mapdata=trial.load_map(), st=st,
@@ -4508,14 +4836,26 @@ def test_the_defence_stands_while_he_is_there_and_the_loading_goes_on_after(monk
     assert any(l.startswith("norway: home attacked by Oslo: ") and "attack-move to 88, 50"
                in l for l in lines)
     assert not [t for t in w.boardings.at if times[0] < t < left]
+    # (none of his Battleships at Oslo, step 7b.4: the men walk, and the
+    # Dropships loaded by then drop there too, once)
+    assert "norway: Oslo looked at: 0 of his men, 0 tanks, 0 Battlecruisers, 0 fighters; " \
+        "0 of Russia's men and 0 of the UK's seen; believed there: none of his " \
+        "Battleships" in lines
+    assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
+        ["norway: the Dropships go to Oslo (none of his Battleships seen there; "
+         "6 of 12 full)"]
+    assert sum(l.startswith("norway: drop 1: 6 loaded Dropships fly to unload at 90, 54 "
+                            "for Oslo 1000 (oslo; on the city;") for l in lines) == 1
     # the men come back to the field (as the call of the men brings them):
-    # the loading takes them in
+    # the loading takes them in, once the Dropships are home from Oslo
     fx, fy = norway.HOME_FIELD
     for n, i in enumerate(sorted(sent)[:16]):
         w.units[i].update(x=fx - 3 + 0.6 * (n % 8), y=fy - 1 + 0.6 * (n // 8))
     back = w.t
-    passes(io, st, ctx, back + 20)
+    passes(io, st, ctx, back + 40)
+    assert "norway: the Dropships are home: repairs, and loading again" in w.lines
     assert [t for t in w.boardings.at if t > back]
+    assert not [l for l in w.lines if l.startswith("jobs: situation 'Germany's")]
 
 
 class Cutting:
@@ -5430,3 +5770,219 @@ def test_the_game_s_error_line_for_money_waits_for_the_next_tax(monkeypatch):
     st.board.misread = None
     run_jobs(w, jobs, ctx, 6)
     assert w.when("placed", "Barracks")
+
+
+# ---------------------------- Oslo with Germany's Battleships (step 7b.4)
+def oslo_world(monkeypatch, ships=0, allies=0, came=16.0, left=1e9):
+    """The home world (twelve Dropships loading at the field) with the
+    enemy at our buildings by Oslo from `came`, and in Oslo `ships` of
+    his Battlecruisers (at its middle, so that a drop under one is not
+    aimed again: the World unloads the moment the order is given) and
+    `allies` of the UK's units, where a look at Oslo sees them."""
+    w, st, io, ctx = home_world(monkeypatch, came, left)
+    if ships:
+        put(w, ctx.mapdata, "his", (89.5, 54.0), ships, kind="battlecruiser")
+    if allies:
+        put(w, ctx.mapdata, "teal", (88.0, 55.0), allies)
+    timed = w.log
+    w.said_at = []                      # (each line of the log, with its time)
+    w.log = lambda text: (w.said_at.append((w.t, text)), timed(text))
+    return w, st, io, ctx
+
+
+def said_when(w, start):
+    """When the first line of the log that begins with `start` was written."""
+    return next(t for t, l in w.said_at if l.startswith(start))
+
+
+def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_oslo(monkeypatch):
+    """Step 7b.4, the owner (4 December 2026): "If Norway notices that Red
+    Battlecruisers are in Oslo, fully load the drops (however it must make
+    sure teal or brown participate ...)". The enemy at our buildings by
+    Oslo: Oslo is looked at first (the camera, in the place's box). His
+    Battlecruisers there and the UK's units with them: nobody walks into
+    them (the defence is held), the loading goes on for Oslo (it waits
+    while he is at home otherwise) until every Dropship is full, and then
+    they drop at Oslo. Russia's word heard meanwhile waits while they are
+    filled, and is set aside for Oslo."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
+    passes(io, st, ctx, 26.0)
+    st.go = ("Berlin 1000", w.t, "gone east")       # (heard while they are filled)
+    passes(io, st, ctx, 70.0)
+    lines = w.lines
+    assert not [o for o in w.orders if o[0] == "attack"]          # nobody walks
+    believed = said_when(w, "jobs: situation 'home attacked'")
+    looked = said_when(w, "norway: Oslo looked at: 0 of his men, 0 tanks, 2 Battlecruisers, "
+                          "0 fighters; 0 of Russia's men and 6 of the UK's seen; believed "
+                          "there: his Battleships and our allies")
+    assert looked - believed < 1.0                  # (Oslo looked at first)
+    assert "jobs: situation 'Germany's Battleships at Oslo, our allies there': " \
+        "Germany's Battleships at Oslo, and our allies' units there" in lines
+    assert "jobs: defend home: held while 'Germany's Battleships at Oslo, our allies " \
+        "there' stands" in lines
+    assert "chat to allies: Norway: Battlecruisers at Oslo; our Dropships come full." in lines
+    # the Dropships filled meanwhile (the loading otherwise waits while he is at home)
+    go = said_when(w, "norway: the Dropships go to Oslo (")
+    assert [t for t in w.boardings.at if believed < t < go]
+    assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
+        ["norway: the Dropships go to Oslo (every Dropship full)"]
+    # Russia's word waited, and was set aside for Oslo
+    assert "norway: the word for Berlin 1000 waits: the Dropships are filled for Oslo" in lines
+    assert "norway: the word for Berlin 1000 (gone east) is set aside" in lines
+    assert said_when(w, "norway: the word for Berlin 1000 waits") < go
+    drops = [l for l in lines if l.startswith("norway: drop ")]
+    assert len(drops) == 1 and drops[0].startswith(
+        "norway: drop 1: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
+        "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert st.russia_most == 6 and st.last_go[2] == "oslo"
+
+
+def test_battlecruisers_at_oslo_and_none_of_our_allies_there_keep_norway_out(monkeypatch):
+    """Step 7b.4, the owner: "otherwise don't get involved in defending
+    Oslo"; "Norway would continue normal plan". His Battlecruisers at
+    Oslo and none of our allies' units: nobody walks there, no Dropship
+    flies there, and the loading goes on as if Oslo were not attacked.
+    The allies are told."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2)
+    passes(io, st, ctx, 60.0)
+    lines = w.lines
+    assert not [o for o in w.orders if o[0] == "attack"]
+    assert "jobs: situation 'Germany's Battleships at Oslo, none of our allies there': " \
+        "Germany's Battleships at Oslo, and none of our allies' units there" in lines
+    assert "jobs: defend home: held while 'Germany's Battleships at Oslo, none of our " \
+        "allies there' stands" in lines
+    assert "chat to allies: Norway: Battlecruisers at Oslo; we go in only with you." in lines
+    assert not [l for l in lines if "go to Oslo" in l or l.startswith("norway: drop ")]
+    assert st.cycle == "home" and st.go is None
+    believed = said_when(w, "jobs: situation 'home attacked'")
+    assert len([t for t in w.boardings.at if t > believed]) >= 4      # the plan goes on
+
+
+def test_battlecruisers_at_oslo_and_then_our_allies_there_the_dropships_are_filled(monkeypatch):
+    """Step 7b.4: what the looks at Oslo see is believed a while
+    (OSLO_SHIPS_KEEP, OSLO_ALLIES_KEEP seconds after the look that saw
+    it), and a look comes every OSLO_LOOK_EVERY seconds. His
+    Battlecruisers alone: Norway keeps out. The UK's units come: within
+    two looks the Dropships are filled for Oslo, and they drop there."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2)
+    passes(io, st, ctx, 24.0)
+    assert st.oslo_fill_from is None and not [o for o in w.orders if o[0] == "attack"]
+    put(w, ctx.mapdata, "teal", (88.0, 55.0), 6)
+    came = w.t
+    passes(io, st, ctx, came + 2 * norway.OSLO_LOOK_EVERY + 2)
+    assert came < said_when(w, "norway: his Battleships at Oslo and our allies there: the "
+                               "Dropships are filled for Oslo")
+    assert "jobs: situation 'Germany's Battleships at Oslo, none of our allies there' " \
+        "over" in w.lines
+    passes(io, st, ctx, came + 30)
+    assert not [o for o in w.orders if o[0] == "attack"]
+    assert [l for l in w.lines if l.startswith("norway: the Dropships go to Oslo (")] == \
+        ["norway: the Dropships go to Oslo (every Dropship full)"]
+
+
+def test_battlecruisers_gone_from_oslo_the_men_walk_and_the_dropships_drop(monkeypatch):
+    """Step 7b.4, the owner: "Otherwise it can walk and drop." His
+    Battlecruisers at Oslo, then not seen there for OSLO_SHIPS_KEEP
+    seconds: the men walk to where he stands, and the Dropships loaded by
+    then (the loading went on while Norway kept out) drop at Oslo, once."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2)
+    passes(io, st, ctx, 24.0)
+    assert not [o for o in w.orders if o[0] == "attack"]
+    gone(w, "his")
+    left = w.t
+    passes(io, st, ctx, left + norway.OSLO_SHIPS_KEEP + 2 * norway.OSLO_LOOK_EVERY + 6)
+    walk = [t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack"]
+    assert walk and walk[0] > left and all(at_him(o) for o in w.orders if o[0] == "attack")
+    assert "jobs: situation 'Germany's Battleships at Oslo, none of our allies there' " \
+        "over" in w.lines
+    went = [l for l in w.lines if l.startswith("norway: the Dropships go to Oslo (")]
+    assert len(went) == 1 and went[0].startswith(
+        "norway: the Dropships go to Oslo (none of his Battleships seen there; ")
+    assert sum(l.startswith("norway: drop 1: ") and "for Oslo 1000 (oslo;" in l
+               for l in w.lines) == 1
+
+
+def test_an_attack_at_kiruna_is_answered_as_before_without_a_look_at_oslo(monkeypatch):
+    """Step 7b.4 is for Oslo alone: an attack at Kiruna (the camp lies in
+    its area) is answered as step 7.7 built it, within five seconds, and
+    the camera never looks at Oslo; no Dropship flies."""
+    came = 16.0
+    w, st, io, ctx = home_world(monkeypatch, came, where="Kiruna 200")
+    passes(io, st, ctx, came + 10)
+    first = next(t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack")
+    assert first - came <= 5.0
+    for o in w.orders:
+        if o[0] == "attack":
+            assert abs(o[2][0] - KIRUNA_RAID[0]) <= 2 and abs(o[2][1] - KIRUNA_RAID[1]) <= 2
+    assert not [l for l in w.lines if "Oslo looked at" in l or "go to Oslo" in l]
+    assert "jobs: Oslo look: started (home attacked)" in w.lines
+    assert "jobs: Oslo look: waiting -> running (its first turn)" not in w.lines
+
+
+def oslo_flight(monkeypatch, allies=6):
+    """A drop on its way to Oslo for our allies' fight there, `allies` of
+    the UK's units at Oslo's middle (the drop point) when it set off."""
+    m = trial.load_map()
+    w, st = cycle_world(monkeypatch)
+    watch = Allies([])
+    put(w, m, "teal", (89.5, 54.0), allies)
+    st.go = (norway.OSLO, w.t, "oslo")
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.cycle == "out" and st.drop_sent == 3
+    assert st.drop_at == (89.5, 54.0) and st.russia_most == allies
+    for i in (0, 1):                    # (the World unloads at the order)
+        w.units[i]["cargo"] = 8
+    for u in w.units[3:19]:
+        u["inside"] = True
+    return m, w, st, watch
+
+
+def test_a_drop_at_oslo_turns_home_when_our_allies_there_are_gone(monkeypatch):
+    """Step 7b.4, the owner: "it must make sure teal or brown
+    participate". A drop at Oslo made for our allies' fight there, their
+    units seen at the drop point: when fewer than OSLO_ALLIES of them are
+    seen there on two looks running, before any man is put down, the
+    Dropships turn home with the men aboard, and are not sent there again
+    for it. (Russia's word is not this: its own rule stands.)"""
+    m, w, st, watch = oslo_flight(monkeypatch)
+    assert steps(w, watch, m, st, 2) == [None, None]          # the UK's units there
+    gone(w, "teal")
+    assert steps(w, watch, m, st, 2) == [None, "our allies at Oslo gone"]
+    assert st.cycle == "back" and st.turned_back
+    assert not [o for o in w.orders if o[0] == "unload"][1:]       # nobody put down
+    said = [l for l in w.lines if l.startswith("reflex: our allies at Oslo gone: ")]
+    assert said and said[0].startswith(
+        "reflex: our allies at Oslo gone: 0 of our allies' units seen at the drop point, "
+        "on 2 looks running (6 were seen there at this drop); the Dropships turn home "
+        "with the men aboard")
+    home_again(w, watch, m, st)
+    st.came_full = norway.CAME_FULL     # (home full, as they came)
+    norway.cycle_step(w, watch, m, st, "pic")
+    assert st.go is None and st.cycle == "home"     # (Oslo is not attacked now)
+    # none there when it set off: nothing to leave for
+    m, w, st, watch = oslo_flight(monkeypatch, allies=0)
+    assert steps(w, watch, m, st, 3) == [None] * 3 and st.cycle == "out"
+
+
+def test_oslo_is_read_in_its_box(monkeypatch):
+    """The look at Oslo reads the place's box (the map's "Oslo 1000": 81
+    to 98 tiles across, 49 to 59 down), whose corners lie farther from
+    its middle than a drop zone's circle reaches: units inside it are
+    counted, units beside it are not."""
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    (px, py), box = norway.oslo_area(m)
+    assert (px, py) == (89.5, 54.0) and box == (81.0, 49.0, 98.0, 59.0)
+    inside = [(81.3, 49.3), (97.7, 58.2), (88.5, 54.0)]
+    beside = [(80.7, 52.0), (98.3, 54.0), (85.0, 48.7)]
+    assert all(clear_ground(m, x, y) for x, y in inside + beside)
+    w = World([])
+    w.units += [dict(kind="marine", x=x, y=y, busy=0.0, inside=False, side="teal")
+                for x, y in inside + beside]
+    w.units += [dict(kind="marine", x=x, y=y, busy=0.0, inside=False, side="his")
+                for x, y in inside + beside]
+    st = norway.State()
+    zone = norway.zone_look(w, st, m, (px, py), area=box)
+    assert (zone.teal, zone.men) == (3, 3)
+    zone = norway.zone_look(w, st, m, (px, py))     # (the drop zone's circle)
+    assert zone.teal < 3 and zone.men < 3

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
   "situations": [
     {
       "name": "Finland not taken",
@@ -226,9 +226,65 @@
           "says": "the loading waits (and the gathering, the calls of men and the repairs at home); a drop already out carries on"
         },
         {
+          "do": "start",
+          "job": "Oslo look",
+          "says": "an attack at Oslo (step 7b.4): the camera looks at Oslo every 4 s while he is there, for his Battleships and our allies' units (Russia's brown, the UK's teal); nobody is sent to Oslo before it has been looked at once"
+        },
+        {
+          "do": "raise",
+          "job": "Oslo look",
+          "to": 10,
+          "says": "before the defence: what the looks see says whether the men walk to Oslo"
+        },
+        {
+          "do": "start",
+          "job": "Oslo drop",
+          "says": "an attack at Oslo: once Oslo is looked at, the Dropships drop at Oslo once in the attack, filled first while his Battleships and our allies' units are there (the row below), or with whoever is aboard when none of his Battleships are seen (the owner: \"Otherwise it can walk and drop\"; a word already waiting goes first); while his Battleships are there alone, the loading goes on (the row below)"
+        },
+        {
           "do": "say",
           "text": "Norway: {why}; we defend.",
           "times": 3
+        }
+      ]
+    },
+    {
+      "name": "Germany's Battleships at Oslo, our allies there",
+      "proposed": false,
+      "act": true,
+      "kind": "standing",
+      "sign": "oslo_ships_allies",
+      "known_by": "The enemy at our buildings by Oslo (home attacked), and the camera's looks at Oslo (every 4 s, in the map's place \"Oslo 1000\") have seen one of Germany's Battlecruisers there in the last 12 s, and 3 or more of our allies' units (Russia's brown, the UK's teal) in the last 12 s. The owner, 4 December 2026: \"If Norway notices that Red Battlecruisers are in Oslo, fully load the drops (however it must make sure teal or brown participate - otherwise don't get involved in defending Oslo).\" The numbers (3 units, 12 s, 4 s, 60 s) are proposals; planes count among the allies' units (the eyes cannot tell them from men; the map sends twelve of the UK's Spitfires to Oslo at 656 game seconds, with Germany's landing there).",
+      "answer": [
+        {
+          "do": "hold",
+          "job": "defend home",
+          "says": "nobody walks to Oslo: the men are put into the Dropships instead (men already sent are not called back)"
+        },
+        {
+          "do": "say",
+          "text": "Norway: Battlecruisers at Oslo; our Dropships come full.",
+          "times": 2
+        }
+      ]
+    },
+    {
+      "name": "Germany's Battleships at Oslo, none of our allies there",
+      "proposed": false,
+      "act": true,
+      "kind": "standing",
+      "sign": "oslo_ships_alone",
+      "known_by": "The enemy at our buildings by Oslo, the looks at Oslo have seen one of Germany's Battlecruisers there in the last 12 s, and not 3 of our allies' units in that time. The owner: \"otherwise don't get involved in defending Oslo\"; \"Norway would continue normal plan\".",
+      "answer": [
+        {
+          "do": "hold",
+          "job": "defend home",
+          "says": "nobody walks to Oslo (men already sent are not called back); the Dropships are not sent there, and the loading goes on as if Oslo were not attacked (the job \"Oslo drop\" gives it its turns): Norway carries on with its plan, and a word to go is obeyed as before"
+        },
+        {
+          "do": "say",
+          "text": "Norway: Battlecruisers at Oslo; we go in only with you.",
+          "times": 2
         }
       ]
     },

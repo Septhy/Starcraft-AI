@@ -1801,8 +1801,11 @@ Dropships should not come back and pick up".
 - **Again every 1.5 s** while they fly out and while they wait; none
   once they are over the drop point. Every sign about the zone is read
   off the latest look only, each look once.
-- **What a look counts**, within 8 tiles of the drop point: his men,
-  his German Medium Tanks, his Battlecruisers and his fighters, as the
+- **What a look counts**, within 8 tiles of the drop point as far as
+  the picture reaches (about 5 tiles up and down, 12 or more across:
+  see the review below): his men
+  (Germany's: see the review below), his tanks (Germany's, and Italy's
+  read as Dragoons), his Battlecruisers and his fighters, as the
   eyes read them on the game screen (`foes.read`), and our allies' men
   (Russia's brown read strictly, the UK's teal: `live.allies_seen`). A
   circle of 100 pixels round every building the map places, every
@@ -1874,3 +1877,172 @@ none of Russia's; at the second (117, 92) ten of Russia's men and none
 of his. After that the recorded camera was at home, so no reflex can
 be judged in flight, and none fires. Trial 69's look was not at the
 point its drop logged.
+
+### The review of step 7b.3 (5 December 2026)
+
+- **His men are Germany's only.** The eyes read his men by Germany's
+  red pads; Italy's men (blue pads: tried and dropped, see
+  docs/eyes-notes.md), Spain's (yellow) and the computer's (white) are
+  not read on the screen, so in a drop zone they count as none of his
+  men: a drop on Belgrade, Rome, Madrid or the Middle East would be
+  judged safe among them. Men are not counted from the minimap (the
+  owner), so near the drop point their colours are only noticed there
+  and said in the log (`UNREAD`, `unread_near`), in the drop's line at
+  launch and once a drop for each colour in flight:
+
+      norway: drop 1: near the drop point the minimap shows Italy's colour: their men are not read on the screen, and not counted
+
+  What the map places for them is left out (2 drawn pixels round each
+  of their buildings, and the beacons), so among their buildings
+  nothing is noticed (Rome's three start units stand there), and the
+  minimap shows the enemy's men only where our side sees them. On the
+  recordings held, at the start and through the games, it notices
+  Italy's two men by Belgrade (Serbia 100) and Spain's at Madrid, and
+  nothing at Berlin, Oslo, Moscow, Hungary or Romania. Whether a drop
+  should wait when it is noticed, and a recording of Italy's, Spain's
+  and the computer's men on the screen, are for the owner.
+- **An aim under a Battlecruiser to one side** took the drop away from
+  Russia's men that the look at launch had counted, and every later look
+  was at the new point: the drop turned home on the next two looks as if
+  Russia's attack had gone, though it never moved (found in the
+  simulated game). Russia's men now count only where the later looks
+  take in the place looked at (`first_seen_there`): after an aim 6
+  tiles back they do (the look 7 tiles on comes back over it); after
+  one to one side the first look at the new point counts them. The
+  same for a drop at Oslo, with our allies' units.
+- **At the map's left edge** (Lisbon, Casablanca, Portugal: the view
+  clamped at left 0) the minimap's box lost its left side and was read
+  1.2 tiles off, so every look there was refused and such a drop was
+  never judged. The left side is now worked out from the right
+  (`live.BOX_RUN`, 34 drawn pixels across). No recording held has the
+  view there; the test moves trial 70's minimap.
+- **One picture shows about 5 tiles up and down** of the point it looks
+  at (4.4 to 5.6, as the view falls; 12 or more across), and the drop
+  zone is 8 tiles round: north and south of the picture his men are not
+  counted (the trade's bunkers, from the map, are), and Russia's men
+  standing there, still in its attack, read as gone, so the drop turned
+  home (found in the simulated game: 16 of Russia's men 6.6 tiles north
+  of the drop point). Before a drop turns home, where the minimap shows
+  the allies it is made with in the drop zone beyond both pictures
+  (four of their pixels or more: `DROP_BESIDE_PIXELS`), the camera
+  looks there as well and counts them (`allies_beside`; the minimap
+  says where to look, the camera counts). His men there are still not
+  counted: two more pictures a look would take about a second every
+  1.5 s. Whether they should be is a question for the owner.
+- **Too late to turn home.** Whether the Dropships were still flying out
+  was judged once, after the main look; the look on toward the city and
+  the selection came after it, over a second, and the order to turn home
+  could go out once they should be over the drop point (cutting the
+  unload short: men put down, the rest flown off). It is judged again
+  just before the order (`before_landing`), and before the looks that
+  take the time; too late, the drop lands whole and the log says so:
+
+      norway: drop 1: too late to turn home, they should be over the drop point: the drop lands
+
+  The same for the order to wait short of the drop point. (The reckoned
+  arrival is early: the Dropships start from a standstill, about 3 s to
+  full speed, which the reckoning leaves out.)
+- **The real-picture test** of the circles round the map's buildings
+  did not test them (the four men on Germany's buildings were out of
+  reach anyway); it now reads a point among them, with and without the
+  circles.
+- **Tests that were missing.** A picture whose minimap box still shows
+  the old view (the game moves the view a little late) is refused and
+  taken again, at most `DROP_LOOK_TRIES` times, then no look; and a drop
+  over its drop point, its men being put down, is left to land when
+  Russia's attack goes (the owner: "Dropships should not come back and
+  pick up") and flies home as the cycle sends it. A drop made again for
+  Russia's word turns home, as the first did, when its attack has gone.
+- **A drop made again for Oslo** (Oslo still attacked, the Dropships
+  home still loaded) was aimed behind Russia's front near Oslo, as
+  Russia's word is, and counted only Russia's men at launch: the word
+  it is made for was taken as "again". It is now the word before
+  (`made_for`): Oslo itself, with the UK's units counted. It also went
+  while Oslo was attacked even with his Battleships there and none of
+  our allies (the owner: "otherwise don't get involved in defending
+  Oslo"); now it does not (`oslo_kept_out`), and goes if our allies are
+  seen there again while the attack lasts.
+
+## 4 December 2026: Oslo with Germany's Battleships
+
+The owner's answers after step 7 (docs/adaptive-plan.md, step 7b.4):
+"If Norway notices that Red Battlecruisers are in Oslo, fully load the
+drops (however it must make sure teal or brown participate - otherwise
+don't get involved in defending Oslo). Otherwise it can walk and
+drop."; "Norway would continue normal plan"; the Battleships and the
+allies looked for with the camera at Oslo: "that is ok"; and the
+loading "should stop until enemy is gone", except to fill the
+Dropships for Oslo.
+
+- **Oslo looked at first.** When the board believes the enemy at our
+  buildings by Oslo, the table starts a job "Oslo look", raised with
+  the defence and placed before it: the camera is brought to Oslo's
+  middle (89.5, 54), the picture read once the minimap's box shows the
+  view there (as the drop zone's looks are), and his Battlecruisers
+  and our allies' units (Russia's brown, the UK's teal) counted inside
+  the map's place "Oslo 1000" (81 to 98 tiles across, 49 to 59 down;
+  a box, not the drop zone's circle, whose 8 tiles do not reach its
+  corners). Again every 4 s while he is there. Nobody is sent to Oslo
+  before the first look; a look that shows no picture counts as one
+  that saw nothing. In the simulated game the first order of the
+  defence now comes 3.6 to 4.9 s after he appears (3.2 to 4.5 s before
+  the look); the look itself takes about 0.4 s.
+- **Believed a while.** One of his Battlecruisers seen at a look is
+  believed there for 12 s, and three or more of our allies' units for
+  12 s (the eye misses a moving Battlecruiser in about two looks of
+  six). Two rows of the table read this:
+  - *Germany's Battleships at Oslo, our allies there*: the defence is
+    held (nobody walks into them); a job "Oslo drop" gives the loading
+    its turns (it waits otherwise while he is at home) until every
+    Dropship on the key is full, or 60 s have gone with some full;
+    then they go to Oslo at once, to its middle (and under a
+    Battlecruiser if the drop zone's first look sees one there, the
+    drop zone's own rule). Another word (Russia's "gone east") waits
+    while they are filled and is then set aside. The allies read
+    "Norway: Battlecruisers at Oslo; our Dropships come full."
+  - *Germany's Battleships at Oslo, none of our allies there*: the
+    defence is held and no Dropship flies to Oslo; the loading goes
+    on as if Oslo were not attacked, and a word to go elsewhere is
+    obeyed (the owner: "Norway would continue normal plan"). The
+    allies read "Norway: Battlecruisers at Oslo; we go in only with
+    you."
+- **None of his Battlecruisers seen**: the men walk, as step 7.7 built
+  it, and the Dropships loaded by then drop at Oslo too, once in the
+  attack ("Otherwise it can walk and drop"); a word already waiting
+  goes first.
+- **Our allies gone: home with the men aboard.** A drop at Oslo where
+  three or more of our allies' units were seen at the drop point turns
+  home before landing when fewer than three are seen there on two
+  looks running (a reflex of its own, "our allies at Oslo gone", the
+  rule built for Russia's word). It is not made again when the attack
+  at Oslo is over.
+- An attack at Kiruna (and the camp) is answered as before: no look
+  at Oslo.
+
+Tested in the simulated game: Battlecruisers and the UK's units at
+Oslo (nobody walks, the Dropships filled while the loading otherwise
+waits, all twelve to Oslo, Russia's word heard meanwhile set aside);
+Battlecruisers alone (nobody walks or flies, the loading goes on);
+Battlecruisers alone and then the UK's units (filled within two
+looks); the Battlecruisers gone (the men walk, the loaded drop at
+Oslo, once); no Battlecruisers (as step 7.7, and the loaded drop at
+Oslo; the loading goes on once they are home); an attack at Kiruna
+(as before, no look at Oslo); a drop at Oslo whose allies leave
+(home), and one with none there when it set off (it goes on); the
+place's box read to its corners.
+
+The numbers are proposals for the owner: a look every 4 s
+(`OSLO_LOOK_EVERY`), believed 12 s (`OSLO_SHIPS_KEEP`,
+`OSLO_ALLIES_KEEP`), three of our allies' units (`OSLO_ALLIES`), 60 s
+of filling at most (`OSLO_FILL_MOST`). Questions for the owner:
+- Planes count among the allies' units: the eyes cannot tell the UK's
+  Spitfires from its men, and the map sends twelve of the UK's
+  Spitfires to Oslo in every game at 656 game seconds (about 7:21 on
+  the clock), when it sends Germany's landing there. Should three units
+  seen be enough, and do planes count?
+- Men already walking to Oslo when Battlecruisers are first seen there
+  are not called back. Should they be?
+- With no Battlecruisers there, should the loaded Dropships drop at
+  Oslo (as built), or carry on with the drops for Russia's words?
+- While they are filled for Oslo, Russia's "gone east" waits and is
+  set aside. Should Russia's word go first?
