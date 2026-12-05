@@ -1865,18 +1865,53 @@ which do not turn home. On a real picture of trial 70's second drop
 zone: Russia's men read (nine within reach), and none of his men on
 Germany's buildings.
 
-On the bench (`replay_tools/bench.py`), code that looks with the camera
-is probed from the moment the Dropships were sent, and a recorded
-picture counts as one of its looks only where its view has the drop
-point in the middle; what each look reads is said when it changes. The
-recorded bot looked at the zone in the seconds before it sent them, so
-that picture stands in for the look made as they are sent. In the
-recordings held, only trial 70's two drops have such a picture: at the
-first drop point (115, 67) the look sees nothing, none of his men and
-none of Russia's; at the second (117, 92) ten of Russia's men and none
-of his. After that the recorded camera was at home, so no reflex can
-be judged in flight, and none fires. Trial 69's look was not at the
-point its drop logged.
+On the bench (`replay_tools/bench.py`), a drop is probed as launch
+makes it: the Dropships are sent, the drop zone is looked at, then the
+line is logged. A recorded picture counts as one of the code's looks
+only where its view has the place looked at in the middle; what each
+look reads is said when it changes.
+
+- **The look made at launch** is the recorded bot's last picture of
+  the drop point from before the U to the drop's line (trial 69's and
+  70's bots looked 3.5 to 9 s before the U; the code under test looks
+  just after it). When the recorder took no picture of the drop point
+  between the U's click and the line, the first picture of it after
+  the line, before the next look is due, stands in.
+- **Where it was made.** A drop on the city is probed at the city's
+  own place (the line gives that place rounded, and the rule replayed
+  from the rounded point had moved the drop six tiles for no reason). A
+  drop whose line says it was aimed again is looked at where it was
+  first sent: the city's place for a drop on the city; otherwise the
+  line's "tiles back" undone toward the city, where the first U's
+  minimap click agrees; otherwise that click's two-tile cell.
+- **Aimed again.** The code's own rule on that look (`judge_drop`) may
+  aim the drop again: the bench then says "aimed again to X, Y (why)",
+  reckons the flight to the new point, and counts as looks only the
+  pictures with that point in their middle. A line that already says
+  "aimed again" is not judged twice.
+- **In flight.** The flight is probed from the line, and the next look
+  comes `DROP_LOOK_EVERY` seconds after it. A look the code makes
+  elsewhere (on toward the city, beside the drop point) is the
+  recorded bot's own look there: a picture of the next two seconds
+  (`ZONE_LOOK_WITHIN`) with that place in its middle, since a picture
+  of the drop point cannot show a place `DROP_AHEAD` tiles on. Where
+  the recording holds none, an eyes line says so and the trace's
+  header counts them. A drop made again is judged for the word before
+  it, as launch keeps it, and at Oslo the UK's men count with Russia's,
+  as in flight.
+
+On the recordings held nothing changes. Only trial 70's two drops have
+a look at the drop point: at the first (115, 67) it sees nothing, none
+of his men and none of Russia's; at the second (117, 92) ten of
+Russia's men and none of his, so neither is aimed again. After that
+the recorded camera was at home, so there was no look in flight or
+elsewhere, and no reflex fires. Trial 69's look was not at the point
+its drop logged. Still open on the bench: it counts a sign as fired
+where the code would refuse it as too late (before landing, after the
+looks elsewhere and the selection; turning home when landing is not
+allowed; a short wait); and a line from an older bot that says "tiles
+back" without "aimed again" has no launch look, since that bot looked
+before the U, at the point before the move.
 
 ### The review of step 7b.3 (5 December 2026)
 
