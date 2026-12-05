@@ -350,6 +350,13 @@ class State:
         self.mine_stage, self.mine_next = "wait", -1e9
         self.mine_round = self.spawn_tries = self.vulture_count = 0
         self.at = {}                    # building -> tile where it landed
+        # lost buildings rebuilt (step 7b.5): kind -> its Rebuild while one
+        # is made; whether the game refused the Starport (no Factory); and
+        # whether a building under construction may be selected (every Esc
+        # is then held back: it is the building's Cancel)
+        self.rebuild = {}
+        self.factory_lost = self.unfinished_selected = False
+        self.esc_held = 0
         self.army_held = {}
         # what the Russia bot's box helpers keep count of
         self.boxes = self.empty = self.empty_skipped = 0
@@ -2696,6 +2703,8 @@ def dropships_step(io, mapdata, st, t0):
     if st.drop_stage == "wait":
         if "Starport" not in st.landed or game_seconds(io, st, t0) < TAX_AT:
             return
+        if st.rebuild and rebuild_holds(st, game_seconds(io, st, t0)):
+            return                      # (a rebuild has the money's first call)
         st.drop_key = spare_key(st)
         if st.drop_key is None or not order_dropships(io, st, DROP_BATCH):
             st.drop_stage = "done"
@@ -2727,7 +2736,7 @@ def dropships_step(io, mapdata, st, t0):
             io.log(f"norway: {n} Dropships"
                    + (f" and {st.drop_queued} more at most in the making"
                       if st.drop_queued else "") + ": no more are ordered")
-        elif due:
+        elif due and not (st.rebuild and rebuild_holds(st, game_seconds(io, st, t0))):
             order_dropships(io, st, due, quiet=True)
         st.drop_next = io.now() + DROP_EVERY
         st.drop_board_at = io.now() + 1
@@ -3990,6 +3999,8 @@ def train_marines(io, mapdata, st, picture, t0):
             now - st.trained_at < TRAIN_EVERY or \
             game_seconds(io, st, t0) < TAX_AT:
         return 0
+    if st.rebuild and rebuild_holds(st, game_seconds(io, st, t0)):
+        return 0                        # (a rebuild has the money's first call)
     st.trained_at = now
     from eyes import numbers
     money = numbers.read_minerals(picture) if picture is not None else None
@@ -4603,6 +4614,7 @@ def opening(io, watch, mapdata, st, first):
     loop once each, then pass after pass every job of the loop in the
     order its blocks had, each with its test and its body as they were."""
     t0 = io.now()
+    io = NoCancel(io, st)               # (no Esc while a new building may be selected)
     ctx = types.SimpleNamespace(io=io, watch=watch, mapdata=mapdata, st=st,
                                 t0=t0, first=first, picture=first,
                                 port=russia_starport(mapdata))
@@ -4691,6 +4703,13 @@ def norway_jobs(io, st):
         J("Barracks repair", _repair, applies=_repair_due,
           done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
                     "repaired, or given up after its tries")),
+    ] + [
+        # (step 7b.5: each started by its row of the table when the
+        # building is lost; it is done once a new one stands)
+        J(f"{kind} rebuild", _rebuild_turn(kind), applies=_rebuild_due(kind),
+          on=False, done=_rebuild_done(kind))
+        for kind in REBUILD_ORDER
+    ] + [
         J("chat heard", _hear, applies=_extras),
         J("defend home", _defend, applies=_defend_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
@@ -5181,6 +5200,12 @@ def barracks_lost(c):
     return _lost(c, "Barracks", "the Barracks is gone")
 
 
+def cc_lost(c):
+    """The Command Center, once down by Kiruna, gone: nothing clicks or
+    keys it after it lands, so the board's minimap test is the only sign."""
+    return _lost(c, "Command Center", "the Command Center is gone")
+
+
 def dropships_not_back(c):
     """Home after a drop with half or fewer of those that flew back on
     the key; it stands until the key holds DROPSHIPS again. (One
@@ -5233,6 +5258,7 @@ def home_attacked(c):
 
 SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
          "starport_lost": starport_lost, "barracks_lost": barracks_lost,
+         "cc_lost": cc_lost,
          "dropships_not_back": dropships_not_back, "home_attacked": home_attacked}
 
 
@@ -5257,9 +5283,13 @@ def answer_settings(st):
     def launch_least(v):
         st.launch_least = v
 
+    def lost(v):
+        building_lost(st, v)
+
     return {"camp_home": camp_home, "barracks_home": barracks_home,
             "no_dropship_budget": no_dropship_budget, "again_when": again_when,
-            "no_starport": no_starport, "launch_least": launch_least}
+            "no_starport": no_starport, "launch_least": launch_least,
+            "lost": lost}
 
 
 def next_reinforcements(st):
@@ -5477,6 +5507,866 @@ def _defend(c):
            f"to {tx:.0f}, {ty:.0f}")
 
 
+# --------------------------------------- step 7b.5: lost buildings rebuilt
+# The owner, 4 December 2026 (answer 11 after step 7): a lost Barracks,
+# Command Center or Starport is rebuilt (the bot tries to), not given up.
+# Its row of the table ("the Barracks lost", "the Starport lost", "the
+# Command Center lost") takes the building out of the landed ones (nothing
+# clicks or keys it then, and the board's test of it rests) and starts its
+# job, which builds a new one when the map allows it: money, a place, a
+# free SCV, and what it needs (a Barracks a Command Center, which may be
+# in the air; a Starport a Factory). The numbers are the map's (its UNIx
+# section): each costs its price in minerals and the same again in gas,
+# which the tax pays alike, so the minerals are read; build times are at
+# the Fastest speed. Every number and choice here is a proposal until the
+# owner confirms it, and none of it has been played (docs/norway-notes.md,
+# 5 December 2026, says what must be seen live first).
+REBUILD_ORDER = ("Barracks", "Starport", "Command Center")   # (marines are the army)
+REBUILD = {
+    "Barracks": dict(menu="b", key="b", price=500, build=37.8, needs="Command Center"),
+    "Starport": dict(menu="v", key="s", price=800, build=78.8, needs="Factory"),
+    "Command Center": dict(menu="b", key="c", price=700, build=63.0, needs=None),
+}
+TOWER_KEY, TOWER_PRICE, TOWER_BUILD = "c", 500, 31.5   # the Starport's Control Tower
+REBUILT_JOB = {"Barracks": "marines", "Starport": "Murmansk",
+               "Command Center": "Command Center landing"}
+                               # the job whose failure each row names: started again
+                               # once a new one stands, which arms the row for a
+                               # second loss (a once-row is keyed by that job's go)
+STANDING = ("scvs", "done")    # a rebuild's stages once the new building stands
+REBUILD_TRIES = 3              # tries a building (a placement, and the check that
+                               # it started), then it is given up and said
+TAX_EVERY = 300                # game seconds between taxes (the first at TAX_AT)
+TAX_HOLD = 45                  # game seconds from a tax in which the rebuild whose
+                               # turn it is has the money's first call (at most)
+TAX_READ = 10                  # game seconds after a tax before the minerals read
+                               # are taken for the tax's (the board's middle of its
+                               # last three readings); still short then, the rebuild
+                               # waits for the next tax and lets the money go
+SCV_SPEED = 3.6                # tiles a second an SCV walks (Fastest; reckoned)
+WALK_SLACK = 1.4               # times the straight line (the way round water)
+START_SLACK = 8                # seconds past its walk before a start is taken as missed
+                               # (nothing is placed when a tax would fall in that
+                               # time: the tax would hide the price taken)
+START_SHARE = 0.9              # of the price gone from the minerals: it has started
+BUILT_SLACK = 6                # seconds past its build time before it is clicked
+BUILT_AGAIN = 10               # seconds between looks at one found unfinished
+BUILT_LOOKS = 6                # such looks before it is given up (its SCV lost?)
+BUILT_CLICKS = [(0.0, 0.0), (0.0, -0.8), (-1.2, 0.0)]   # tiles from its middle
+                               # clicked in turn (a unit in front takes a click)
+REBUILD_EVERY = 1.0            # seconds between a rebuild's turns
+NO_MENU_READS = 5              # an SCV's menu not shown this often in a row: a try
+NOT_ALLOWED_READS = 2          # the building's key giving neither a footprint nor
+                               # the game's error line this often: what it needs is
+                               # missing (its button is grey)
+ENEMY_THERE = 3                # of the enemy's minimap pixels by a spot: he holds it
+ENEMY_REACH = 5                # minimap pixels round the spot looked at (4 tiles)
+ENEMY_WAIT = 10                # seconds before a spot he holds is looked at again
+CC_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] + 1.5),
+              (SCV_WAIT[0] - 4.0, SCV_WAIT[1] + 1.5)]
+                               # middles (tiles) beside where the SCVs wait: the
+                               # Command Center's when the enemy holds its old
+                               # place (untried live)
+NEW_SCVS = 2                   # SCVs made at a rebuilt Command Center
+NEW_SCVS_OUT = 8               # seconds until both are out
+SCVS_EXIT = (-0.3, 1.9)        # tiles from a Command Center's middle to where its
+                               # new SCVs stand (the home one: 91, 54.5 and CC_EXIT)
+
+
+class Rebuild:
+    """One lost building's rebuild, as its job goes. Its stages: "money"
+    (to be placed when the money and an SCV allow), "walk" (placed: the
+    SCV on its way, the price not yet taken), "building" (started: never
+    clicked or keyed until its build time is past), then for the Starport
+    "tower" (lifted, landing on Murmansk's Control Tower), "down" (told to
+    land on it) or "back" (no tower there: down where it was built, then a
+    tower built, as part "tower": "money", "walk", "building"); for the
+    Command Center "scvs" (two new SCVs coming out); and "done" or "given
+    up"."""
+
+    def __init__(self, kind, where=None):
+        self.kind, self.where = kind, where     # where it stood (its middle, tiles)
+        self.stage, self.part = "money", "build"
+        self.due_at = None              # game seconds: the money looked at from then
+                                        # (None: at once, if it is there)
+        self.next = -1e9                # its next turn not before (real seconds)
+        self.tries = self.not_allowed = self.no_scv = self.no_menu = 0
+        self.looks = self.misses = self.lands = self.scv_looks = 0
+        self.spot = self.scv = self.money_before = None
+        self.placed_at = self.walk_until = self.started_at = self.land_at = None
+        self.back = False               # the Starport: no tower to take, so it lands
+                                        # back where it was built and builds one
+        self.said = set()
+        self.why = ""
+
+    def what(self):
+        return "Starport's Control Tower" if self.part == "tower" else self.kind
+
+
+def building_lost(st, kind):
+    """A building lost (an answer's setting, "lost"): out of the landed
+    ones, so that nothing clicks or keys it and the board's test of it
+    rests; its reads start again from none; and a rebuild of it begins."""
+    if kind not in REBUILD:
+        return
+    st.landed.discard(kind)
+    st.no_building[kind] = 0
+    st.rebuild[kind] = Rebuild(kind, st.at.get(kind))
+    if kind == "Starport":
+        st.starport_lost = True         # (no Dropships ordered until it stands)
+        st.drop_queued = 0              # (its queue went with it)
+
+
+def next_tax(game):
+    """Game seconds of the first tax at or after `game`."""
+    if game <= TAX_AT:
+        return TAX_AT
+    return TAX_AT + -(-(game - TAX_AT) // TAX_EVERY) * TAX_EVERY
+
+
+def rebuild_needs(st, r):
+    """What a rebuild waits for: None (nothing), "wait" (a building it
+    needs is being rebuilt), or why it can never be done (the chat's)."""
+    if r.part == "tower":
+        return None
+    need = REBUILD[r.kind]["needs"]
+    if need == "Command Center":
+        cc = st.rebuild.get("Command Center")
+        if cc is not None and cc.stage == "given up":
+            return "no Command Center"
+        if cc is not None and cc.stage not in STANDING:
+            return "wait"
+    if need == "Factory" and st.factory_lost:
+        return "no Factory"
+    return None
+
+
+def next_rebuild(st):
+    """The rebuild whose turn it is for the money and an SCV, or None.
+    One is placed at a time (its start is told by the minerals), in the
+    order of the work: the Barracks, the Starport, the Command Center;
+    the Command Center first when the Barracks waits for it, or when
+    fewer than two SCVs are left."""
+    if any(r.stage == "walk" for r in st.rebuild.values()):
+        return None
+    waiting = [k for k in REBUILD_ORDER
+               if k in st.rebuild and st.rebuild[k].stage == "money"]
+    if "Command Center" in waiting and (st.scv_count < 2 or (
+            "Barracks" in waiting and
+            rebuild_needs(st, st.rebuild["Barracks"]) == "wait")):
+        return "Command Center"
+    for k in waiting:
+        if rebuild_needs(st, st.rebuild[k]) != "wait":
+            return k
+    return None
+
+
+def rebuild_holds(st, game):
+    """True while a rebuild has the money's first call: a building placed
+    whose price is not yet taken (its start is told by the minerals), or
+    the rebuild whose turn it is, from the tax it waits for until TAX_HOLD
+    game seconds after. Marines and Dropships wait meanwhile; nothing is
+    kept back between taxes."""
+    if any(r.stage == "walk" for r in st.rebuild.values()):
+        return True
+    k = next_rebuild(st)
+    if k is None:
+        return False
+    r = st.rebuild[k]
+    return r.due_at is not None and r.due_at <= game < r.due_at + TAX_HOLD
+
+
+def minerals_now(st, picture):
+    """The minerals: the board's (the middle of its last three readings),
+    else read off the pass's picture; None if neither can tell."""
+    m = getattr(st.board, "minerals", None) if st.board is not None else None
+    if m is None and picture is not None:
+        from eyes import numbers
+        m = numbers.read_minerals(picture)
+    return m
+
+
+def card_until(io, test, label="card", whole=False):
+    """The screen once `test` holds for it, looked at every few hundredths
+    of a second from just after a key or a click (the game answers a
+    little late), or as it is after SETTLE_MOST: never a read after a
+    fixed short wait. `whole`: the whole screen (the game's error line is
+    above the panel), else the command card alone."""
+    look = (lambda: io.shot(label, keep=False)) if whole else io.card
+    io.sleep(SETTLE_FIRST)
+    waited = SETTLE_FIRST
+    pic = look()
+    while not test(pic) and waited < SETTLE_MOST:
+        io.sleep(SETTLE_EVERY)
+        waited += SETTLE_EVERY
+        pic = look()
+    return pic
+
+
+def units_by_key(io, st, label="units"):
+    """Some of our units selected by their key in place of whatever is
+    selected, each key read once the game has answered (Move shows): the
+    SCVs', the army's, the Dropships', the Vultures', the Shetland
+    Dropship's. Never Esc: with a building under construction selected
+    Esc is its Cancel (with one making units, it cancels the last). The
+    key that took, or None (a key that holds nothing leaves the old
+    selection shown)."""
+    tried = []
+    for key in [SCV_KEY] + list(st.army_keys) + [st.drop_key, st.vulture_key,
+                                                 st.flight_key, SHIP_KEY]:
+        if key is None or key in tried:
+            continue
+        tried.append(key)
+        io.key(key)
+        if live.move_shown(card_until(io, live.move_shown, label)):
+            return key
+    return None
+
+
+def let_go(io, st):
+    """What may be a building under construction (or one building its
+    tower) is let go: our units by a key in its place. Until a key has
+    shown units, every Esc is held back (NoCancel). True once let go."""
+    st.unfinished_selected = True
+    if units_by_key(io, st, "let-go") is not None:
+        st.unfinished_selected = False
+        return True
+    io.log("norway: rebuild: no key of ours shows units; what is selected may "
+           "be a building under construction (every Esc is held back)")
+    return False
+
+
+class NoCancel:
+    """The game's io with every Esc held back while a building under
+    construction may be selected (st.unfinished_selected; step 7b.5): Esc
+    is its Cancel. Only the rebuild's look at a new building, or its order
+    for a tower, selects one, and lets it go at once by a key of ours;
+    this holds only if no key showed units then. While it holds, an Esc
+    goes through only once the card shows something other than an empty
+    first button (a building under construction, as one building its
+    tower, shows only Cancel): our units, or a building's own buttons,
+    have been selected since."""
+
+    def __init__(self, io, st):
+        object.__setattr__(self, "io", io)
+        object.__setattr__(self, "st", st)
+
+    def __getattr__(self, name):
+        return getattr(self.io, name)
+
+    def __setattr__(self, name, value):
+        setattr(self.io, name, value)   # (it is the game's io, but for its Esc)
+
+    def key(self, name):
+        st = self.st
+        if name == "esc" and st.unfinished_selected:
+            if live.placing_shown(self.io.card()):
+                st.esc_held += 1
+                if st.esc_held == 1:
+                    self.io.log("norway: Esc held back: a building under "
+                                "construction may be selected")
+                return None
+            st.unfinished_selected = False      # (something else is selected now)
+        return self.io.key(name)
+
+
+def rebuild_where(c, kind, r):
+    """Where the lost building stood: its middle, in tiles."""
+    if r.where is not None:
+        return r.where
+    if kind == "Starport":
+        port = russia_starport(c.mapdata or trial.load_map())
+        return port["x"] / T, port["y"] / T
+    if kind == "Barracks":
+        return BARRACKS_SPOT[0] / T, BARRACKS_SPOT[1] / T
+    return KIRUNA_LAND[0][0] + 2.0, KIRUNA_LAND[0][1] + 1.5
+
+
+def enemy_at(st, tile):
+    """The board sees the enemy by a spot (ENEMY_THERE of his minimap
+    pixels within ENEMY_REACH of it, at its last look)."""
+    b = st.board
+    if b is None or not hasattr(b, "count_near"):
+        return False
+    return b.count_near("hostile", (tile[0] * T, tile[1] * T), ENEMY_REACH) >= ENEMY_THERE
+
+
+def rebuild_places(c, kind, r):
+    """Where to build (middles, in tiles): where it stood, unless the
+    board sees the enemy there; then the Barracks by the camp, the
+    Command Center beside the SCVs, the Starport nowhere (it waits: only
+    by Murmansk's tower can it take one)."""
+    where = rebuild_where(c, kind, r)
+    if not enemy_at(c.st, where):
+        return [where]
+    if kind == "Barracks":
+        out = [(x / T, y / T) for x, y in BARRACKS_HOME]
+    elif kind == "Command Center":
+        out = list(CC_BY_SCVS)
+    else:
+        out = []
+    return [p for p in out if not enemy_at(c.st, p)]
+
+
+def footprint_tile(mid, size):
+    """The top-left tile of a footprint whose middle is a tile point."""
+    return int(mid[0] - size[0] / 2), int(mid[1] - size[1] / 2)
+
+
+def spots_round(places, size, view, most=len(NUDGES)):
+    """The top-left tiles to try, in turn: each place's, then those round
+    it (NUDGES, nearest first: up to two tiles off), every one inside the
+    free part of the view (the view is not moved while a building is
+    being placed)."""
+    out = []
+    for mid in places:
+        tx, ty = footprint_tile(mid, size)
+        for dx, dy in NUDGES[:most]:
+            tile = (tx + dx, ty + dy)
+            a = live.tile_xy(tile[0], tile[1], view)
+            z = live.tile_xy(tile[0] + size[0], tile[1] + size[1], view)
+            if tile not in out and in_free_area(*a) and in_free_area(*z):
+                out.append(tile)
+    return out
+
+
+def walk_time(spot):
+    """Seconds an SCV may need to reach a spot, from the farther of the
+    places the SCVs wait (beside the repair spot, or by Arkhangelsk)."""
+    d = max(((spot[0] - x) ** 2 + (spot[1] - y) ** 2) ** 0.5
+            for x, y in (SCV_WAIT, DEPOTS_AT))
+    return d * WALK_SLACK / SCV_SPEED
+
+
+def step_off(io, watch, st, picture, tile):
+    """Our men standing on a spot step aside before a building is placed
+    there, as clear_landing does for the Barracks' landing (it needs the
+    minimap's watcher: in play, not in the simulated game)."""
+    if watch is None or picture is None:
+        return 0
+    x, y = tile[0] * T, tile[1] * T
+    there = trial.near(watch.units(picture), (x, y), 6)
+    moved = 0
+    for group in live.clusters(there, 4, 4)[:4]:
+        if trial.select_group(io, group, st, watch, margin=45):
+            io.click(*live.minimap_point(x + OUT_OF_WAY * T, y - OUT_OF_WAY * T),
+                     button="right")
+            io.sleep(0.05)
+            moved += 1
+    if moved:
+        io.sleep(1.0)
+    return moved
+
+
+def place_building(io, st, kind, places, label):
+    """One SCV (the one free the longest) builds `kind` by the first of
+    `places` (middles, in tiles) where its footprint shows green: the SCV
+    alone, its menu (B; V for the Starport), the building's key, and a
+    click, the way build_depot places a depot, each read taken once the
+    game has answered. (result, the middle it was placed at, the SCV's
+    place on its key). Results: "placed"; "wait" (no SCV free);
+    "no-menu" (its menu did not show: it is busy, or the read failed);
+    "no-scv"; "no-money" (the game's
+    error line); "not-allowed" (neither a footprint nor the error line:
+    what it needs is missing); "failed" (red, or refused, at every spot
+    in view)."""
+    data, size = REBUILD[kind], FOOTPRINT[kind.split()[0]]
+    now = io.now()
+    i = free_scv(st, now)
+    if i is None:
+        return "wait", None, None
+    clear_modes(io)
+    if not one_scv(io, st, i):
+        return "no-scv", None, None
+    view = look(io, *places[0])
+    io.key(data["menu"])
+    # (B: the build menu's card; V: the advanced menu, never seen in a
+    # picture, read as what is neither Move, nor empty, nor the B menu)
+    menu = live.build_menu_shown if data["menu"] == "b" else live.building_card
+    if not menu(card_until(io, menu, label)):
+        st.scv_busy[i] = now + SCV_BUSY     # (busy building, or not an SCV)
+        return "no-menu", None, None
+    io.key(data["key"])
+    pic = card_until(io, lambda p: live.placing_shown(p) or live.error_line(p),
+                     label, whole=True)
+    if not live.placing_shown(pic):
+        clear_modes(io)                     # (the menu shut; the SCV stays selected)
+        return ("no-money" if live.error_line(pic) else "not-allowed"), None, None
+    for tile in spots_round(places, size, view):
+        mouse, colour = footprint_on(io, view, tile, size, label)
+        if colour is None:
+            io.shot(label + "-unseen")
+            io.log(f"norway: rebuild: no {kind} footprint seen under the cursor "
+                   f"(picture '{label}-unseen'): not clicking")
+            break
+        if colour == "red":
+            continue
+        io.click(*mouse)
+        pic = card_until(io, lambda p: not live.placing_shown(p), label)
+        if live.move_shown(pic):            # placed: the SCV's own buttons again
+            return "placed", (tile[0] + size[0] / 2, tile[1] + size[1] / 2), i
+        if not live.placing_shown(pic):
+            break                           # neither placed nor placing: stop
+    clear_modes(io)
+    return "failed", None, None
+
+
+def scvs_at(io, st, exit_at, where):
+    """New SCVs standing at a tile point (below a Command Center): boxed
+    there, the screen read once it shows what the box took, and put on
+    SCV_KEY. How many."""
+    clear_modes(io)
+    view = look(io, *exit_at)
+    x0, y0, x1, y1 = SCV_BOX
+    a = on_view(exit_at[0] + x0, exit_at[1] + y0, view)
+    z = on_view(exit_at[0] + x1, exit_at[1] + y1, view)
+    l, t, r, b = live.GAME_AREA
+    boxed(io, (max(l + 4, a[0]), max(t + 4, a[1]), min(r - 4, z[0]), min(b - 4, z[1])),
+          label="scvs-new")
+    n = scvs_selected(io, "scvs-new")
+    if not n:
+        io.shot("no-scvs-new")
+        io.log(f"norway: rebuild: no SCV seen {where} (picture 'no-scvs-new')")
+        return 0
+    return key_scvs(io, st, n, where)
+
+
+def say_once(io, r, what, text):
+    if what not in r.said:
+        r.said.add(what)
+        io.log(text)
+
+
+def give_up(c, kind, r, why):
+    """A rebuild given up: the allies told, the log, its job ended."""
+    io, st = c.io, c.st
+    r.stage, r.why = "given up", why
+    st.to_say.append(f"Norway: cannot rebuild our {kind}: {why}.")
+    io.log(f"norway: rebuild: the {kind} is given up ({why})")
+    jobs = st.jobs
+    job = jobs.by_name.get(f"{kind} rebuild") if jobs is not None else None
+    if job is not None:
+        jobs.stop(job, job_rules.FAILED, why, own=False)
+
+
+def rebuilt(c, kind, r):
+    """The rebuild done: the building is ours again (landed), the allies
+    told, and the job whose failure its row names started again (for the
+    Barracks the marines; for each it arms the row for a second loss)."""
+    io, st = c.io, c.st
+    r.stage = "done"
+    st.landed.add(kind)
+    st.no_building[kind] = 0
+    if kind == "Starport":
+        st.starport_lost = False        # Dropships again
+        if st.drop_stage == "done":     # (given up for want of a Starport)
+            st.drop_stage = "making" if st.drop_key is not None else "wait"
+            st.drop_next = io.now()
+    st.to_say.append(f"Norway: our {kind} is rebuilt.")
+    io.log(f"norway: rebuild: our {kind} is rebuilt")
+    jobs, name = st.jobs, REBUILT_JOB[kind]
+    if jobs is not None and name in jobs.by_name:
+        jobs.start(jobs.by_name[name], f"the {kind} rebuilt")
+
+
+def rebuild_turn(c, kind):
+    """One turn of a lost building's rebuild (its job's turn)."""
+    io, st = c.io, c.st
+    r = st.rebuild.get(kind)
+    if r is None:
+        return
+    r.next = io.now() + REBUILD_EVERY
+    if st.unfinished_selected and not let_go(io, st):
+        return
+    step = {"money": _rb_money, "walk": _rb_started, "building": _rb_built,
+            "tower": _rb_tower, "down": _rb_down, "back": _rb_back,
+            "scvs": _rb_scvs}.get(r.stage)
+    if step is not None:
+        step(c, kind, r)
+
+
+def _rb_money(c, kind, r):
+    """Placed when the money is there: at once after the loss if it is
+    there already (and no tax falls during the SCV's walk), else from the
+    next tax, before marines and Dropships. Still short TAX_READ after a
+    tax, it waits for the next one, and the money goes to the rest."""
+    io, st = c.io, c.st
+    why = rebuild_needs(st, r)
+    if why == "wait":
+        return
+    if why:
+        return give_up(c, kind, r, why)
+    game = game_seconds(io, st, c.t0)
+    if r.due_at is not None and game < r.due_at:
+        return                          # (the tax it waits for)
+    price = TOWER_PRICE if r.part == "tower" else REBUILD[kind]["price"]
+    money = minerals_now(st, c.picture)
+    places = [] if r.part == "tower" else rebuild_places(c, kind, r)
+    if r.part != "tower" and not places:
+        r.due_at, r.next = None, io.now() + ENEMY_WAIT
+        say_once(io, r, "enemy", f"norway: rebuild: the enemy holds where the "
+                 f"{kind} stood: it waits")
+        return
+    walk = START_SLACK + (walk_time(places[0]) if places else 0.0)
+    tax = next_tax(game)
+    if money is None or money < price or 0 < tax - game < walk * trial.COUNTDOWN_RATE:
+        if r.due_at is None or game >= r.due_at + TAX_READ:
+            r.due_at = tax
+            say_once(io, r, ("tax", r.part, tax),
+                     f"norway: rebuild: the {r.what()} waits for the tax at game second "
+                     f"{tax:.0f} ({money} minerals; {price} needed)")
+        return
+    if r.part == "tower":
+        return _rb_tower_order(c, kind, r, money)
+    step_off(io, c.watch, st, c.picture, places[0])
+    result, spot, i = place_building(io, st, kind, places,
+                                     "rebuild-" + kind.split()[0].lower())
+    if result == "placed":
+        r.stage, r.spot, r.scv = "walk", spot, i
+        r.money_before, r.placed_at = money, io.now()
+        r.walk_until = io.now() + walk_time(spot) + START_SLACK
+        st.scv_busy[i] = r.walk_until + REBUILD[kind]["build"]
+        r.not_allowed = r.no_scv = 0
+        io.log(f"norway: rebuild: a {kind} placed by {spot[0]:.0f}, {spot[1]:.0f} "
+               f"({money} minerals; it starts when the SCV gets there)")
+    elif result == "wait":
+        r.next = io.now() + 2
+    elif result == "no-menu":
+        r.no_menu += 1
+        r.next = io.now() + 2
+        if r.no_menu >= NO_MENU_READS:
+            r.no_menu = 0
+            r.tries += 1
+            io.log(f"norway: rebuild: no build menu shown for the {kind} "
+                   f"(try {r.tries} of {REBUILD_TRIES})")
+            if r.tries >= REBUILD_TRIES:
+                give_up(c, kind, r, "no build menu")
+    elif result == "no-scv":
+        r.no_scv += 1
+        if r.no_scv >= 2:
+            give_up(c, kind, r, "no SCV")
+    elif result == "no-money":
+        r.due_at = next_tax(game + 1)
+        io.log(f"norway: rebuild: the game says there is no money for the {kind} "
+               f"({money} read): the next tax")
+    elif result == "not-allowed":
+        r.not_allowed += 1
+        io.log(f"norway: rebuild: the {kind} cannot be picked from the menu "
+               f"({r.not_allowed} of {NOT_ALLOWED_READS})")
+        if r.not_allowed >= NOT_ALLOWED_READS:
+            if kind == "Starport":
+                st.factory_lost = True
+            give_up(c, kind, r, {"Starport": "no Factory",
+                                 "Barracks": "no Command Center"}.get(kind, "not allowed"))
+        else:
+            r.next = io.now() + 5
+    else:
+        r.tries += 1
+        io.log(f"norway: rebuild: no free ground for the {kind} "
+               f"(try {r.tries} of {REBUILD_TRIES})")
+        if r.tries >= REBUILD_TRIES:
+            give_up(c, kind, r, "no free ground")
+        else:
+            r.next = io.now() + 5
+
+
+def _rb_started(c, kind, r):
+    """Placed: it has started once the price has gone from the minerals
+    (nothing else is bought meanwhile, and no tax falls). Not by the end
+    of the walk and some slack: if the minerals show it did not (none
+    gone), another try (the spot taken, the SCV lost); if they cannot tell
+    (not read, or more than before), it is looked at by a click once it
+    would stand, never placed twice on a guess."""
+    io, st = c.io, c.st
+    price = TOWER_PRICE if r.part == "tower" else REBUILD[kind]["price"]
+    build = TOWER_BUILD if r.part == "tower" else REBUILD[kind]["build"]
+    money = minerals_now(st, c.picture)
+    if money is not None and r.money_before is not None and \
+            r.money_before - money >= START_SHARE * price:
+        r.stage, r.started_at = "building", io.now()
+        r.next = io.now() + build + BUILT_SLACK
+        r.looks = r.misses = 0
+        io.log(f"norway: rebuild: the {r.what()} started ({r.money_before} -> {money} "
+               f"minerals); not clicked or keyed for {build + BUILT_SLACK:.0f} s")
+        return
+    if io.now() < r.walk_until:
+        return
+    if money is None or r.money_before is None or money > r.money_before:
+        r.stage, r.started_at = "building", None
+        r.next = io.now() + build + BUILT_SLACK
+        r.looks = r.misses = 0
+        io.log(f"norway: rebuild: the minerals cannot tell whether the {r.what()} "
+               f"started ({r.money_before} -> {money}); looked at in "
+               f"{build + BUILT_SLACK:.0f} s, when it would stand")
+        return
+    r.tries += 1
+    io.log(f"norway: rebuild: the {r.what()} did not start (minerals "
+           f"{r.money_before} -> {money}): try {r.tries} of {REBUILD_TRIES}")
+    if r.tries >= REBUILD_TRIES:
+        return give_up(c, kind, r, "never started")
+    r.stage, r.due_at = "money", None
+
+
+def _rb_built(c, kind, r):
+    """Its build time past: does it stand? Our units are selected by a
+    key first (what the click then selects can be let go of without an
+    Esc), and its place is clicked: a building's buttons, it stands; an
+    empty card (only Cancel shows), it is still being built: let go at
+    once, and looked at again later; nothing new selected, none there."""
+    io, st = c.io, c.st
+    if r.part == "tower":               # (a tower cannot be told: by its time)
+        return rebuilt(c, kind, r)
+    clear_modes(io)
+    if units_by_key(io, st, "rebuilt") is None:
+        r.next = io.now() + 5
+        return say_once(io, r, "no key", f"norway: rebuild: no key of ours shows "
+                        f"units: the new {kind} is not clicked yet")
+    dx, dy = BUILT_CLICKS[r.misses % len(BUILT_CLICKS)]
+    view = look(io, *r.spot)
+    io.click(*on_view(r.spot[0] + dx, r.spot[1] + dy, view))
+    pic = card_until(io, lambda p: not live.move_shown(p), "rebuilt")
+    if live.building_card(pic):
+        return _rb_stands(c, kind, r)
+    if live.placing_shown(pic):         # only Cancel: still being built
+        let_go(io, st)
+        r.looks += 1
+        io.log(f"norway: rebuild: the {kind} is still being built ({r.looks} of "
+               f"{BUILT_LOOKS} looks); let go by a key, never Esc")
+        if r.looks >= BUILT_LOOKS:
+            return give_up(c, kind, r, "left unfinished")
+        r.next = io.now() + BUILT_AGAIN
+        return
+    r.misses += 1                       # the click selected nothing new
+    if r.misses < len(BUILT_CLICKS):
+        step_off(io, c.watch, st, c.picture, r.spot)    # (men in front take clicks)
+        r.next = io.now() + 2
+        return
+    r.tries += 1
+    r.misses = 0
+    io.log(f"norway: rebuild: no {kind} where it was built "
+           f"(try {r.tries} of {REBUILD_TRIES})")
+    if r.tries >= REBUILD_TRIES:
+        return give_up(c, kind, r, "never started")
+    r.stage, r.due_at = "money", None
+
+
+def _rb_stands(c, kind, r):
+    """The new building stands, and is selected. The Barracks: let go,
+    its rally set again by the marines. The Command Center: two SCVs, then
+    let go. The Starport: on its key, and lifted to land on Murmansk's
+    Control Tower (the way the owner's took Russia's)."""
+    io, st = c.io, c.st
+    io.log(f"norway: rebuild: the new {kind} stands by {r.spot[0]:.0f}, {r.spot[1]:.0f}")
+    if kind == "Starport":
+        st.at["Starport"] = r.spot
+        io.combo("ctrl", KEYS["Starport"])  # (nothing else is ever on its key)
+        io.sleep(0.05)
+        if r.back:                      # (down where it was built: a tower next)
+            units_by_key(io, st)
+            return _rb_tower_next(io, st, r)
+        io.key("l")
+        if live.move_shown(card_until(io, live.move_shown, "rebuilt-lift")):
+            r.stage, r.lands = "tower", 0
+            r.next = io.now() + 1.0
+        else:
+            units_by_key(io, st)
+            r.next = io.now() + 3       # (clicked, and lifted, again next turn)
+        return
+    st.landed.add(kind)
+    st.at[kind] = r.spot
+    st.no_building[kind] = 0
+    if kind == "Command Center":
+        for _ in range(NEW_SCVS):
+            io.key("s")                 # (they wait below it)
+            io.sleep(0.05)
+        units_by_key(io, st)            # (an Esc with it selected cancels one)
+        r.stage, r.next = "scvs", io.now() + NEW_SCVS_OUT
+        return
+    units_by_key(io, st)                # (an Esc with it selected cancels a marine)
+    st.barracks_rally = False
+    rebuilt(c, kind, r)
+
+
+def _rb_scvs(c, kind, r):
+    """The rebuilt Command Center's new SCVs boxed below it onto key 9
+    (looked for twice)."""
+    io, st = c.io, c.st
+    exit_at = (r.spot[0] + SCVS_EXIT[0], r.spot[1] + SCVS_EXIT[1])
+    r.scv_looks += 1
+    if scvs_at(io, st, exit_at, "below the new Command Center") or r.scv_looks >= 2:
+        return rebuilt(c, kind, r)
+    r.next = io.now() + 6
+
+
+def _rb_tower(c, kind, r):
+    """The new Starport in the air over Murmansk, held in Land mode: with
+    the Control Tower's light green box showing it lands on it at once
+    (try_land_port, as the first one did). Our men in the way step aside;
+    no box (the tower is gone): it lands where it was built and builds
+    one."""
+    io, st = c.io, c.st
+    if enemy_at(st, rebuild_where(c, kind, r)):
+        r.next = io.now() + ENEMY_WAIT
+        return say_once(io, r, "enemy-tower", "norway: rebuild: the enemy at "
+                        "Murmansk: the new Starport waits in the air")
+    result = try_land_port(io, st)
+    if result == "clicked":
+        r.stage, r.land_at = "down", io.now()
+        r.next = io.now() + PORT_DOWN
+        io.log("norway: rebuild: the new Starport lands on Murmansk's Control Tower")
+        return
+    r.lands += 1
+    if result == "red" and r.lands < 8:
+        # (our men on the box step aside: only those there, not the army's
+        # keys, which may be anywhere by now)
+        step_off(io, c.watch, st, c.picture, rebuild_where(c, kind, r))
+        r.next = io.now() + PORT_WALK
+        return
+    if result == "none" and not live.move_shown(io.card()):
+        r.stage, r.next = "building", io.now() + 2      # (not in the air: looked at)
+        return
+    io.log("norway: rebuild: no Control Tower to land on at Murmansk: the new "
+           "Starport lands where it was built, and builds one")
+    r.stage, r.lands, r.back = "back", 0, True
+
+
+def _rb_down(c, kind, r):
+    """Told to land (on the tower, or back where it was built): down once
+    its key shows a building's buttons (read once the game has answered)."""
+    io, st = c.io, c.st
+    clear_modes(io)
+    io.key(KEYS["Starport"])
+    if live.building_card(card_until(io, live.building_card, "rebuilt-down")):
+        units_by_key(io, st)
+        if r.back:
+            io.log("norway: rebuild: the new Starport is down where it was built; "
+                   "a Control Tower next")
+            return _rb_tower_next(io, st, r)
+        port = russia_starport(c.mapdata or trial.load_map())
+        st.at["Starport"] = (port["x"] / T, port["y"] / T)
+        io.log("norway: rebuild: the new Starport is down on Murmansk's Control Tower")
+        return rebuilt(c, kind, r)
+    if io.now() - r.land_at > PORT_GIVE_UP:
+        r.stage = "back" if r.back else "tower"     # not down: Land again
+    r.next = io.now() + LAND_LOOK
+
+
+def _rb_tower_next(io, st, r):
+    """The new Starport is down where it was built, with no tower: one is
+    built (C) when the money allows, as the building was (part "tower")."""
+    st.at["Starport"] = r.spot
+    st.starport_lost = True             # (still no Dropships: no tower)
+    r.part, r.stage, r.due_at, r.tries, r.misses = "tower", "money", None, 0, 0
+    r.next = io.now() + 1.0
+
+
+def land_on_tile(io, st, kind, tile, label):
+    """A lifted building (on its key) landed with its footprint's top-left
+    on a tile, by the exact view, as a building is placed: its key (Move
+    shows: it is in the air), Land, the footprint put on the tile and
+    read, one click if it shows green; each read taken once the game has
+    answered. "clicked", "red", "unseen" (no footprint seen: never a
+    click) or "not-air"."""
+    size = FOOTPRINT[kind.split()[0]]
+    clear_modes(io)
+    io.key(KEYS[kind])
+    if not live.move_shown(card_until(io, live.move_shown, label)):
+        return "not-air"
+    view = look(io, tile[0] + size[0] / 2, tile[1] + size[1] / 2)
+    io.click(*LAND_BUTTON)
+    if not live.placing_shown(card_until(io, live.placing_shown, label)):
+        clear_modes(io)
+        return "not-air"
+    mouse, colour = footprint_on(io, view, tile, size, label)
+    if colour != "green":
+        clear_modes(io)
+        return colour or "unseen"
+    io.click(*mouse)
+    if live.placing_shown(card_until(io, lambda p: not live.placing_shown(p), label)):
+        clear_modes(io)                 # (refused there)
+        return "red"
+    st.land_tried.add(kind)
+    st.land_clicked[kind] = io.now()
+    return "clicked"
+
+
+def _rb_back(c, kind, r):
+    """No tower to take: the new Starport lands back where it was built
+    (it stood there a moment ago), then builds a tower when the money
+    allows."""
+    io, st = c.io, c.st
+    tile = footprint_tile(r.spot, FOOTPRINT["Starport"])
+    result = land_on_tile(io, st, kind, tile, "rebuilt-back")
+    if result == "clicked":
+        r.stage, r.land_at = "down", io.now()
+        r.next = io.now() + PORT_DOWN
+        return
+    if result == "not-air":             # (not in the air: looked at where it was built)
+        r.stage, r.next = "building", io.now() + 2
+        return
+    r.lands += 1
+    io.log(f"norway: rebuild: the new Starport cannot land where it was built "
+           f"({result}; {r.lands} of {2 * REBUILD_TRIES})")
+    if r.lands >= 2 * REBUILD_TRIES:
+        return give_up(c, kind, r, "cannot land")
+    step_off(io, c.watch, st, c.picture, r.spot)
+    r.next = io.now() + LAND_LOOK
+
+
+def _rb_tower_order(c, kind, r, money):
+    """The Starport builds its Control Tower (C): selected by its key
+    (our units by theirs first, so that what the key shows can only be
+    it), C, and let go at once by a key of ours (an Esc with it selected
+    would cancel the tower). Its key showing no building three turns
+    running, it is lost again: it is built again (a try)."""
+    io, st = c.io, c.st
+    clear_modes(io)
+    if units_by_key(io, st, "tower") is None:
+        r.next = io.now() + 5
+        return say_once(io, r, "no key", "norway: rebuild: no key of ours shows "
+                        "units: the Starport is not keyed for its tower yet")
+    io.key(KEYS["Starport"])
+    if not live.building_card(card_until(io, live.building_card, "tower")):
+        r.misses += 1
+        r.next = io.now() + 3
+        if r.misses < len(BUILT_CLICKS):
+            return
+        r.tries += 1
+        io.log(f"norway: rebuild: key {KEYS['Starport']} shows no Starport for its "
+               f"tower: it is lost again (try {r.tries} of {REBUILD_TRIES})")
+        if r.tries >= REBUILD_TRIES:
+            return give_up(c, kind, r, "lost again")
+        r.part, r.stage, r.due_at, r.misses, r.back = "build", "money", None, 0, False
+        return
+    r.misses = 0
+    io.key(TOWER_KEY)
+    let_go(io, st)
+    r.stage, r.money_before, r.placed_at = "walk", money, io.now()
+    r.walk_until = io.now() + START_SLACK
+    io.log(f"norway: rebuild: a Control Tower ordered at the new Starport ({money} minerals)")
+
+
+def _rebuild_turn(kind):
+    return lambda c: rebuild_turn(c, kind)
+
+
+def _rebuild_due(kind):
+    def due(c):
+        r = c.st.rebuild.get(kind)
+        if r is None or r.stage in ("done", "given up") or c.io.now() < r.next:
+            return False
+        return r.stage != "money" or next_rebuild(c.st) == kind or \
+            rebuild_needs(c.st, r) not in (None, "wait")
+    return due
+
+
+def _rebuild_done(kind):
+    def done(c):
+        r = c.st.rebuild.get(kind)
+        return "a new one stands" if r is not None and r.stage == "done" else None
+    return done
+
+
 # ----------------------------------------------- the situation board
 # docs/adaptive-plan.md, phase 1: what the bot believes of the game,
 # written to the log and read by nothing in play.
@@ -5502,6 +6392,10 @@ def board_facts(io, st):
                             + (f", {st.drops} drops made" if st.drops else ""))
     if st.jobs is not None and st.jobs.facts():
         out["jobs"] = st.jobs.facts()
+    if st.rebuild:
+        out["rebuilding"] = ", ".join(
+            f"{kind} {r.stage}" + (" (its tower)" if r.part == "tower" else "")
+            for kind, r in st.rebuild.items())
     word = st.go or st.last_go
     if word:
         out["asked of us"] = (f"drop at {situation._plain(word[0])} ({word[2]}), "
@@ -5552,7 +6446,8 @@ def board_situations(st, mapdata=None):
 
     return [("Finland", finland), ("the Dropships did not come back", not_back),
             ("the Starport is gone", gone("Starport")),
-            ("the Barracks is gone", gone("Barracks"))]
+            ("the Barracks is gone", gone("Barracks")),
+            ("the Command Center is gone", gone("Command Center"))]
 
 
 BACK_SHARE = 0.5               # of the Dropships that flew, this share or fewer
