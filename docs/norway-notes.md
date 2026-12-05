@@ -2478,3 +2478,50 @@ To be seen live besides: that a box with no unit in it does select a
 building being built; how the eye for SCVs does round a new Command
 Center on other ground; and what a look at the card before a key costs
 the loading while a building is built.
+
+### The "is gone" signs run over the recordings held (5 December 2026)
+
+What the second review left open is done: the bench now gives its
+board what the bot's own gets, the map's circles (each country's
+`board_circles`) and, for Norway, its situations
+(`norway.board_situations`) read off a stand-in for the bot's state
+made from the log as the recording goes: what came down ("Barracks
+down by the Heavy Industry", "Starport landed at Murmansk", "Command
+Center landed by Kiruna", "landed by X, Y", a rebuild's "stands by"),
+where (as `land` notes it, from its two clicks before "told to land";
+the tile the line names is up to two tiles off that), Finland cleared,
+and a loss the bot itself took. Each sign is a `sign` line in the
+trace when it comes and when it goes, our men falling fast among them,
+and the header counts them. No drop is known to the stand-in, so "the
+Dropships did not come back" is not run; and a game recorded without
+the bot's log (three of Norway's are held) is given no situations,
+since nothing is known of its buildings. With the circles the bench's
+board reads Finland as the bot's does: Germany's buildings there were
+4 to 9 of his men at about 0:32 of each of the bot's games on the
+bench, and are none now.
+
+Over the twelve recordings of Norway's own games held (eleven with a
+building down) **no "is gone" sign was named, and none should have
+been**: no building of ours was lost in any of them, and the board
+never had the enemy at our buildings by Kiruna, Finland or Murmansk.
+Read picture by picture (every half second, not only at the board's
+looks), the place of each building showed our colour in every picture
+with the minimap in which the view's rectangle was not over it, but
+for 87 pictures, never more than two running. All 87 are the game's
+own bars on the minimap, the frame that closes in on a place: green in
+82, red in 5; the next picture shows the building again. The bars come
+back about every 2.6 s, three or four times. The board asks for two
+looks running, and at the bench's even looks (one every 1.5 s) two
+never fell on the bars.
+**Live, the looks are not even** (the board sees the pictures the
+jobs take), and two looks running on two bars would name a standing
+building gone and, since this step, send an SCV to rebuild it. Tried
+on these recordings with looks at uneven gaps (1.5 to 4 s, drawn at
+random): a false sign in about one game in twenty; with gaps on the
+bars' own beat one in ten. Nothing is changed in the play for it (no
+false sign was seen, and the rule is the owner's row). A proposal:
+"gone" only when every look over 12 s says so, three looks at the
+least (a lost building stays lost; the bars are over a place for
+under a second at a time): none in 2,000 tries at any gap. The bench
+cannot show this by itself, because the recordings do not hold when
+the live board looked.

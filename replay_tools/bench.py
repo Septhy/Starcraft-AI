@@ -19,8 +19,13 @@ found: the SCREP setting, or on the path). The recordings stay out of
 the repository (the owner's rule); nothing here copies them.
 
 The lines of a trace, each with the game clock:
-  board   what changed on the board (holders, attacks, losses): the
-          bot's beliefs
+  board   what changed on the board (holders, attacks): the bot's
+          beliefs
+  sign    a sign the board names, when it comes and when it goes: our
+          men falling fast in a place, and for Norway the situations its
+          own board is given (a building of ours gone from where the log
+          says it came down, Finland not taken; none without the bot's
+          log); counted in the header
   map     the map's schedule as the board says it
   line    the board's own line, every 15 seconds
   eyes    what the game screen showed where the board read it; and what
@@ -61,7 +66,7 @@ DID = {"5": ("dogfight:", "air:", "hit at ", "hit:", "last hit at", "fleet:",
        "4": ("norway:", "reflex:")}
 FRAME_RATE = 23.81             # game frames to a second of the clock (Fastest)
 GREEN = (41, 235, 51)          # how the game draws our own side on the minimap
-KINDS = ("board", "map", "line", "eyes", "strike", "reflex", "did")
+KINDS = ("board", "sign", "map", "line", "eyes", "strike", "reflex", "did")
 LOG_AHEAD = 0.25               # seconds the bot's log runs ahead of the recorder
                                # (one wall clock; trials 40 to 47, the mouse in the
                                # pictures against the logged clicks: 0.24 to 0.27)
@@ -213,13 +218,29 @@ def bench_one(name, path, keep_log=True):
         kw["schedule"] = schedule.load()
     if "quick" in params and slot == "4":
         kw["quick"] = True              # (as Norway makes its board)
+    country = country_code(slot, trial)
+    kw.update(board_circles(country, m, params))
+    stand_in, built, signs, unread = None, [], [], collections.Counter()
+    # (Norway's situations read the bot's own state: only where its log tells it)
+    if slot == "4" and keep_log and "situations" in params and \
+            os.path.isfile(os.path.join(path, "log.txt")):
+        stand_in = norway_stand_in()
+        signs = board_signs(country, stand_in, m, unread)
+        if signs:
+            kw["situations"] = signs
+            built = read_buildings(path)
+    named = {name for name, _ in signs}
     b = board.Board(m, watch, first, slot, HOSTILE, ALLIES[slot], **kw)
     did, offset, fleet = read_log(path, slot) if keep_log else ([], 0.0, [])
     lines = [(t, "did", text) for t, text in did]
     clock, clock_at = None, None
     clocks = []                         # (recorder seconds, the game clock read then)
     said_eyes, said_strike = {}, None
+    falling = set()                     # where the board has our men falling fast
     for file, secs in frames:
+        # (what the bot knew by then of its buildings, as its log says it)
+        while built and built[0][0] <= secs:
+            building_event(stand_in, built.pop(0), live, country)
         # as the bot: a full look every EVERY seconds, and (where the board
         # has them) a quick look at the enemy by our buildings between
         due = b.due(secs) if hasattr(b, "due") else \
@@ -249,7 +270,18 @@ def bench_one(name, path, keep_log=True):
             # (the board's own line comes last, when one is due)
             kind = "line" if b.line_at == secs and k == len(said) - 1 else \
                 "map" if text.startswith(MAP) else "board"
+            sign = None if kind != "board" else sign_of(text, named)
+            if sign is not None:
+                kind = "sign"
+                stats[("sign over " if text.endswith(": over") else "sign ") + sign] += 1
             lines.append((now_clock, kind, text))
+        # (the board says when our men start to fall fast, not when they stop)
+        now_falling = {n for n, f in getattr(b, "losing", {}).items() if f.value}
+        for place in sorted(falling - now_falling):
+            stats["sign over " + FALLING] += 1
+            lines.append((now_clock, "sign", f"our men by {board._plain(place)} are "
+                                             "falling fast: over"))
+        falling = now_falling
         if getattr(b, "outline", None) is not None and not b.outline.any():
             stats["rectangle not found"] += 1
         # the game screen where the board read it, when it changed
@@ -287,6 +319,7 @@ def bench_one(name, path, keep_log=True):
                + (f"; {counts['looks not in the recording']} looks elsewhere not in "
                   "the recording" if counts.get("looks not in the recording") else "")
                + ")"))
+    header.append(signs_header(stats, named, unread))
     stats["looks"] = b.looks
     stats["passed over"] = b.skipped
     stats["seconds"] = round(time.time() - began, 1)
@@ -296,6 +329,193 @@ def bench_one(name, path, keep_log=True):
     out.append(f"# {b.looks} looks; {b.skipped} pictures without the minimap; "
                f"the view's rectangle not found in {stats['rectangle not found']}")
     return out, stats
+
+
+# ------------------------------------------------------------ the signs
+FALLING = "our men falling fast"
+SIGN_FALLING = re.compile(r"^our men by .+ are falling fast: ")
+BUILDINGS = ("Barracks", "Starport", "Command Center")
+_KIND = "(" + "|".join(BUILDINGS) + ")"
+BUILT = (       # (what the log says of our buildings, and what it tells)
+    (re.compile(rf"^norway: {_KIND} told to land by (\d+), (\d+)"), "told"),
+    (re.compile(rf"^norway: {_KIND} landed by (\d+), (\d+)"), "down at"),
+    (re.compile(rf"^norway: {_KIND} (?:landed by Kiruna|found down|down by the Heavy "
+                r"Industry|landed at Murmansk)"), "down"),
+    (re.compile(rf"^norway: rebuild: the new {_KIND} stands by (\d+), (\d+)"), "stands"),
+    (re.compile(rf"^norway: rebuild: our {_KIND} is rebuilt"), "down"),
+    (re.compile(r"^norway: rebuild: the new (Starport) is down on Murmansk's Control "
+                r"Tower"), "on the tower"),
+    (re.compile(rf"situation 'the {_KIND} lost'(?!.*\(written down, not acted on\))"), "lost"),
+    (re.compile(r"^norway: (Finland) cleared of Germany's buildings"), "Finland clear"),
+)
+
+
+def country_code(slot, trial):
+    """The module of the country that played (Russia's is bot/trial.py);
+    None if the code under test has none for it."""
+    if slot == "5":
+        return trial
+    try:
+        from bot import norway
+    except ImportError:                 # an older version of the code
+        return None
+    return norway
+
+
+def board_circles(country, mapdata, params):
+    """The map's circles as the country's own board gets them when the
+    bot plays (its board_circles): what its board leaves out where the
+    camera looks. None where the code under test has no such thing: its
+    board is then made as the bench always made it."""
+    make = getattr(country, "board_circles", None)
+    if make is None:
+        return {}
+    try:
+        circles = make(mapdata)
+    except TypeError:
+        return {}
+    return {k: v for k, v in circles.items() if k in params}
+
+
+def norway_stand_in():
+    """What Norway's situations (norway.board_situations) read of the
+    bot's own state, as far as the log tells it: the buildings that came
+    down and where, and Finland cleared. What the log does not tell stays
+    as at the start: no drop made, so "the Dropships did not come back"
+    is never named here."""
+    import types
+    return types.SimpleNamespace(landed=set(), at={}, finland_clear=False, drops=0,
+                                 cycle="", drop_sent=0, drop_count=0, drop_stayed=0)
+
+
+def board_signs(country, st, mapdata, unread=None):
+    """Norway's situations for the bench's board, by the code under test
+    and read off the stand-in state; none where that code has none. A
+    test that reads of the bot's state what the stand-in does not hold
+    (an older version of the code) names nothing, and is counted in
+    `unread`."""
+    make = getattr(country, "board_situations", None)
+    if make is None:
+        return []
+    try:
+        if "mapdata" in inspect.signature(make).parameters:
+            tests = list(make(st, mapdata))
+        else:
+            tests = list(make(st))
+    except (TypeError, AttributeError):
+        return []
+
+    def careful(name, test):
+        def read(b):
+            try:
+                return test(b)
+            except AttributeError:
+                if unread is not None:
+                    unread[name] += 1
+                return None
+        return read
+    return [(name, careful(name, test)) for name, test in tests]
+
+
+def read_buildings(path):
+    """What the bot's log says of Norway's own buildings, in the recorder's
+    seconds and in the log's order: (seconds, what, kind, the tile the
+    line names or None, the clicks before it). The clicks (on the minimap,
+    then on the spot) are those a landing was ordered with: the bot notes
+    where a building comes down from them, not from the tile its line
+    names."""
+    out = []
+    log = os.path.join(path, "log.txt")
+    if not os.path.isfile(log):
+        return out
+    stamp = re.compile(r"^\s*(\d+\.\d+)\s{2}(.*)$")
+    clicks = []
+    with open(log, errors="replace") as f:
+        for raw in f:
+            m = stamp.match(raw.rstrip("\n"))
+            if not m or m.group(2).startswith("chat"):
+                continue
+            t, text = float(m.group(1)) - LOG_AHEAD, m.group(2)
+            c = CLICK.match(text)
+            if c:
+                if c.group(1) == "left":
+                    clicks = (clicks + [(int(c.group(2)), int(c.group(3)))])[-8:]
+                continue
+            for pattern, what in BUILT:
+                b = pattern.search(text)
+                if b:
+                    tile = (int(b.group(2)), int(b.group(3))) if b.lastindex == 3 else None
+                    out.append((t, what, b.group(1), tile, list(clicks)))
+                    break
+    return out
+
+
+def landing_place(kind, tile, clicks, live, norway):
+    """Where the bot noted a building told to land would come down, as
+    its land() reckons it: the view its click on the minimap gave, the
+    tile under its click on the spot, and half the building's footprint.
+    The tile its line names where the clicks cannot be told."""
+    mm = live.MINIMAP
+    on_map = [k for k, (x, y) in enumerate(clicks)
+              if mm["left"] <= x < mm["left"] + mm["width"] and
+              mm["top"] <= y < mm["top"] + mm["height"]]
+    if not on_map or on_map[-1] == len(clicks) - 1:
+        return tile                     # (no click on a spot after the look there)
+    try:
+        view = live.view_after_click(*clicks[on_map[-1]])
+        spot = clicks[-1]
+        size = norway.footprint_size("land-" + kind)
+        return (view[0] + spot[0] // live.TILE_PX + size[0] / 2,
+                view[1] + spot[1] // live.TILE_PX + size[1] / 2)
+    except (AttributeError, TypeError):
+        return tile
+
+
+def building_event(st, event, live, norway):
+    """One line of the log about our buildings, taken into the stand-in
+    state as the bot took it."""
+    _, what, kind, tile, clicks = event
+    if what == "Finland clear":
+        st.finland_clear = True
+    elif what == "told":
+        st.at[kind] = landing_place(kind, tile, clicks, live, norway)
+    elif what == "down at":
+        st.at.setdefault(kind, tile)
+        st.landed.add(kind)
+    elif what == "down":
+        st.landed.add(kind)
+    elif what == "stands":
+        st.at[kind] = tile
+        if kind != "Starport":          # (that one is lifted to its tower first)
+            st.landed.add(kind)
+    elif what == "on the tower":
+        st.at.pop(kind, None)           # (the sign then looks at the tower's place)
+        st.landed.add(kind)
+    elif what == "lost":
+        st.landed.discard(kind)         # (the bot's own test of it rested)
+
+
+def sign_of(text, named):
+    """The sign a line of the board's names (a situation given to it, or
+    our men falling fast), or None."""
+    if SIGN_FALLING.match(text):
+        return FALLING
+    return next((n for n in sorted(named, key=len, reverse=True)
+                 if text.startswith(n + ": ")), None)
+
+
+def signs_header(stats, named, unread=()):
+    """The trace's count of the signs: how often each came, and went."""
+    out = []
+    for name in sorted(named | {FALLING}):
+        came, went = stats.get("sign " + name, 0), stats.get("sign over " + name, 0)
+        if came or went:
+            out.append(f"{name} {came}" + (f" ({went} over)" if went else ""))
+    return ("# signs named: " + ("; ".join(out) or "none")
+            + (f" (of {len(named)} situations and our men falling fast)" if named
+               else " (our men falling fast only: no situations given to this board)")
+            + ("".join(f"; '{n}' could not be read off the log's state"
+                       for n in sorted(unread))))
 
 
 def strike(trial, live, watch, mapdata, pic, reading, fleet, clock):
