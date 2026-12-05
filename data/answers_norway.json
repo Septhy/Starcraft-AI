@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals); a row with \"act\": false would only be written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
   "situations": [
     {
       "name": "Finland not taken",
@@ -117,11 +117,22 @@
           "do": "set",
           "what": "no_starport",
           "to": true,
-          "says": "no other building of Norway's makes Dropships: none are ordered and no money is kept back for them; those there still load and drop"
+          "says": "no Dropships are ordered, and no money is kept back for them, until a new Starport stands with a Control Tower; those there still load and drop"
+        },
+        {
+          "do": "set",
+          "what": "lost",
+          "to": "Starport",
+          "says": "taken out of the buildings that are down: its key is not pressed, and the board's test of it rests until a new one is down; its queue went with it"
+        },
+        {
+          "do": "start",
+          "job": "Starport rebuild",
+          "says": "an SCV builds a new one (V, then S) where it stood by Murmansk; while the board sees the enemy there it waits. Only while the Factory stands: the game refusing the button twice gives it up, said in chat. The money: at once if it is there, else from the next tax, before marines and Dropships. Once it stands it goes on key 7, is lifted and lands on Murmansk's Control Tower (as the first one took Russia's); with no tower there it lands where it was built and builds one (C, 500). Then Dropships again. Three tries, then given up and said"
         },
         {
           "do": "say",
-          "text": "Norway: our Starport is lost; no more Dropships."
+          "text": "Norway: rebuilding our Starport."
         }
       ]
     },
@@ -136,7 +147,8 @@
       "answer": [
         {
           "do": "stop",
-          "job": "marines"
+          "job": "marines",
+          "says": "started again once a new Barracks stands"
         },
         {
           "do": "stop",
@@ -147,8 +159,45 @@
           "job": "Barracks repair"
         },
         {
+          "do": "set",
+          "what": "lost",
+          "to": "Barracks",
+          "says": "taken out of the buildings that are down: nothing clicks its place, and the board's test of it rests until a new one stands"
+        },
+        {
+          "do": "start",
+          "job": "Barracks rebuild",
+          "says": "an SCV builds a new one (B, then B) where it stood; if the board sees the enemy there, by the camp. It waits while a lost Command Center is being rebuilt (one in the air still allows it). The money: at once if it is there, else from the next tax, before marines and Dropships. Once it stands the marines start again (its rally set again). Three tries, then given up and said"
+        },
+        {
           "do": "say",
-          "text": "Norway: our Barracks is lost; no more marines."
+          "text": "Norway: rebuilding our Barracks."
+        }
+      ]
+    },
+    {
+      "name": "the Command Center lost",
+      "proposed": true,
+      "act": true,
+      "kind": "once",
+      "sign": "cc_lost",
+      "failure_of": "Command Center landing",
+      "known_by": "Down by Kiruna: the board's 'the Command Center is gone' (none of our colour where it came down, two looks). Nothing clicks or keys it once it is down, so the board is the only sign; while it flies nothing can tell.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "lost",
+          "to": "Command Center",
+          "says": "taken out of the buildings that are down: the board's test of it rests until a new one stands"
+        },
+        {
+          "do": "start",
+          "job": "Command Center rebuild",
+          "says": "an SCV builds a new one (B, then C) where it stood; if the board sees the enemy there, beside the SCVs. It comes after the Barracks and the Starport, unless the Barracks waits for it or fewer than two SCVs are left. The money as for the others. Once it stands it makes two SCVs, boxed below it onto key 9. Three tries, then given up and said"
+        },
+        {
+          "do": "say",
+          "text": "Norway: rebuilding our Command Center."
         }
       ]
     },

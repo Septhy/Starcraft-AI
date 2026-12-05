@@ -2,6 +2,8 @@
 from bot import jobs as job_rules, norway, trial
 from eyes import foes, live
 from tests.test_trial import blob
+import json
+import os
 import types
 
 import numpy as np
@@ -4098,23 +4100,26 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     4 December 2026, "have Norway tell the allies in chat"), and the two
     of Germany's Battleships at Oslo (step 7b.4, the owner's answer that
     day). The owner confirmed the rows that day, but for the lost
-    Starport and Barracks, which are to be rebuilt instead (step 7b.5):
+    Starport and Barracks, which are rebuilt instead (step 7b.5, with
+    the lost Command Center):
     proposals still."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
     rows = jobs.answers.situations
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
-                                         "the Barracks lost", "nothing listed fits"}
-    assert {s["name"] for s in rows if s.get("proposed")} == {"the Starport lost",
-                                                             "the Barracks lost"}
+                                         "the Barracks lost", "the Command Center lost",
+                                         "nothing listed fits"}
+    assert {s["name"] for s in rows if s.get("proposed")} == {
+        "the Starport lost", "the Barracks lost", "the Command Center lost"}
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late",
                       "the Dropships did not come back", "the Starport lost",
-                      "the Barracks lost", "home attacked", "nothing listed fits",
+                      "the Barracks lost", "the Command Center lost", "home attacked",
+                      "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 2 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 3 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)
@@ -4501,8 +4506,9 @@ def test_the_starport_lost_no_dropships_are_ordered_and_no_money_kept_for_them(m
     something else three reads running (a key that holds nothing leaves
     the old selection shown): no Dropship is ordered after that (its key
     is not pressed again), no money is kept back for Dropships that
-    cannot be made, the allies are told, and the Dropships already out
-    are still gathered on their key."""
+    cannot be made, the allies are told (step 7b.5: that it is being
+    rebuilt), and the Dropships already out are still gathered on their
+    key."""
     m, w, st, jobs, ctx = answers_world(monkeypatch)
     w.money = 400                                   # (kept for Dropships: no marines)
     w.sleep(norway.TRAIN_EVERY + 1)
@@ -4517,7 +4523,8 @@ def test_the_starport_lost_no_dropships_are_ordered_and_no_money_kept_for_them(m
     assert st.starport_lost
     said = [l for l in w.lines if "situation 'the Starport lost'" in l]
     assert len(said) == 1 and "written down" not in said[0]
-    assert "Norway: our Starport is lost; no more Dropships." in st.to_say
+    assert "Norway: rebuilding our Starport." in st.to_say
+    assert jobs.by_name["Starport rebuild"].on and "Starport" not in st.landed
     presses = w.keys.count(norway.KEYS["Starport"])
     for _ in range(3):
         norway.dropships_step(w, m, st, 0.0)
@@ -4534,7 +4541,8 @@ def test_the_barracks_lost_no_more_marines_are_ordered(monkeypatch):
     place shows no building three reads running, each looked at until
     the game has answered: the marines' job stops (its failure, named by
     the row), and the Barracks' repair with it; nothing more is clicked
-    there, and the allies are told."""
+    there, and the allies are told (step 7b.5: that it is being
+    rebuilt)."""
     m, w, st, jobs, ctx = answers_world(monkeypatch)
     marines = jobs.by_name["marines"]
     w.money = 2000
@@ -4555,7 +4563,8 @@ def test_the_barracks_lost_no_more_marines_are_ordered(monkeypatch):
     assert not [l for l in w.lines if "marines: failed by its own test" in l]
     said = [l for l in w.lines if "situation 'the Barracks lost'" in l]
     assert len(said) == 1 and "written down" not in said[0]
-    assert "Norway: our Barracks is lost; no more marines." in st.to_say
+    assert "Norway: rebuilding our Barracks." in st.to_say
+    assert jobs.by_name["Barracks rebuild"].on and "Barracks" not in st.landed
     clicks = len(w.clicks)
     w.sleep(norway.TRAIN_EVERY + 1)
     assert not jobs.can_run(marines, ctx)
@@ -5006,6 +5015,1796 @@ def test_the_enemy_at_home_is_read_off_the_board_and_where_he_stands_kept():
     assert norway.HOME_REGIONS == ("Oslo 1000", "Kiruna 200")
     st.board.attacked = {"Helsinki 400": types.SimpleNamespace(value=True)}
     assert norway.home_attacked(c) is None
+
+
+# --------------------------------- lost buildings rebuilt (step 7b.5)
+class BuildWorld(World):
+    """The World with buildings made as the game makes them (the owner's
+    answer 11 after step 7: a lost Barracks, Command Center or Starport is
+    rebuilt). One SCV's B menu holds the Command Center (C), the depot (S)
+    and the Barracks (B); its V menu (never seen in a picture: its card is
+    read as a building's, neither Move nor empty nor the B menu) the
+    Factory (F) and the Starport (S). A building's key puts its 4 x 3
+    footprint on the cursor if what it needs stands (else its button is
+    grey: nothing happens) and the money is there (else the game's error
+    line); a click on free ground orders it, and the price is taken when
+    the SCV gets there (nothing then if the spot was taken meanwhile or
+    the money spent). It stands after its build time; until then its card
+    shows only Cancel, and Esc cancels it: an Esc, or any key but a
+    number, with one selected fails the test, as does putting one on a
+    key. The Starport lifts (L), lands (its Land button, then a click on
+    free ground), takes a free Control Tower when it lands on the tower's
+    spot, and builds one (C; its card then shows only Cancel too); it
+    makes Dropships only with one. A Command Center makes SCVs below it.
+    An SCV given any other order on its way to a building, or while it
+    builds it, leaves it: the building is dropped, or stays unfinished
+    for good (halted), as in the game. A click on the bottom-right button
+    (Land on a building in the air) lifts a standing building (Lift Off),
+    and fails the test on one being built or building its tower (Cancel).
+    A destroyed building's key holds nothing. With `lag_buildings` the
+    screen shows everything late, not units only (the World's own lag):
+    the building selected, the card's menus and modes (the B and V menus,
+    a footprint on the cursor, Land), a building's footprint and the
+    tower's light green box, and a building in the air. What was there a
+    moment ago is what a read too early sees. A box with no unit in it
+    selects a building in it, one being built as well (the game: trials
+    24 and 25). A Dropship costs its price when it is ordered (none with
+    too little; the game's error line). A Command Center makes its SCVs
+    one after another (SCV_TIME each): they come out at `scv_exit` from
+    its middle (below it, unless a test puts something there), and an Esc
+    with it selected while any is in the making fails the test (it
+    cancels the last)."""
+    PRICE = {"Barracks": 500, "Starport": 800, "Command Center": 700, "Factory": 800}
+    BUILD = {"Barracks": 37.8, "Starport": 78.8, "Command Center": 63.0, "Factory": 50.0}
+    NEEDS = {"Barracks": "Command Center", "Starport": "Factory", "Factory": "Barracks"}
+    B_MENU = {"c": "Command Center", "b": "Barracks"}       # ("s": the depot, as before)
+    V_MENU = {"s": "Starport", "f": "Factory"}
+    SIZE = (4, 3)
+    DROPSHIP = norway.DROPSHIP_COST     # minerals a Dropship costs
+    SCV_TIME = 2.5                      # seconds a Command Center takes for an SCV
+
+    def __init__(self, units, blocked=()):
+        super().__init__(units, blocked)
+        self.have = {"Command Center", "Factory"}   # standing (or in the air)
+        self.unfinished = {}            # kind -> (top-left tile, when it stands)
+        self.pending = []               # (kind, top-left tile, when the SCV gets there, SCV)
+        self.dropped = []               # (kind, why) orders that came to nothing
+        self.placing_kind = self.landing = None
+        self.walk = 8.0                 # seconds an SCV takes to get to a spot
+        self.error_at = -1e9            # when the game last wrote its error line
+        self.tower_at = None            # top-left tile of the Starport a tower stands by
+        self.port_tower = False         # the Starport has it
+        self.addon_until = None         # when the tower being built stands
+        self.need_tower = True          # Dropships need a tower
+        self.touched = []               # (kind, time) clicks on a building being built
+        self.landings = []              # (kind, top-left tile)
+        self.game0 = 0.0                # game seconds at t = 0
+        self.taxes = []                 # (game second, minerals) still to be paid
+        self.times = []                 # (what, kind, time): "placed", "started", "stands"
+        self.key_times = []             # (key, time)
+        self.builders = {}              # kind -> the SCV building it
+        self.tower_build = norway.TOWER_BUILD   # seconds a Control Tower takes
+        self.halted = []                # buildings left unfinished by their SCV
+        self.lift_clicks = []           # (kind, time) lifted by its bottom-right button
+        self.scv_queue = []             # when each SCV in the making is out
+        self.scv_exit = (-0.3, 1.9)     # tiles from a Command Center's middle to
+                                        # where its SCVs come out (the home one's)
+        self.boxed_buildings = []       # (kind, time) taken by a box with no unit in it
+
+    def game(self):
+        return self.t * trial.COUNTDOWN_RATE + self.game0
+
+    # -- the screen shown late (lag_buildings): what was selected, the
+    # card's mode and what was in the air, and when
+    lag_buildings = False
+
+    def _note(self):
+        d = self.__dict__
+        log = d.setdefault("_panel", [])
+        log.append((d.get("t", 0.0), list(d.get("_sel", [])), d.get("_building"),
+                    d.get("_mode"), frozenset(d.get("flying", ()))))
+        del log[:-300]
+
+    def _set_sel(self, value):
+        World.sel.fset(self, value)
+        self._note()
+
+    sel = property(World.sel.fget, _set_sel)
+
+    def _set_building(self, value):
+        self.__dict__["_building"] = value
+        self._note()
+
+    building = property(lambda self: self.__dict__.get("_building"), _set_building)
+
+    def _set_mode(self, value):
+        self.__dict__["_mode"] = value
+        self._note()
+
+    mode = property(lambda self: self.__dict__.get("_mode"), _set_mode)
+
+    def _shown_late(self):
+        """(selection, building, mode, in the air) as the screen shows them now."""
+        log = self.__dict__.get("_panel", [])
+        then = [e for e in log if e[0] <= self.t - self.lag] or log[:1]
+        return then[-1][1:]
+
+    # -- what is being built
+    def _being_built(self):
+        """The building selected, if it is being built (its card: Cancel)."""
+        if self.sel or self.building is None or self.building in self.flying:
+            return None
+        if self.building in self.unfinished:
+            return self.building
+        if self.building == "Starport" and self.addon_until is not None:
+            return "Starport"
+        return None
+
+    def sleep(self, s):
+        super().sleep(s)
+        g = self.game()
+        while self.taxes and self.taxes[0][0] <= g:
+            self.money += self.taxes.pop(0)[1]
+        for p in list(self.pending):
+            kind, tile, at, scv = p
+            if at > self.t:
+                continue
+            self.pending.remove(p)
+            if self._in_the_way(tile[0], tile[1], self.SIZE):
+                self.dropped.append((kind, "the spot taken"))
+            elif self.money < self.PRICE[kind]:
+                self.error_at = self.t
+                self.dropped.append((kind, "no money"))
+            else:
+                self.money -= self.PRICE[kind]
+                self.unfinished[kind] = (tile, at + self.BUILD[kind])
+                self.builders[kind] = scv
+                self.times.append(("started", kind, at))
+        for kind, (tile, until) in list(self.unfinished.items()):
+            if until <= self.t:
+                del self.unfinished[kind]
+                self.builders.pop(kind, None)
+                self.buildings[kind] = (tile[0] + 2.0, tile[1] + 1.5)
+                self.have.add(kind)
+                self.times.append(("stands", kind, until))
+        if self.addon_until is not None and self.addon_until <= self.t:
+            self.addon_until, self.port_tower = None, True
+            mx, my = self.buildings["Starport"]
+            self.tower_at = (int(mx - 2), int(my - 1.5))
+        while self.scv_queue and self.scv_queue[0] <= self.t:
+            self.scv_queue.pop(0)
+            if "Command Center" in self.buildings:
+                mx, my = self.buildings["Command Center"]
+                k = sum(u["kind"] == "scv" for u in self.units)
+                self.units.append(dict(kind="scv", x=mx + self.scv_exit[0] + 0.6 * (k % 2),
+                                       y=my + self.scv_exit[1], busy=0.0, inside=False))
+
+    # -- eyes
+    def _snap(self):
+        s = Snap(self)
+        mode, flying = self.mode, self.flying
+        if self.lag and self.lag_buildings:
+            s.sel, s.building, mode, flying = self._shown_late()
+            s.kinds = [self.units[i]["kind"] for i in s.sel]
+            s.mode = mode
+            if mode in ("placing", "unload", "repair", "attack", "mine", "rally"):
+                s.card = "blank"
+            elif mode == "menu":
+                s.card = "menu"
+            elif s.sel or s.building in flying:
+                s.card = "move"
+            else:
+                s.card = "building" if s.building else None
+        s.error = self.t - self.error_at < 3.0
+        if mode == "vmenu":
+            s.card = "building"         # (read as a building's buttons)
+        elif mode is None and not s.sel and s.building is not None and \
+                s.building not in flying and \
+                (s.building in self.unfinished or
+                 (s.building == "Starport" and self.addon_until is not None)):
+            s.card = "blank"            # only Cancel shows
+        return s
+
+    def shot(self, label, keep=True):
+        return self._snap()
+
+    def card(self):
+        return self._snap()
+
+    def footprint(self, size):
+        if self.mode == "placing" and self.placing_kind is not None:
+            size = self.SIZE            # (the game draws what is placed)
+        return super().footprint(size)
+
+    def _in_the_way(self, tx, ty, size):
+        tiles = {(tx + i, ty + j) for i in range(size[0]) for j in range(size[1])}
+        tops = [(int(mx - 2), int(my - 1.5)) for name, (mx, my) in self.buildings.items()
+                if name not in self.flying]
+        tops += [tile for tile, _ in self.unfinished.values()]
+        taken = {(l + i, t + j) for l, t in tops for i in range(4) for j in range(3)}
+        if self.tower_at is not None:   # (the tower: 2 x 2, right of its Starport)
+            l, t = self.tower_at
+            taken |= {(l + 4 + i, t + 1 + j) for i in range(2) for j in range(2)}
+        return (tiles & taken) | super()._in_the_way(tx, ty, size)
+
+    def tower_box(self, sx, sy):
+        """The light green box where the Starport lands to take a free
+        tower, while it is held over the ground in Land mode."""
+        if self.mode != "placing" or self.landing != "Starport" or \
+                self.tower_at is None or self.port_tower:
+            return None
+        l = (self.tower_at[0] - self.view[0]) * self.TILE
+        t = (self.tower_at[1] - self.view[1]) * self.TILE
+        box = (l, t, l + 4 * self.TILE, t + 3 * self.TILE)
+        reach = norway.TOWER_LOOK * self.TILE
+        if abs((box[0] + box[2]) / 2 - sx) > reach or abs((box[1] + box[3]) / 2 - sy) > reach:
+            return None
+        return box
+
+    # -- hands
+    def _halt(self, start):
+        """Orders given since `start` to an SCV on its way to a building, or
+        building one: it goes, and the building is dropped or halted."""
+        for what, who, _ in self.orders[start:]:
+            if what == "build":
+                continue
+            for p in list(self.pending):
+                if p[3] in who:
+                    self.pending.remove(p)
+                    self.dropped.append((p[0], "its SCV taken"))
+            for kind, scv in list(self.builders.items()):
+                if scv in who and kind in self.unfinished:
+                    self.unfinished[kind] = (self.unfinished[kind][0], float("inf"))
+                    self.halted.append(kind)
+                    del self.builders[kind]
+
+    def click(self, x, y, button="left"):
+        n = len(self.orders)
+        self._click(x, y, button)
+        self._halt(n)
+
+    def click_with(self, held, x, y, button="left"):
+        n = len(self.orders)
+        super().click_with(held, x, y, button)
+        self._halt(n)
+
+    def _click(self, x, y, button="left"):
+        if button == "left" and (x, y) == tuple(norway.LAND_BUTTON):
+            built = self._being_built()
+            assert built is None, f"the bottom-right button clicked with the {built} " \
+                "being built selected: it is its Cancel"
+            if not self.sel and self.mode is None and self.building in self.buildings:
+                self.clicks.append((x, y, button))      # (Lift Off, on one standing)
+                self.t += 0.05
+                kind = self.building
+                del self.buildings[kind]
+                self.flying.add(kind)
+                self._note()
+                if kind == "Starport":
+                    self.port_tower = False
+                self.lift_clicks.append((kind, self.t))
+                return
+            if not self.sel and self.building in self.flying and self.mode is None:
+                self.clicks.append((x, y, button))
+                self.t += 0.05
+                self.mode = "placing"
+                self.placing_kind = self.landing = self.building
+                return
+        if button == "left" and self.mode == "placing" and self.placing_kind is not None \
+                and not self._on_minimap(x, y) and y <= 760:
+            self.clicks.append((x, y, button))
+            self.mouse = (x, y)
+            self.t += 0.05
+            tx, ty = (int(v) for v in self._tile(x, y))
+            if self._in_the_way(tx, ty, self.SIZE):
+                self.refused += 1
+                return                  # refused: still placing
+            kind = self.placing_kind
+            if self.landing:
+                self.flying.discard(kind)
+                self.buildings[kind] = (tx + 2.0, ty + 1.5)
+                if kind == "Starport" and self.tower_at == (tx, ty):
+                    self.port_tower = True
+                self.landings.append((kind, (tx, ty)))
+            else:
+                scv = self.sel[0]
+                self.pending.append((kind, (tx, ty), self.t + self.walk, scv))
+                self.times.append(("placed", kind, self.t))
+                self.orders.append(("build", (scv,), (tx, ty)))
+                self.units[scv]["busy"] = self.t + self.walk + self.BUILD[kind]
+            self.mode = self.placing_kind = self.landing = None
+            return
+        if button == "left" and y <= 760 and not self._on_minimap(x, y) and \
+                self.mode is None and self._unit_at(x, y) is None:
+            tx, ty = self._tile(x, y)
+            for kind, (tile, _) in self.unfinished.items():
+                if tile[0] <= tx < tile[0] + 4 and tile[1] <= ty < tile[1] + 3:
+                    self.clicks.append((x, y, button))
+                    self.mouse = (x, y)
+                    self.t += 0.05
+                    self.touched.append((kind, self.t))
+                    self.sel, self.building, self.mode = [], kind, None
+                    return
+        super().click(x, y, button)
+
+    def when(self, what, kind):
+        return [t for w_, k, t in self.times if (w_, k) == (what, kind)]
+
+    def key(self, name):
+        self.key_times.append((name, self.t))
+        built = self._being_built()
+        assert built is None or name.isdigit(), \
+            f"{name!r} pressed with the {built} being built selected" + \
+            (": Esc is its Cancel" if name == "esc" else "")
+        assert not (name == "esc" and not self.sel and self.mode is None and
+                    self.building == "Command Center" and self.scv_queue), \
+            "Esc with the Command Center making SCVs selected: it cancels one"
+        if self.mode == "menu" and name in self.B_MENU:
+            self.keys.append(name)
+            self.t += 0.05
+            return self._choose(self.B_MENU[name])
+        if self.mode == "vmenu":
+            self.keys.append(name)
+            self.t += 0.05
+            if name in self.V_MENU:
+                return self._choose(self.V_MENU[name])
+            if name == "esc":
+                self.mode = None
+            return
+        if name == "v":
+            self.keys.append(name)
+            self.t += 0.05
+            if self.mode is None and len(self.sel) == 1 and \
+                    self.units[self.sel[0]]["kind"] == "scv" and \
+                    self.units[self.sel[0]]["busy"] <= self.t:
+                self.mode = "vmenu"
+            return
+        standing = not self.sel and self.mode is None and self.building in self.buildings
+        if name == "l" and standing:
+            self.keys.append(name)
+            self.t += 0.05
+            kind = self.building
+            del self.buildings[kind]
+            self.flying.add(kind)
+            self._note()
+            if kind == "Starport":
+                self.port_tower = False     # (the tower stays where it stood)
+            return
+        if name == "c" and standing and self.building == "Starport":
+            self.keys.append(name)
+            self.t += 0.05
+            if self.port_tower or self.addon_until is not None:
+                return
+            if self.money < 500:
+                self.error_at = self.t
+                return
+            self.money -= 500
+            self.addon_until = self.t + self.tower_build
+            return
+        if name == "s" and standing and self.building == "Command Center":
+            self.keys.append(name)
+            self.t += 0.05
+            if self.money < 50:
+                self.error_at = self.t
+                return
+            self.money -= 50
+            self.scv_queue.append(max([self.t] + self.scv_queue) + self.SCV_TIME)
+            return
+        if name == "d" and self.building == "Starport" and not self.sel and \
+                (self.building in self.flying or (self.need_tower and not self.port_tower)):
+            self.keys.append(name)
+            self.t += 0.05
+            return                      # (no tower: its button is grey)
+        queued = len(self.queue)
+        super().key(name)
+        if name == "d" and len(self.queue) > queued:    # (a Dropship ordered)
+            if self.money < self.DROPSHIP:
+                self.queue.pop()
+                self.error_at = self.t
+            else:
+                self.money -= self.DROPSHIP
+        if self.mode != "placing":
+            self.placing_kind = self.landing = None
+
+    def drag(self, x0, y0, x1, y1):
+        super().drag(x0, y0, x1, y1)
+        if self.sel:
+            return
+        a, z = self._tile(x0, y0), self._tile(x1, y1)
+        tops = [(kind, tile) for kind, (tile, _) in self.unfinished.items()]
+        tops += [(kind, (int(mx - 2), int(my - 1.5)))
+                 for kind, (mx, my) in self.buildings.items()]
+        for kind, (l, t) in tops:       # (no unit in the box: a building in it)
+            if l < z[0] and a[0] < l + 4 and t < z[1] and a[1] < t + 3:
+                self.building = kind
+                self.boxed_buildings.append((kind, self.t))
+                return
+
+    def _choose(self, kind):
+        need = self.NEEDS.get(kind)
+        if need is not None and need not in self.have:
+            return                      # (its button is grey: nothing happens)
+        if self.money < self.PRICE[kind]:
+            self.error_at = self.t      # ("Not enough minerals...")
+            return
+        self.mode, self.placing_kind = "placing", kind
+
+    def combo(self, held, name):
+        built = self._being_built()
+        assert built is None or not (held == "ctrl" and name.isdigit()), \
+            f"the {built} being built put on a key"
+        if held == "ctrl" and name.isdigit() and not self.sel and self.building is not None:
+            self.building_keys[name] = self.building
+        super().combo(held, name)
+
+    def destroy(self, kind):
+        """A building of ours destroyed (its tower, if any, stands on; its
+        key holds nothing)."""
+        self.buildings.pop(kind, None)
+        self.flying.discard(kind)
+        self.have.discard(kind)
+        for key in [k for k, b in self.building_keys.items() if b == kind]:
+            del self.building_keys[key]
+        if kind == "Starport":
+            self.port_tower, self.addon_until = False, None
+        if self.building == kind:
+            self.building = None
+        if kind == "Command Center":
+            self.scv_queue = []
+        self._note()
+
+
+class RebuildBoard:
+    """The board as the rebuild reads it: the minerals (the World's), the
+    enemy's minimap pixels by a spot, and its alarms that one of our
+    buildings is gone (none of our colour where a building in st.landed
+    stood: the World's own buildings)."""
+
+    def __init__(self, w, st):
+        self.w, self.st = w, st
+        self.enemy = []                 # tile points, a minimap pixel of his each
+        self.attacked = {}
+        self.minerals_read = True
+        self.misread = None             # minerals read in place of the World's
+        self.stale = None               # the board's minerals while its middle of
+                                        # three readings is behind the screen's
+        self.hidden = False             # our colour not seen on the minimap
+
+    @property
+    def minerals(self):
+        if not self.minerals_read:
+            return None
+        return self.read() if self.stale is None else self.stale
+
+    def read(self):
+        """The minerals as a picture taken now reads."""
+        if not self.minerals_read:
+            return None
+        return self.w.money if self.misread is None else self.misread
+
+    @property
+    def alarms(self):
+        out = {}
+        for kind in ("Starport", "Barracks", "Command Center"):
+            gone = kind in self.st.landed and kind not in self.w.buildings and \
+                kind not in self.w.flying
+            out[f"the {kind} is gone"] = types.SimpleNamespace(
+                value="none of our colour where it stood (two looks)" if gone else None)
+        return out
+
+    def count_near(self, side, map_xy, reach):
+        c, r = live.to_drawn(*map_xy)
+        if side == "own":               # (our buildings, standing or being built)
+            if self.hidden:
+                return 0
+            w = self.w
+            tops = [(int(mx - 2), int(my - 1.5)) for k, (mx, my) in w.buildings.items()]
+            tops += [tile for tile, _ in w.unfinished.values()]
+            n = 0
+            for i in range(-reach, reach + 1):
+                for j in range(-reach, reach + 1):
+                    x, y = (v / 32 for v in live.from_drawn(c + i, r + j))
+                    n += any(l <= x < l + 4 and t <= y < t + 3 for l, t in tops)
+            return n
+        if side != "hostile":
+            return 0
+        n = 0
+        for x, y in self.enemy:
+            ec, er = live.to_drawn(x * 32, y * 32)
+            n += abs(ec - c) <= reach and abs(er - r) <= reach
+        return n
+
+
+REBUILD_JOBS = ("Barracks rebuild", "Starport rebuild", "Command Center rebuild")
+
+
+def rebuild_world(monkeypatch, money=150, game=300.0, lost=()):
+    """Norway after the opening in the BuildWorld: the Command Center down
+    by Kiruna, the Barracks at 149, 39, the Starport on Murmansk's Control
+    Tower (where Russia's stood) on key 7, two SCVs on key 9 by the
+    Dropships' repair spot, the army's men at the loading field on key 1;
+    the game `game` seconds in (the next taxes at 480 and 780, 2,650
+    each), `money` minerals; the table and the jobs over it (through the
+    io that holds Esc back), settled once. `lost`: buildings destroyed."""
+    from eyes import numbers
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    sx, sy = norway.SCV_WAIT
+    fx, fy = norway.HOME_FIELD
+    w = BuildWorld([("scv", sx, sy), ("scv", sx + 0.6, sy)] +
+                   [("marine", fx + 0.5 * (i % 4), fy + 0.5 * (i // 4)) for i in range(8)])
+    w.groups["9"], w.groups["1"] = [0, 1], list(range(2, 10))
+    w.money, w.game0 = money, game
+    w.taxes = [(480.0, 2650), (780.0, 2650)]
+    port = norway.russia_starport(m)
+    port_mid = (port["x"] / norway.T, port["y"] / norway.T)
+    cc_mid = (norway.KIRUNA_LAND[0][0] + 2.0, norway.KIRUNA_LAND[0][1] + 1.5)
+    w.buildings.update({"Barracks": (149.0, 39.0), "Starport": port_mid,
+                        "Command Center": cc_mid})
+    w.have |= {"Barracks", "Starport"}
+    w.building_keys[norway.KEYS["Starport"]] = "Starport"
+    w.tower_at, w.port_tower = norway.footprint_tile(port_mid, (4, 3)), True
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: w.game())
+    # (a footprint, and the tower's box, show once the screen shows the mode)
+    monkeypatch.setattr(norway, "footprint_at", lambda s, sx, sy, size=(4, 3):
+                        s.world.footprint(size) if s.mode == "placing" else None)
+    monkeypatch.setattr(norway, "tower_box", lambda s, sx, sy:
+                        s.world.tower_box(sx, sy) if s.mode == "placing" else None)
+    monkeypatch.setattr(live, "error_line", lambda s: bool(getattr(s, "error", False)))
+    # (our SCVs as the eyes find them on the game screen)
+    monkeypatch.setattr(norway, "scv_spots", lambda s: [
+        (int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72))
+        for u in s.world.units if u["kind"] == "scv" and not u["inside"]
+        and 0 < (u["x"] - s.view[0]) * 72 < 1920 and 40 < (u["y"] - s.view[1]) * 72 < 760])
+    st = norway.State()
+    st.board = RebuildBoard(w, st)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: st.board.read())
+    st.scv_count, st.scvs_sent, st.scvs_home = 2, 0.0, True
+    st.depots_ordered, st.depots_placed = True, norway.DEPOTS
+    st.finland_clear, st.port_gone, st.army_keys = True, True, ["1"]
+    st.lifted.update({"Starport": 0.0, "Barracks": 0.0, "Command Center": 0.0})
+    st.landed |= {"Starport", "Barracks", "Command Center"}
+    st.land_tried |= {"Starport", "Barracks", "Command Center"}
+    st.at.update({"Barracks": (149.0, 39.0), "Command Center": cc_mid})
+    st.repaired = norway.BARRACKS_REPAIR_TRIES
+    st.drop_stage, st.mine_stage, st.ship_stage = "done", "done", "done"
+    io = norway.NoCancel(w, st)
+    jobs = st.jobs = norway.norway_jobs(io, st)
+    ctx = types.SimpleNamespace(io=io, watch=None, mapdata=m, st=st, t0=0.0,
+                                first="pic", picture="pic", port=port)
+    jobs.check(ctx)
+    for kind in lost:
+        w.destroy(kind)
+    return m, w, st, jobs, ctx
+
+
+def run_jobs(w, jobs, ctx, seconds, names=REBUILD_JOBS + ("marines",), every=0.5):
+    """The jobs named, a turn each whenever they can run, and the table
+    looked at after every turn, for some seconds of the World."""
+    end = w.t + seconds
+    while w.t < end:
+        jobs.check(ctx)
+        for name in names:
+            job = jobs.by_name[name]
+            if jobs.can_run(job, ctx):
+                jobs.give_turn(job, ctx)
+                jobs.check(ctx)
+        w.sleep(every)
+
+
+def real_at(w, game):
+    """The World's time at which the game is `game` seconds in."""
+    return (game - w.game0) / trial.COUNTDOWN_RATE
+
+
+def test_a_lost_barracks_is_rebuilt_at_the_next_tax_and_marines_follow(monkeypatch):
+    """Step 7b.5 (the owner's answer 11): the Barracks destroyed between
+    taxes, with 150 minerals. The board says it is gone: the marines
+    stop, and the allies are told it is being rebuilt. Nothing is placed
+    before the tax (the price is not there). At the tax one SCV builds a
+    new one where it stood (B, B, a click where its footprint shows
+    green); the price is taken when the SCV gets there; while it is being
+    built nothing clicks or keys it (the World fails on that, and on any
+    Esc with it selected). After its build time it is looked at, found
+    standing, and marines are ordered there again. The screen answers a
+    third of a second late throughout."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, lost=("Barracks",))
+    w.lag = 0.3
+    tax = real_at(w, 480)
+    run_jobs(w, jobs, ctx, tax - 1)
+    assert jobs.by_name["marines"].state == "failed"
+    assert st.to_say == ["Norway: rebuilding our Barracks."]
+    assert not w.when("placed", "Barracks") and w.money == 150
+    assert sum(l.startswith("norway: rebuild: the Barracks waits for the tax at "
+                            "game second 480") for l in w.lines) == 1
+    run_jobs(w, jobs, ctx, 80)
+    placed, = w.when("placed", "Barracks")
+    started, = w.when("started", "Barracks")
+    stands, = w.when("stands", "Barracks")
+    assert tax <= placed <= tax + 5                         # at the tax
+    builds = [o for o in w.orders if o[0] == "build"]
+    assert builds == [("build", builds[0][1], norway.footprint_tile((149.0, 39.0), (4, 3)))]
+    assert started == pytest.approx(placed + w.walk)        # paid on the SCV's arrival
+    assert stands == pytest.approx(started + norway.REBUILD["Barracks"]["build"])
+    assert w.touched == []                                  # never clicked while built
+    assert w.buildings["Barracks"] == (149.0, 38.5) and st.at["Barracks"] == (149.0, 38.5)
+    assert "Barracks" in st.landed
+    assert st.to_say == ["Norway: rebuilding our Barracks.", "Norway: our Barracks is rebuilt."]
+    assert jobs.by_name["Barracks rebuild"].state == "done"
+    assert jobs.by_name["marines"].state in ("waiting", "running")
+    marines = [t for k, t in w.key_times if k == "m"]
+    assert marines and min(marines) >= stands              # after its build time
+    assert sum(u["kind"] == "marine" for u in w.units) > 8
+    assert w.rallies.get("Barracks") is not None            # its rally set again
+    assert st.esc_held == 0 and not st.unfinished_selected
+
+
+def test_nothing_is_placed_while_the_money_is_short_and_nothing_kept_between_taxes(monkeypatch):
+    """With too little at the tax (the taxes here pay 200), the rebuild
+    has the money's first call for TAX_READ game seconds after it (the
+    minerals read must have caught up with it); still short then, it
+    waits for the next tax, and the money goes to the rest meanwhile.
+    Nothing is placed, and nothing is ordered of the SCVs."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, lost=("Barracks",))
+    w.taxes = [(480.0, 200), (780.0, 200)]
+    run_jobs(w, jobs, ctx, real_at(w, 480) + 2)
+    r = st.rebuild["Barracks"]
+    assert r.due_at == 480 and norway.rebuild_holds(st, w.game())
+    run_jobs(w, jobs, ctx, norway.TAX_READ / trial.COUNTDOWN_RATE + 2)
+    assert r.due_at == 780 and not norway.rebuild_holds(st, w.game())
+    assert not w.when("placed", "Barracks") and "b" not in w.keys
+    assert any("waits for the tax at game second 780 (350 minerals; 500 needed)" in l
+               for l in w.lines)
+
+
+def test_with_no_scv_or_no_command_center_the_barracks_is_given_up_and_said(monkeypatch):
+    """No SCV on key 9 (four reads, 3 s apart): given up, and the allies
+    told why. No Command Center (its loss unseen): the Barracks' button is grey,
+    so neither its footprint nor the error line comes, twice: given up
+    and said. And with the Command Center's own rebuild given up, the
+    Barracks is not tried at all."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.groups["9"] = []
+    run_jobs(w, jobs, ctx, 30)
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: no SCV."
+    assert jobs.by_name["Barracks rebuild"].state == "failed"
+    assert "b" not in w.keys and w.money == 2800
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.have.discard("Command Center")
+    run_jobs(w, jobs, ctx, 30)
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: no Command Center."
+    assert w.keys.count("b") >= 4 and not w.when("placed", "Barracks")
+    assert sum("cannot be picked from the menu" in l for l in w.lines) == 2
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
+                                        lost=("Barracks", "Command Center"))
+    run_jobs(w, jobs, ctx, 1, names=())         # (the table acts on both)
+    st.rebuild["Command Center"].stage = "given up"
+    run_jobs(w, jobs, ctx, 5, names=("Barracks rebuild",))
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: no Command Center."
+    assert "b" not in w.keys
+
+
+def test_a_second_loss_of_the_barracks_is_noticed_and_rebuilt_again(monkeypatch):
+    """The row is armed again when the new one stands (the marines' job
+    is given another go, and a once-row is keyed by that go): a second
+    loss is noticed, said, and rebuilt, with the money there."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 70)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    w.money = 1500
+    w.destroy("Barracks")
+    run_jobs(w, jobs, ctx, 70)
+    assert st.to_say.count("Norway: rebuilding our Barracks.") == 2
+    assert st.to_say.count("Norway: our Barracks is rebuilt.") == 2
+    assert len(w.when("stands", "Barracks")) == 2 and w.touched == []
+    assert "Barracks" in w.buildings and "Barracks" in st.landed
+
+
+def test_a_spot_taken_before_the_scv_gets_there_is_tried_again_beside_it(monkeypatch):
+    """The game takes the price only when the SCV gets to the spot; with
+    something on it by then, nothing is built and nothing is paid. The
+    minerals show it did not start: another try, where the footprint is
+    green now, and it is built there."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 3)
+    first, = w.when("placed", "Barracks")
+    tile = [o for o in w.orders if o[0] == "build"][0][2]
+    w.blocked |= {(tile[0] + 1, tile[1] + 1)}                # (something came there)
+    run_jobs(w, jobs, ctx, 100)
+    assert w.dropped == [("Barracks", "the spot taken")]
+    assert any("did not start (minerals 2800 -> 2800): try 1 of 3" in l for l in w.lines)
+    builds = [o[2] for o in w.orders if o[0] == "build"]
+    assert len(builds) == 2 and builds[1] != tile
+    assert len(w.when("stands", "Barracks")) == 1 and w.money <= 2300
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+
+
+def test_three_tries_that_never_start_are_given_up_and_said(monkeypatch):
+    """Something comes onto the spot each time before the SCV gets there
+    (nothing is built, nothing is paid): each placement the minerals show
+    did not start is a try, and after the third the rebuild is given up
+    and the allies are told why. Nothing more is placed."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    seen, end = 0, w.t + 300
+    while w.t < end and jobs.by_name["Barracks rebuild"].state != "failed":
+        run_jobs(w, jobs, ctx, 0.5)
+        builds = [o[2] for o in w.orders if o[0] == "build"]
+        for tile in builds[seen:]:
+            w.blocked |= {(tile[0] + 1, tile[1] + 1)}        # (something came there)
+        seen = len(builds)
+    run_jobs(w, jobs, ctx, 30)
+    assert w.dropped == [("Barracks", "the spot taken")] * 3
+    assert any("did not start (minerals 2800 -> 2800): try 3 of 3" in l for l in w.lines)
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: never started."
+    assert jobs.by_name["Barracks rebuild"].state == "failed"
+    assert len([o for o in w.orders if o[0] == "build"]) == 3
+    assert not w.when("started", "Barracks") and st.rebuild["Barracks"].stage == "given up"
+
+
+def test_every_line_a_rebuild_says_fits_the_chat():
+    """The chat takes 60 characters. Said by the code itself for each
+    building: "rebuilding" (tried again), "rebuilt", and "cannot rebuild"
+    with every reason given in the code, "not allowed", and "no" what
+    that building needs."""
+    import inspect
+    import re
+    whys = set(re.findall(r'give_up\(c, kind, r, "([^"]+)"\)', inspect.getsource(norway)))
+    assert {"never started", "no free ground", "no SCV", "lost again", "cannot land"} <= whys
+    w = World([])
+    for kind, data in norway.REBUILD.items():
+        st = norway.State()
+        c = types.SimpleNamespace(io=w, st=st)
+        norway.building_lost(st, kind)
+        need = {f"no {data['needs']}"} if data["needs"] else set()
+        for why in sorted(whys | {"not allowed"} | need):
+            norway.give_up(c, kind, st.rebuild[kind], why)
+        norway.revive(c, kind, st.rebuild[kind], "tried again")
+        norway.rebuilt(c, kind, st.rebuild[kind])
+        assert len(st.to_say) == len(whys | {"not allowed"} | need) + 2
+        for line in st.to_say:
+            assert len(line) <= 60, line
+
+
+def test_a_building_found_unfinished_is_let_go_by_a_key_never_by_esc(monkeypatch):
+    """Built more slowly than reckoned (its SCV held up): the look after
+    its build time finds only Cancel on its card. It is let go at once by
+    the SCVs' key (Esc would cancel it), and looked at again later, until
+    it stands."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.BUILD = dict(w.BUILD, Barracks=70.0)
+    run_jobs(w, jobs, ctx, 110)
+    assert len(w.touched) >= 1                              # looked at too early
+    assert any("still being built (1 of 6 looks); let go by a key, never Esc" in l
+               for l in w.lines)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    for kind, t in w.touched:                               # let go by a number key
+        assert [k for k, kt in w.key_times if kt > t][0].isdigit()
+    assert st.esc_held == 0
+
+
+def test_esc_is_held_back_while_a_building_under_construction_may_be_selected(monkeypatch):
+    """By construction: when no key of ours shows units, what may be a
+    building under construction stays selected, and every Esc is held
+    back while the card shows only Cancel (the World would fail on one).
+    Once our units are selected again, Esc goes through, and the hold is
+    over."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800)
+    w.unfinished["Barracks"] = ((140, 30), w.t + 30)
+    w.sel, w.building = [], "Barracks"
+    with pytest.raises(AssertionError, match="Esc is its Cancel"):
+        w.key("esc")                                        # (the World's trap)
+    io = norway.NoCancel(w, st)
+    saved = dict(w.groups)
+    w.groups = {}                                           # (no key holds units)
+    assert not norway.let_go(io, st) and st.unfinished_selected
+    norway.clear_modes(io)                                  # (it would fail on an Esc)
+    assert st.esc_held == 2 and "esc" not in w.keys
+    assert any("Esc held back" in l for l in w.lines)
+    w.groups = saved
+    io.key("9")                                             # our SCVs again
+    w.sleep(0.5)
+    norway.clear_modes(io)
+    assert w.keys.count("esc") == 2 and not st.unfinished_selected
+    st.unfinished_selected = False
+    io.key("esc")                                           # (no hold: as it was)
+    assert w.keys.count("esc") == 3
+
+
+def test_the_enemy_where_the_barracks_stood_it_is_built_by_the_camp(monkeypatch):
+    """The board sees the enemy where the Barracks stood: it is built at
+    the camp's spots instead (BARRACKS_HOME), not where he is."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    st.board.enemy = [(149.0, 39.0)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 70)
+    tile = [o[2] for o in w.orders if o[0] == "build"][0]
+    camp = [(x / norway.T, y / norway.T) for x, y in norway.BARRACKS_HOME]
+    assert any(abs(tile[0] + 2 - cx) <= 3 and abs(tile[1] + 1.5 - cy) <= 3 for cx, cy in camp)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+
+
+def starport_lost_world(monkeypatch, tower=True, factory=True, money=2800):
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=money, lost=("Starport",))
+    if not tower:
+        w.tower_at = None
+    if not factory:
+        w.have.discard("Factory")
+    st.drop_key, st.drop_count, st.drop_stage = "5", 3, "done"
+    return m, w, st, jobs, ctx
+
+
+def test_the_starport_is_rebuilt_and_lands_on_murmansk_s_tower(monkeypatch):
+    """The Starport destroyed; its Control Tower stands on (the board says
+    it is gone). An SCV builds a new one where it stood (V, S); once it
+    stands it goes on key 7, is lifted (L) and lands on the tower's light
+    green box (as the first one took Russia's). Then Dropships again: the
+    Murmansk row is armed again, and none is ordered before."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    run_jobs(w, jobs, ctx, 2, names=())
+    assert st.to_say == ["Norway: rebuilding our Starport."] and st.starport_lost
+    run_jobs(w, jobs, ctx, 130)
+    assert "v" in w.keys and w.when("stands", "Starport")
+    assert w.touched == [] and st.esc_held == 0
+    assert w.landings == [("Starport", w.tower_at)] and w.port_tower
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    assert not st.starport_lost and "Starport" in st.landed
+    assert jobs.by_name["Murmansk"].state == "done" and jobs.by_name["Murmansk"].attempt == 2
+    assert st.drop_stage == "making"
+    d = w.keys.count("d")
+    assert norway.order_dropships(norway.NoCancel(w, st), st, 2) == 2
+    assert w.keys.count("d") == d + 2 and len(w.queue) == 2
+
+
+def test_the_starport_with_no_tower_lands_back_and_builds_one(monkeypatch):
+    """No tower left at Murmansk: the new Starport, lifted, finds no
+    light green box, lands back where it was built, and builds a Control
+    Tower (C) when the money allows; it is let go at once by a key (an
+    Esc would cancel the tower), and Dropships come after its time."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    io = norway.NoCancel(w, st)
+    while "c" not in w.keys and w.t < 150:
+        run_jobs(w, jobs, ctx, 1)
+    stands, = w.when("stands", "Starport")
+    c_at, = [t for k, t in w.key_times if k == "c"]
+    assert c_at > stands and w.addon_until is not None
+    assert [k for k, t in w.key_times if t > c_at][0].isdigit()     # let go at once
+    assert w.landings == [("Starport", norway.footprint_tile(st.at["Starport"], (4, 3)))]
+    assert any("no Control Tower to land on at Murmansk" in l for l in w.lines)
+    assert st.starport_lost and norway.order_dropships(io, st, 2) == 0  # (none yet)
+    run_jobs(w, jobs, ctx, norway.TOWER_BUILD + norway.BUILT_SLACK + 3)
+    assert w.port_tower and w.tower_at == w.landings[0][1]
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt." and not st.starport_lost
+    assert norway.order_dropships(io, st, 2) == 2 and len(w.queue) == 2
+    assert st.esc_held == 0
+
+
+def test_with_the_factory_lost_the_starport_is_not_rebuilt_and_that_is_said(monkeypatch):
+    """No Factory: the game greys the Starport's button (V, S shows
+    neither a footprint nor the error line), twice: given up, and said."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False)
+    run_jobs(w, jobs, ctx, 40)
+    assert st.to_say[-1] == "Norway: cannot rebuild our Starport: no Factory."
+    assert st.factory_lost and not w.when("placed", "Starport")
+    assert w.keys.count("v") == 2 and "f" not in w.keys
+    assert jobs.by_name["Starport rebuild"].state == "failed"
+
+
+def test_the_command_center_and_the_barracks_lost_the_command_center_comes_first(monkeypatch):
+    """Both lost: the Barracks needs a Command Center, so the Command
+    Center is built first (B, C), makes two SCVs, which are boxed below
+    it onto key 9; then the Barracks (B, B). Each said to the allies."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
+                                        lost=("Barracks", "Command Center"))
+    run_jobs(w, jobs, ctx, 200)
+    cc, = w.when("placed", "Command Center")
+    barracks, = w.when("placed", "Barracks")
+    cc_stands, = w.when("stands", "Command Center")
+    assert cc < cc_stands < barracks
+    assert st.to_say[:2] == ["Norway: rebuilding our Barracks.",
+                             "Norway: rebuilding our Command Center."]
+    assert "Norway: our Command Center is rebuilt." in st.to_say
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert sum(u["kind"] == "scv" for u in w.units) == 4
+    assert st.scv_count == 4 and len(w.groups["9"]) == 4
+    assert w.touched == [] and st.esc_held == 0
+    assert jobs.by_name["Command Center landing"].state == "done"
+
+
+def test_with_nothing_lost_the_play_is_input_for_input_as_before(monkeypatch):
+    """Nothing lost: the rebuild jobs never run, nothing is held back, and
+    the marines are ordered key for key and click for click as without
+    them. (Both plays are today's code: that today's is the play of before
+    the step is shown by the pins, and for the marines by the test below.)"""
+    def play(rebuild):
+        m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800)
+        if not rebuild:
+            for name in REBUILD_JOBS:
+                jobs.jobs.remove(jobs.by_name[name])
+        run_jobs(w, jobs, ctx, 90, names=("marines",) + (REBUILD_JOBS if rebuild else ()))
+        return w.keys, w.clicks, w.combos, st.rebuild
+    keys, clicks, combos, rebuild = play(True)
+    assert (keys, clicks, combos) == play(False)[:3]
+    assert rebuild == {} and keys.count("m") >= 10
+
+
+MARINES_PIN = os.path.join(os.path.dirname(__file__), "data", "norway_marines_pin.json")
+
+
+def marines_play(monkeypatch):
+    """Nothing lost: 90 s of the marines' job from the fifth minute, in the
+    plain World (the Barracks at 149, 39, 2,800 minerals, the army on key
+    1, the SCVs on key 9), through the jobs and their io. Every key,
+    click, combo and box, with its time."""
+    from eyes import numbers
+    eyes_on(monkeypatch)
+    m = trial.load_map()
+    sx, sy = norway.SCV_WAIT
+    fx, fy = norway.HOME_FIELD
+    w = World([("scv", sx, sy), ("scv", sx + 0.6, sy)] +
+              [("marine", fx + 0.5 * (i % 4), fy + 0.5 * (i // 4)) for i in range(8)])
+    w.groups["9"], w.groups["1"] = [0, 1], list(range(2, 10))
+    w.money = 2800
+    w.buildings["Barracks"] = (149.0, 39.0)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: w.money)
+    monkeypatch.setattr(norway, "game_seconds",
+                        lambda io, st_, t0: 300.0 + w.t * trial.COUNTDOWN_RATE)
+    events = []
+    for name in ("key", "click", "combo", "click_with", "drag"):
+        def wrap(*a, _real=getattr(w, name), _name=name, **k):
+            events.append([round(w.t, 3), _name, repr(tuple(a) + tuple(sorted(k.items())))])
+            return _real(*a, **k)
+        setattr(w, name, wrap)
+    st = norway.State()
+    st.scv_count, st.scvs_sent, st.scvs_home = 2, 0.0, True
+    st.depots_ordered, st.depots_placed = True, norway.DEPOTS
+    st.finland_clear, st.port_gone, st.army_keys = True, True, ["1"]
+    st.lifted.update({"Starport": 0.0, "Barracks": 0.0, "Command Center": 0.0})
+    st.landed |= {"Starport", "Barracks", "Command Center"}
+    st.land_tried |= {"Starport", "Barracks", "Command Center"}
+    st.at["Barracks"] = (149.0, 39.0)
+    st.repaired = norway.BARRACKS_REPAIR_TRIES
+    st.drop_stage, st.mine_stage, st.ship_stage = "done", "done", "done"
+    io = norway.NoCancel(w, st) if hasattr(norway, "NoCancel") else w
+    jobs = st.jobs = norway.norway_jobs(io, st)
+    ctx = types.SimpleNamespace(io=io, watch=None, mapdata=m, st=st, t0=0.0,
+                                first="pic", picture="pic", port=norway.russia_starport(m))
+    jobs.check(ctx)
+    while w.t < 90:
+        jobs.check(ctx)
+        job = jobs.by_name["marines"]
+        if jobs.can_run(job, ctx):
+            jobs.give_turn(job, ctx)
+            jobs.check(ctx)
+        w.sleep(0.5)
+    return events
+
+
+def test_with_nothing_lost_the_marines_play_as_before_the_step(monkeypatch):
+    """The review of step 7b.5: the test above plays the new code twice,
+    so it cannot show what the step changed for a game with nothing lost;
+    the pins (tests/test_norway_pins.py) can, and they hold the opening
+    and the loading, but no marine. So the marines' 90 s are pinned too:
+    the inputs written down from the code before the step (b8add50, by
+    this same play), and the play of today must give them key for key,
+    click for click and time for time."""
+    want = json.load(open(MARINES_PIN))
+    got = marines_play(monkeypatch)
+    assert sum(e[1:] == ["key", "('m',)"] for e in got) >= 10
+    assert got == want["events"]
+
+
+def test_the_rebuilds_take_turns_for_the_money_in_the_owner_s_order():
+    """One is placed at a time (its start is told by the minerals): the
+    Barracks, then the Starport, then the Command Center; the Command
+    Center first when the Barracks needs it, or when fewer than two SCVs
+    are left. A rebuild waiting for its tax holds the marines and the
+    Dropships back for TAX_HOLD game seconds from it, at most."""
+    st = norway.State()
+    st.scv_count = 2
+    for kind in ("Command Center", "Starport"):
+        norway.building_lost(st, kind)
+    assert norway.next_rebuild(st) == "Starport"
+    st.scv_count = 1
+    assert norway.next_rebuild(st) == "Command Center"
+    st.scv_count = 2
+    norway.building_lost(st, "Barracks")
+    assert norway.rebuild_needs(st, st.rebuild["Barracks"]) == "wait"
+    assert norway.next_rebuild(st) == "Command Center"
+    st.rebuild["Command Center"].stage = "walk"
+    assert norway.next_rebuild(st) is None and norway.rebuild_holds(st, 0)
+    st.rebuild["Command Center"].stage = "done"
+    assert norway.next_rebuild(st) == "Barracks"
+    r = st.rebuild["Barracks"]
+    r.due_at = 480
+    assert not norway.rebuild_holds(st, 479)
+    assert norway.rebuild_holds(st, 480) and norway.rebuild_holds(st, 480 + norway.TAX_HOLD - 1)
+    assert not norway.rebuild_holds(st, 480 + norway.TAX_HOLD)
+    assert [norway.next_tax(g) for g in (0, 180, 181, 480, 600)] == [180, 180, 480, 480, 780]
+    assert "Starport" not in st.landed and st.starport_lost and st.drop_queued == 0
+
+
+def test_the_starport_waits_while_the_enemy_holds_where_it_stood(monkeypatch):
+    """The board sees the enemy where the Starport stood (by Murmansk's
+    tower, the only place it can take one): nothing is placed, it is
+    looked at again every ENEMY_WAIT seconds, and built once he has gone."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    port = norway.russia_starport(m)
+    st.board.enemy = [(port["x"] / norway.T, port["y"] / norway.T)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 30)
+    assert not w.when("placed", "Starport") and "v" not in w.keys
+    assert sum("the enemy holds where the Starport stood" in l for l in w.lines) == 1
+    st.board.enemy = []
+    run_jobs(w, jobs, ctx, norway.ENEMY_WAIT + 3)
+    assert w.when("placed", "Starport")
+
+
+def test_at_the_tax_the_rebuild_is_paid_before_marines(monkeypatch):
+    """The Starport lost between taxes: at the tax its price comes first.
+    No marine is ordered from the tax until the minerals show the new
+    Starport started (the price taken when the SCV gets there tells it,
+    so nothing else is bought meanwhile); then the marines go on."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, money=150)
+    w.walk = norway.TRAIN_EVERY + 2                 # (a marines' turn falls in it)
+    tax = real_at(w, 480)
+    run_jobs(w, jobs, ctx, tax + 45)
+    placed, = w.when("placed", "Starport")
+    started, = w.when("started", "Starport")
+    assert tax <= placed < started
+    assert not [t for k, t in w.key_times if k == "m" and tax <= t <= started]
+    assert [t for k, t in w.key_times if k == "m" and t > started]
+
+
+def test_a_start_the_minerals_cannot_tell_is_looked_at_never_built_twice(monkeypatch):
+    """The minerals unread after the placement: whether it started cannot
+    be told from them, so it is not placed again on a guess; it is looked
+    at once it would stand, found standing, and that is all."""
+    from eyes import numbers
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 3)
+    assert w.when("placed", "Barracks")
+    st.board.minerals_read = False
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: None)
+    run_jobs(w, jobs, ctx, 90)
+    assert len(w.when("placed", "Barracks")) == 1 and len(w.when("stands", "Barracks")) == 1
+    assert any("the minerals cannot tell whether the Barracks started" in l for l in w.lines)
+    assert "Norway: our Barracks is rebuilt." in st.to_say and w.touched == []
+
+
+def test_the_game_s_error_line_for_money_waits_for_the_next_tax(monkeypatch):
+    """The minerals read enough, but the game writes its error line when
+    the building is picked (its gas short, or the minerals misread): no
+    footprint, so nothing is placed; the menu is shut, and the rebuild
+    waits for the next tax, its keys not pressed again until then."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=300, lost=("Barracks",))
+    st.board.misread = 900
+    run_jobs(w, jobs, ctx, 20)
+    assert w.keys.count("b") == 2 and not w.when("placed", "Barracks")
+    assert st.rebuild["Barracks"].due_at == 480 and w.mode is None
+    assert any("the game says there is no money for the Barracks (900 read)" in l
+               for l in w.lines)
+    run_jobs(w, jobs, ctx, real_at(w, 480) - w.t - 1)
+    assert w.keys.count("b") == 2
+    st.board.misread = None
+    run_jobs(w, jobs, ctx, 6)
+    assert w.when("placed", "Barracks")
+
+
+def dropships_at_home(w, st, hurt=1):
+    """Three Dropships at their rally point on key 5, one of them damaged,
+    home; the SCVs beside the repair spot: the Dropships' repair is due."""
+    rx, ry = norway.DROP_RALLY
+    first = len(w.units)
+    for k in range(3):
+        w.units.append(dict(kind="dropship", x=rx + 0.5 * k, y=ry, busy=0.0,
+                            inside=False, hurt=(k == hurt)))
+    w.groups["5"] = list(range(first, first + 3))
+    st.drop_key, st.drop_count, st.cycle = "5", 3, "home"
+    st.scvs_home, st.repair_at = True, -1e9
+
+
+def test_the_scvs_are_given_no_repair_order_while_one_of_them_builds(monkeypatch):
+    """Step 7b.5 with the Dropships' repair, which "Dropships at home" and
+    "Oslo drop" (Norway kept out of Oslo, or filling for it) both give its
+    turns: it orders every SCV on key 9, and an SCV given another order on
+    its way to a building, or while it builds it, leaves it (the game
+    halts the building; the World does too). While a rebuild's SCV is at
+    work no SCV is ordered: the damaged Dropship is flown aside and waits.
+    Once the new Barracks stands, the SCVs repair it."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    dropships_at_home(w, st)
+    io = ctx.io
+    repairs = lambda: [o for o in w.orders if o[0] == "repair"]
+    end = w.t + 90
+    while w.t < end:
+        run_jobs(w, jobs, ctx, 0.5)
+        norway.repair_dropships(io, st)
+        if not w.when("stands", "Barracks"):
+            assert not repairs()                            # (none while it is built)
+    placed, = w.when("placed", "Barracks")
+    stands, = w.when("stands", "Barracks")
+    assert w.halted == [] and w.dropped == []
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    assert st.repair_ship == 1                              # flown aside meanwhile
+    assert repairs() and set(repairs()[0][1]) == {0, 1}     # then repaired
+    assert sum("given no repair order while one of them builds" in l
+               for l in w.lines) == 1
+    assert any("the SCVs may repair again" in l for l in w.lines)
+    # (and the one-time walk to the repair spot waits as well)
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    dropships_at_home(w, st)
+    run_jobs(w, jobs, ctx, 3)
+    assert st.rebuild["Barracks"].stage == "walk"
+    st.scvs_home = False
+    norway.repair_dropships(ctx.io, st)
+    assert not [o for o in w.orders if o[0] == "move"] and not st.scvs_home
+    run_jobs(w, jobs, ctx, 70)
+    assert w.halted == [] and w.dropped == [] and w.when("stands", "Barracks")
+
+
+def test_the_scv_is_read_only_once_the_screen_shows_it(monkeypatch):
+    """The screen shows a new selection a third of a second late, and
+    another job selects the marines just before each of the rebuild's
+    turns: the SCVs' key is read once the panel shows the SCVs, never
+    after a fixed short wait, and not when it first changes (the marines,
+    not shown yet when the look before the key was taken). Read early,
+    the marines' pictures were counted: no SCV, and twice running the
+    rebuild was given up. The Barracks is built."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.lag, w.lag_buildings = 0.3, True
+    run_jobs(w, jobs, ctx, 0.5, names=())                   # (the table acts)
+    end = w.t + 80
+    while w.t < end:
+        w.key("1")                                          # (another job's selection)
+        run_jobs(w, jobs, ctx, 1)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    assert not any("cannot rebuild" in s for s in st.to_say)
+    assert len(w.when("placed", "Barracks")) == 1 and st.scv_count == 2
+    assert w.touched == [] and st.esc_held == 0
+
+
+def test_the_new_starport_s_key_is_read_only_once_the_screen_shows_it(monkeypatch):
+    """The screen answers a third of a second late, buildings as well as
+    units, and another job selects a building (the Command Center on key
+    8) just before each of the rebuild's turns. The new Starport's key is
+    read only once the panel has changed from our units' (port_on_key), so its
+    bottom-right button is never clicked while it is down (Lift Off) or
+    being built (Cancel); it is not taken for lost, nor built twice; it
+    lands once, on the tower, and Dropships follow."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    w.lag, w.lag_buildings = 0.3, True
+    w.building_keys["8"] = "Command Center"
+    run_jobs(w, jobs, ctx, 0.5, names=())                   # (the table acts)
+    end = w.t + 170
+    while w.t < end and "Norway: our Starport is rebuilt." not in st.to_say:
+        w.key("8")                                          # (another job's selection,
+        run_jobs(w, jobs, ctx, 1)                           # just before)
+    assert "Norway: our Starport is rebuilt." in st.to_say
+    assert len(w.when("placed", "Starport")) == 1
+    assert w.landings == [("Starport", w.tower_at)] and w.port_tower
+    assert w.lift_clicks == [] and w.touched == [] and st.esc_held == 0
+    assert not any("lost again" in l for l in w.lines)
+
+
+def test_a_tower_slower_than_reckoned_is_waited_for_and_never_cancelled(monkeypatch):
+    """No tower at Murmansk: the new Starport lands back and builds one.
+    The tower takes longer than reckoned: when the Starport's key is read
+    after the tower's time it shows only Cancel; it is let go at once by
+    our units' key (Esc would cancel the tower; the World fails on it),
+    and read again later, until its own buttons show. Only then is it
+    rebuilt, and Dropships ordered. And a tower order the minerals could
+    not tell (read as unchanged): the next order finds only Cancel, so
+    the tower is being built, and C is not given again."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    w.tower_build = norway.TOWER_BUILD + 25
+    run_jobs(w, jobs, ctx, 170)
+    assert any("Control Tower is still being built (1 of" in l for l in w.lines)
+    assert w.port_tower and "Norway: our Starport is rebuilt." in st.to_say
+    rebuilt = [t for t, l in enumerate(w.lines) if "our Starport is rebuilt" in l][0]
+    stands = [t for t, l in enumerate(w.lines) if "Control Tower stands" in l][0]
+    assert stands < rebuilt
+    assert w.keys.count("c") == 1 and st.esc_held == 0
+    # the order the minerals could not tell (no marines: the money stays)
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    while "c" not in w.keys and w.t < 150:
+        st.board.misread = w.money                          # (as it is before C)
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)
+    run_jobs(w, jobs, ctx, norway.START_SLACK + 4, names=REBUILD_JOBS)
+    assert any("Control Tower did not start" in l for l in w.lines)
+    st.board.misread = None
+    run_jobs(w, jobs, ctx, 3, names=REBUILD_JOBS)
+    assert any("its Control Tower is being built already" in l for l in w.lines)
+    run_jobs(w, jobs, ctx, norway.TOWER_BUILD + norway.BUILT_SLACK + 5, names=REBUILD_JOBS)
+    assert w.keys.count("c") == 1 and w.port_tower
+    assert "Norway: our Starport is rebuilt." in st.to_say and st.esc_held == 0
+
+
+def test_a_new_starport_lost_before_it_lands_is_built_again(monkeypatch):
+    """The new Starport destroyed in the air over Murmansk: its key holds
+    nothing (an empty key leaves our units shown), three reads running;
+    it is lost again, and built again where it stood (a try)."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    w.tower_at = None                                       # (it waits in the air)
+    run_jobs(w, jobs, ctx, 1, names=())                     # (the table acts)
+    while st.rebuild["Starport"].stage not in ("tower", "back") and w.t < 150:
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)       # (no marines: the money stays)
+    w.destroy("Starport")
+    run_jobs(w, jobs, ctx, 12, names=REBUILD_JOBS)
+    assert any("it is lost again (try 1 of 3)" in l for l in w.lines)
+    run_jobs(w, jobs, ctx, 30, names=REBUILD_JOBS)          # (after the tax at 480)
+    assert len(w.when("placed", "Starport")) == 2 and st.esc_held == 0
+
+
+def test_a_barracks_given_up_for_want_of_a_command_center_is_tried_again_once_one_stands(
+        monkeypatch):
+    """The Command Center destroyed before the board has seen it: the
+    Barracks' button is grey, twice, so the Barracks is given up (no
+    Command Center), and said. Once the board sees the Command Center
+    gone, it is rebuilt, and the Barracks is tried again and built."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.destroy("Command Center")
+    st.landed.discard("Command Center")                     # (the board has not seen it)
+    run_jobs(w, jobs, ctx, 20)
+    assert st.to_say == ["Norway: rebuilding our Barracks.",
+                         "Norway: cannot rebuild our Barracks: no Command Center."]
+    st.landed.add("Command Center")                         # (now it has)
+    run_jobs(w, jobs, ctx, 200)
+    assert st.to_say[2:] == ["Norway: rebuilding our Command Center.",
+                             "Norway: our Command Center is rebuilt.",
+                             "Norway: rebuilding our Barracks.",
+                             "Norway: our Barracks is rebuilt."]
+    assert jobs.by_name["Barracks rebuild"].state == "done"
+    assert "Barracks" in w.buildings and w.touched == [] and st.esc_held == 0
+
+
+def test_an_error_line_shown_before_the_key_is_not_taken_for_the_money(monkeypatch):
+    """The game's error line stays a few seconds (another job's click may
+    have drawn it): seen before the building's key, a missing footprint
+    cannot be told apart, so it is tried again a moment later, not taken
+    for no money (which waits for the next tax, minutes away)."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.have.discard("Command Center")                        # (its button grey)
+    w.error_at = w.t + 0.5                                  # (from something else)
+    run_jobs(w, jobs, ctx, 20)
+    assert sum("the game's error line was there before the key" in l for l in w.lines) == 1
+    assert not any("there is no money" in l for l in w.lines)
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: no Command Center."
+
+
+def test_a_look_at_the_new_building_answered_late_is_let_go_all_the_same(monkeypatch):
+    """The game answers the click on the new building later than the reads
+    wait (2 s, for that look only): the read sees nothing new, but the
+    building, still being built, may be selected all the same. It is let
+    go by a key before anything else is pressed (an Esc would cancel it:
+    the World fails on one), and looked at again later, until it stands."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.BUILD = dict(w.BUILD, Barracks=70.0)
+    w.lag, w.lag_buildings = 0.3, True
+    run_jobs(w, jobs, ctx, 1, names=())
+    r = st.rebuild["Barracks"]
+    while not (r.stage == "building" and w.t >= r.next) and w.t < 150:
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+    real = w.click
+
+    def click(x, y, button="left"):
+        real(x, y, button)
+        if w.touched:
+            w.lag = 2.0                                     # (the game slower than that)
+    w.click = click
+    run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+    assert r.misses == 1 and len(w.touched) == 1            # clicked, seen as nothing
+    assert any("showed nothing new: let go by a key all the same" in l for l in w.lines)
+    w.click, w.lag = real, 0.3
+    run_jobs(w, jobs, ctx, 90, names=REBUILD_JOBS)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    for kind, t in w.touched:                               # let go by a number key
+        assert [k for k, kt in w.key_times if kt > t][0].isdigit()
+
+
+def test_another_job_s_scv_picked_alone_before_a_turn_is_not_taken_for_a_key_s(monkeypatch):
+    """The screen answers a third of a second late, and another job picks
+    one SCV alone (as the Barracks' repair and the depots do) just before
+    each of the rebuild's turns. A look taken before the turn's first key
+    would show the selection before that job's; the first change after
+    the key would be that job's SCV, taken for the key's. So each turn
+    that acts first gives the game time to show what is selected
+    (catch_up): the new Starport's key is never read as in the air while
+    it is down or building its tower, and its bottom-right button (Lift
+    Off; Cancel) is never clicked then. No tower at Murmansk: it is built
+    once, lands back, builds one tower, and is rebuilt."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    w.lag, w.lag_buildings = 0.3, True
+    end = w.t + 240
+    while w.t < end and "Norway: our Starport is rebuilt." not in st.to_say:
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)
+        w.key("9")                                          # (another job's SCV alone)
+        norway.frame_click(w, 0, 2)
+        w.sleep(0.1)
+    assert "Norway: our Starport is rebuilt." in st.to_say
+    assert len(w.when("placed", "Starport")) == 1 and w.keys.count("c") == 1
+    assert w.lift_clicks == [] and len(w.landings) == 1 and w.port_tower
+    assert st.esc_held == 0
+
+
+# ------------------------- the review of step 7b.5 (5 December 2026)
+def panels_seen_as_men(monkeypatch):
+    """The eyes as they are on a building of ours: men_seen also finds two
+    "men" on its orange panels (its own note: two on the Barracks', trial
+    68), here on one being built."""
+    plain = live.men_seen
+
+    def seen(s, away=(), clear=(66, 56)):
+        out = list(plain(s, away, clear))
+        for tile, _ in s.world.unfinished.values():
+            for dx, dy in ((1.0, 0.8), (3.0, 0.8)):
+                x, y = int((tile[0] + dx - s.view[0]) * 72), int((tile[1] + dy - s.view[1]) * 72)
+                if 0 < x < 1920 and 40 < y < 760:
+                    out.append((x, y))
+        return out
+    monkeypatch.setattr(live, "men_seen", seen)
+
+
+class BuildingsToo(Minimap):
+    """The minimap's watcher: our men, and a building that was not there
+    at the start (it shows as a unit of ours)."""
+    def units(self, picture):
+        out = set(super().units(picture))
+        for tile, _ in self.w.unfinished.values():
+            out |= {live.to_drawn((tile[0] + i + 0.5) * 32, (tile[1] + j + 0.5) * 32)
+                    for i in range(4) for j in range(3)}
+        return out
+
+
+def barracks_being_built(monkeypatch, by_the_camp=False):
+    """The Barracks lost, and a new one being built (its SCV there, its
+    job leaving it alone until its build time is past)."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    if by_the_camp:
+        st.board.enemy = [(149.0, 39.0)] * norway.ENEMY_THERE
+    while st.rebuild.get("Barracks") is None or st.rebuild["Barracks"].stage != "building":
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+        assert w.t < 60
+    assert "Barracks" in w.unfinished
+    return m, w, st, jobs, ctx
+
+
+def test_another_job_s_box_or_click_on_a_building_being_built_never_ends_in_esc(monkeypatch):
+    """The review of step 7b.5: in the game a box with no unit in it
+    selects a building, one being built too, and so does a click that
+    misses its unit; the jobs that box and click (the men's call, the
+    camp, the army's keys, the loading) press Esc after, and Esc is that
+    building's Cancel. While a rebuild's building is being built, the
+    jobs' io holds back every Esc that finds only Cancel on the card
+    which no key of ours brought up (the World fails on an Esc with the
+    building selected), and the rebuild's next turn lets it go by a key
+    of ours, at once, without clicking it. A mode of ours (A with the
+    army selected) is still left by Esc. The Barracks is finished."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
+    io, r = ctx.io, st.rebuild["Barracks"]
+    look_at = r.next                                        # (its own look: much later)
+    for hand in ("box", "click"):
+        held = st.esc_held
+        view = norway.look(io, *r.spot)
+        x, y = norway.on_view(r.spot[0], r.spot[1], view)
+        if hand == "box":
+            norway.boxed(io, (x - 100, y - 80, x + 100, y + 80))
+        else:
+            io.click(x, y)
+        assert w.building == "Barracks" and not w.sel       # (selected, as in the game)
+        norway.clear_modes(io)                              # (the job's Esc, Esc)
+        assert st.esc_held == held + 2 and st.unfinished_selected
+        assert jobs.can_run(jobs.by_name["Barracks rebuild"], ctx)
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)     # (let go by a key)
+        assert w.sel and w.building is None and not st.unfinished_selected
+        assert r.stage == "building" and r.next == look_at  # (not looked at early)
+    assert [k for k, _ in w.boxed_buildings] == ["Barracks"] and len(w.touched) == 1
+    assert any("Esc held back: a building under construction" in l for l in w.lines)
+    # a mode of ours is left by Esc as before
+    io.key("1")
+    w.sleep(0.5)
+    io.key("a")
+    assert w.mode == "attack"
+    escs = w.keys.count("esc")
+    norway.clear_modes(io)
+    assert w.mode is None and w.keys.count("esc") == escs + 2
+    # and one refused while placing (the mode stays up after the click)
+    w.unfinished["Factory"] = ((120, 60), w.t + 30)
+    io.key("9")
+    w.sleep(0.5)
+    norway.frame_click(io, 1, 2)
+    io.key("b")
+    io.key("c")
+    assert w.mode == "placing"
+    fx, fy = w.unfinished["Barracks"][0]
+    io.click(*norway.on_view(fx + 1.5, fy + 1.5, w.view))   # (on the Barracks: refused)
+    assert w.mode == "placing" and w.refused == 1
+    norway.clear_modes(io)
+    assert w.mode is None
+    run_jobs(w, jobs, ctx, 60, names=REBUILD_JOBS)
+    assert "Norway: our Barracks is rebuilt." in st.to_say and w.halted == []
+
+
+def test_a_building_being_built_is_not_boxed_as_men(monkeypatch):
+    """The review of step 7b.5: the Barracks rebuilt by the camp (the
+    enemy where it stood) shows on the minimap as a body of ours standing
+    still, and its orange panels read as two men. The men's call, the
+    camp's clearing and the army's keys box what they see: nothing seen
+    on a rebuild's building is taken for men, so no box is drawn round it
+    alone (it would select the building), and the call does not look
+    there at all. Nothing is held back, and it is finished."""
+    m, w, st, jobs, ctx = barracks_being_built(monkeypatch, by_the_camp=True)
+    panels_seen_as_men(monkeypatch)
+    watch = st.watch = BuildingsToo(w)
+    spot = st.rebuild["Barracks"].spot
+    view = norway.look(ctx.io, *spot)
+    assert len(live.men_seen(w.shot("x"), ())) == 2         # (the eyes do see them)
+    assert norway.our_men(st, w.shot("x"), view) == []
+    assert not [p for p in norway.men_places(watch, "pic", st, "pic")
+                if abs(p[0] - spot[0]) < 6 and abs(p[1] - spot[1]) < 6]
+    boxes = len(w.boxes)
+    norway.call_men(ctx.io, st, watch, "pic")
+    norway.clear_camp(ctx.io, st)
+    norway.key_men_at(ctx.io, st, (norway.CAMP, norway.KIRUNA))
+    assert w.boxed_buildings == [] and len(w.boxes) == boxes
+    assert st.esc_held == 0 and not st.unfinished_selected
+    run_jobs(w, jobs, ctx, 60, names=REBUILD_JOBS)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+
+
+def test_a_late_read_of_the_scvs_key_does_not_empty_it_or_give_the_rebuild_up(monkeypatch):
+    """The review of step 7b.5: for a few seconds the game answers a
+    second late (later than the reads wait), with another job's selection
+    on the screen before each turn. The SCVs' key then shows no SCV, as
+    an empty key would. One such read is not taken for an empty key:
+    the count of SCVs stays, the rebuild tries again a few seconds later
+    (NO_SCV_READS reads, NO_SCV_AGAIN apart, before it is given up), the
+    Barracks is built, and the Dropships are repaired after (the repair
+    needs the count)."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    dropships_at_home(w, st)
+    w.lag, w.lag_buildings = 0.3, True
+    run_jobs(w, jobs, ctx, 0.5, names=())                   # (the table acts)
+    slow_until, end = w.t + 8.0, w.t + 110
+    w.lag = 1.0
+    while w.t < end:
+        if w.t >= slow_until:
+            w.lag = 0.3
+        w.key("1")                                          # (another job's selection)
+        run_jobs(w, jobs, ctx, 1)
+        if w.when("stands", "Barracks"):
+            norway.repair_dropships(ctx.io, st)
+        assert st.scv_count == 2
+    assert any("showed no SCV (1 of 4 reads, 3 s apart)" in l for l in w.lines)
+    assert not any("cannot rebuild" in s for s in st.to_say)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    assert len(w.when("placed", "Barracks")) == 1
+    assert [o for o in w.orders if o[0] == "repair"]
+
+
+def test_the_minerals_before_a_building_are_read_off_the_screen_not_the_board(monkeypatch):
+    """The review of step 7b.5: the board's minerals are the middle of its
+    last three readings, up to three seconds behind the screen. 600 were
+    spent a moment before the Barracks is placed (the board still says
+    1,600; the screen 1,000): the minerals before it are the screen's, so
+    that spend is not taken for its price: it has started only when its
+    own 500 go, as the SCV gets there, and the money is held until then.
+    And a tax paid a moment before (the board still says 150): it is
+    placed at once, not five minutes later at the next tax."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=1000, lost=("Barracks",))
+    st.board.stale = 1600
+    run_jobs(w, jobs, ctx, 3, names=REBUILD_JOBS)
+    placed, = w.when("placed", "Barracks")
+    st.board.stale = None                                   # (the board has caught up)
+    r = st.rebuild["Barracks"]
+    while not w.when("started", "Barracks"):
+        assert r.stage == "walk" and norway.rebuild_holds(st, w.game())
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+    run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)
+    assert any("a Barracks placed by 149, 38 (1000 minerals" in l for l in w.lines)
+    assert any("the Barracks started (1000 -> 500 minerals)" in l for l in w.lines)
+    # a tax just paid, not yet in the board's minerals
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    st.board.stale = 150
+    run_jobs(w, jobs, ctx, 3, names=REBUILD_JOBS)
+    assert w.when("placed", "Barracks") and st.rebuild["Barracks"].due_at is None
+    # and a price taken a moment before the walk's time is up is not missed
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 3, names=REBUILD_JOBS)
+    r = st.rebuild["Barracks"]
+    st.board.stale = 2800                                   # (the board behind)
+    w.walk = r.walk_until - w.when("placed", "Barracks")[0] - 1.0
+    w.pending[0] = w.pending[0][:2] + (r.walk_until - 1.0,) + w.pending[0][3:]
+    run_jobs(w, jobs, ctx, r.walk_until - w.t + 1.5, names=REBUILD_JOBS)
+    assert r.stage == "building" and r.started_at is not None
+    assert len(w.when("placed", "Barracks")) == 1 and not any("did not start" in l
+                                                              for l in w.lines)
+
+
+def slow_look(w, st, kind, lag):
+    """The World answering the click on a rebuild's new building `lag`
+    seconds late (for the rest of that turn: the caller sets w.lag back),
+    while w.slow."""
+    real = w.click
+
+    def click(x, y, button="left"):
+        real(x, y, button)
+        r = st.rebuild.get(kind)
+        if r is not None and r.stage == "building" and w.building == kind and w.slow:
+            w.lag = lag
+    w.click, w.slow, w.lag_buildings = click, True, True
+
+
+def test_a_look_at_the_new_barracks_answered_later_than_a_selection_still_finds_it(monkeypatch):
+    """The review of step 7b.5: the game answers the click on the new
+    Barracks 0.6 s late, later than a new selection is waited for
+    (0.45 s), every time. That click is waited for as long as Move after
+    L is (BUILT_SEEN: the game answered 0.55 s late in play): the Barracks
+    is found standing at the first look, not taken for missing after
+    three, placed again on top of itself and given up while it stands.
+    Marines are ordered there again."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    slow_look(w, st, "Barracks", 0.6)
+    end = w.t + 90
+    while w.t < end:
+        for names in (REBUILD_JOBS, ("marines",)):
+            run_jobs(w, jobs, ctx, 0.25, names=names)
+            w.lag = 0.3                                     # (the rest as ever)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    assert not any("showed nothing new" in l for l in w.lines)
+    assert len(w.when("placed", "Barracks")) == 1 and w.touched == []
+    assert jobs.by_name["marines"].state in ("waiting", "running")
+    assert [t for k, t in w.key_times if k == "m"]
+
+
+def test_silent_looks_at_a_building_the_minimap_shows_never_place_it_again(monkeypatch):
+    """The review of step 7b.5: no click on the new Barracks shows it (a
+    man of ours stands in front at each of the three points clicked, and
+    takes the click). Silent looks alone do not say that nothing is
+    there: the board sees a building's worth of our colour on the spot,
+    so it is not placed again on top of itself (every footprint there
+    would be red, and the tries run out with it standing): it is looked
+    at again later, and found once the men have gone. With none of our
+    colour there (the minimap cannot tell), it is a try, as before."""
+    def silent_looks(hidden):
+        m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+        st.board.hidden = hidden
+        run_jobs(w, jobs, ctx, 0.5, names=())               # (the table acts)
+        r = st.rebuild["Barracks"]
+        while r.stage != "building":
+            run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+        men = len(w.units)
+        for dx, dy in norway.BUILT_CLICKS:
+            w.units.append(dict(kind="marine", x=r.spot[0] + dx, y=r.spot[1] + dy,
+                                busy=0.0, inside=False))
+        while not any("no click on the new" in l or "no Barracks where" in l
+                      for l in w.lines):
+            run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+            assert w.t < 120
+        for u in w.units[men:]:
+            u["x"] += 8.0                                   # (they walk on)
+        return w, st, jobs, ctx, r
+    w, st, jobs, ctx, r = silent_looks(hidden=False)
+    assert sum("showed nothing new" in l for l in w.lines) == 3
+    assert any("the minimap shows a building of ours there (1 of 6 looks)" in l
+               for l in w.lines)
+    assert r.stage == "building" and r.tries == 0
+    run_jobs(w, jobs, ctx, norway.BUILT_AGAIN + 3, names=REBUILD_JOBS)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+    assert len(w.when("placed", "Barracks")) == 1
+    w, st, jobs, ctx, r = silent_looks(hidden=True)
+    assert any("no Barracks where it was built (try 1 of 3)" in l for l in w.lines)
+    assert r.stage == "money" and r.tries == 1
+
+
+READS = ("the menu", "the footprint", "the placing", "Move after L", "Land", "the landing")
+
+
+def read_site(label, test, whole, longest):
+    """Which of the rebuild's polled reads of the card a call of
+    card_until is."""
+    if label == "rebuilt-lift":
+        return "Move after L"
+    if label in ("rebuilt-land", "rebuilt-back"):
+        return "Land" if longest == norway.SETTLE_MOST else "the landing"
+    if whole:
+        return "the footprint"
+    return "the placing" if longest == norway.PLACED_SEEN else "the menu"
+
+
+@pytest.mark.parametrize("early", [None] + sorted(READS))
+def test_the_simulated_game_shows_menus_footprints_land_and_lift_late(monkeypatch, early):
+    """The review of step 7b.5: the rebuild's reads of a menu, a
+    footprint, the placing taken, Move after L and Land are polled until
+    the screen shows them (card_until), never taken after a fixed short
+    wait (the owner's rule). The simulated game now shows all of these a
+    third of a second late (lag_buildings), so each of those reads, made
+    once after a fixed 0.1 s in place of the polled one, goes wrong where
+    the polled one goes right: the Starport rebuilt with no tower at
+    Murmansk (V, S, a click; L; Land and nothing to take; Land back where
+    it was built; a tower) comes out as it should only with every read
+    polled."""
+    real, sites = norway.card_until, set()
+
+    def card_until(io, test, label="card", whole=False, longest=norway.SETTLE_MOST):
+        site = read_site(label, test, whole, longest)
+        sites.add(site)
+        if site == early:
+            io.sleep(0.1)
+            return io.shot(label, keep=False) if whole else io.card()
+        return real(io, test, label, whole, longest)
+    monkeypatch.setattr(norway, "card_until", card_until)
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, tower=False)
+    w.lag, w.lag_buildings = 0.3, True
+    end = w.t + 200
+    while w.t < end and "Norway: our Starport is rebuilt." not in st.to_say:
+        run_jobs(w, jobs, ctx, 1, names=REBUILD_JOBS)
+    clean = "Norway: our Starport is rebuilt." in st.to_say and \
+        len(w.when("placed", "Starport")) == 1 and len(w.landings) == 1 and \
+        w.refused == 0 and st.rebuild["Starport"].tries == 0 and \
+        not any(sign in l for l in w.lines for sign in (
+            "no build menu", "cannot be picked", "Move not seen", "cannot land",
+            "tried again", "no free ground", "there is no money"))
+    if early is None:
+        assert sites == set(READS)      # (every one of them is made in this game)
+    assert clean == (early is None), [l for l in w.lines if "rebuild" in l]
+
+
+def test_no_dropship_is_ordered_while_a_rebuild_has_the_money(monkeypatch):
+    """The review of step 7b.5: a Dropship costs its price when it is
+    ordered (the simulated game takes it now). While a rebuild's SCV
+    walks, and from the tax a rebuild waits for, the Dropships' looks
+    order none: the building's start is told by the minerals, and five
+    Dropships' price would be read as its own, or leave too little for
+    it. Once it has started, they are ordered again."""
+    def play(money, stage, game, since=0.0):
+        m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=money, game=game,
+                                            lost=("Barracks",))
+        dropships_at_home(w, st, hurt=None)
+        st.cycle, st.drop_looks = None, 0
+        st.drop_next, st.army_called_home = w.t + 4, True
+        while not w.when("started", "Barracks") or w.t < w.when("started", "Barracks")[0] + 40:
+            if st.drop_stage == "done" and w.game() >= since:
+                st.drop_stage = stage           # (the Dropships' turn from then)
+            norway.dropships_step(ctx.io, m, st, 0.0)
+            run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+            assert w.t < 200
+        placed, = w.when("placed", "Barracks")
+        started, = w.when("started", "Barracks")
+        return w, st, [t for k, t in w.key_times if k == "d"], placed, started
+    # at once (the money is there): a look at the Dropships falls in the walk
+    w, st, ds, placed, started = play(2800, "making", 300.0)
+    assert placed < 4 < started and ds and min(ds) > started
+    assert any("the Barracks started (2800 -> 2300 minerals)" in l for l in w.lines)
+    # from the tax: the first Dropships would be ordered the moment it is paid
+    w, st, ds, placed, started = play(150, "wait", 470.0, since=480.0)
+    assert placed >= real_at(w, 480) and ds and min(ds) > started
+    assert any("the Barracks started (2800 -> 2300 minerals)" in l for l in w.lines)
+
+
+def test_the_new_scvs_are_found_by_sight_wherever_they_come_out(monkeypatch):
+    """The review of step 7b.5: the game puts a Command Center's SCVs out
+    on whichever side is free, one after the other. Here the ground below
+    it is taken and they come out to its right. They are looked for on
+    the game screen round the new Command Center, and a box is drawn only
+    round those seen: never at a remembered place below it (a box with no
+    unit in it selects the building itself). Both go on key 9, and the
+    count is the key's."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Command Center",))
+    w.scv_exit = (3.0, -0.5)
+    run_jobs(w, jobs, ctx, 90, names=REBUILD_JOBS)
+    assert "Norway: our Command Center is rebuilt." in st.to_say
+    assert w.boxed_buildings == [] and all(n for _, n in w.boxes)
+    assert sorted(w.groups["9"]) == [0, 1, 10, 11] and st.scv_count == 4
+    assert any("2 SCVs by the new Command Center, on key 9" in l for l in w.lines)
+    # none seen (they were not made: no money): no box is drawn at all
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=700, lost=("Command Center",))
+    run_jobs(w, jobs, ctx, 110, names=REBUILD_JOBS)
+    assert "Norway: our Command Center is rebuilt." in st.to_say
+    assert w.boxes == [] and st.scv_count == 2
+    assert sum("no SCV seen by the new Command Center" in l for l in w.lines) == 2
+    # built beside the old SCVs (the enemy where it stood): they are seen and
+    # boxed with the new ones, and are on the key already: the count is the
+    # key's, four, not two and four more
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Command Center",))
+    st.board.enemy = [st.at["Command Center"]] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 100, names=REBUILD_JOBS)
+    assert "Norway: our Command Center is rebuilt." in st.to_say
+    assert [n for _, n in w.boxes] == [4] and w.boxed_buildings == []
+    assert sorted(w.groups["9"]) == [0, 1, 10, 11] and st.scv_count == 4
+
+
+def test_a_command_center_lost_a_second_time_is_rebuilt_again(monkeypatch):
+    """The review of step 7b.5: the Command Center's row is armed again
+    when the new one stands (its landing's job is given another go, and a
+    once-row is keyed by that go), as the Barracks' and the Starport's
+    are: a second loss is noticed, said and rebuilt."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Command Center",))
+    run_jobs(w, jobs, ctx, 90, names=REBUILD_JOBS)
+    assert "Norway: our Command Center is rebuilt." in st.to_say
+    assert jobs.by_name["Command Center landing"].attempt == 2
+    w.money = 1500
+    w.destroy("Command Center")
+    run_jobs(w, jobs, ctx, 170, names=REBUILD_JOBS)         # (after the tax at 480)
+    assert st.to_say.count("Norway: rebuilding our Command Center.") == 2
+    assert st.to_say.count("Norway: our Command Center is rebuilt.") == 2
+    assert len(w.when("stands", "Command Center")) == 2 and "Command Center" in st.landed
+
+
+def test_esc_is_held_back_while_the_new_command_center_makes_its_scvs(monkeypatch):
+    """The review of step 7b.5: the simulated Command Center makes its
+    SCVs one after another, and an Esc with it selected meanwhile cancels
+    the last (the World fails on it). After S, S it is let go by a key of
+    ours (the Barracks' rebuild, whose turn comes at once, starts with
+    Esc, Esc). With no key of ours showing units it stays selected: every
+    Esc is then held back while its buttons show and the SCVs are in the
+    making, and both come out."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
+                                        lost=("Barracks", "Command Center"))
+    run_jobs(w, jobs, ctx, 1, names=())
+    r = st.rebuild["Command Center"]
+    while not (r.stage == "building" and w.t >= r.next - 1):
+        run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
+        assert w.t < 150
+    saved, held, real = dict(w.groups), st.esc_held, w.key
+
+    def key(name):
+        real(name)
+        if name == "s" and w.building == "Command Center":
+            w.groups = {}                                   # (no key holds units now)
+    w.key = key
+    while r.stage == "building":
+        run_jobs(w, jobs, ctx, 0.5, names=("Command Center rebuild",))
+    w.key = real
+    assert r.stage == "scvs" and len(w.scv_queue) == 2
+    assert w.building == "Command Center" and st.making_until > w.t
+    norway.clear_modes(ctx.io)                              # (it would fail on an Esc)
+    assert st.esc_held == held + 2 and len(w.scv_queue) == 2
+    assert any("Esc held back: a building making units" in l for l in w.lines)
+    w.groups = saved
+    run_jobs(w, jobs, ctx, 100, names=REBUILD_JOBS)
+    assert sum(u["kind"] == "scv" for u in w.units) == 4 and st.scv_count == 4
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt."
+
+
+def test_money_come_in_during_the_walk_cannot_tell_and_nothing_is_placed_twice(monkeypatch):
+    """The review of step 7b.5: the SCV's walk is longer than reckoned,
+    and money comes in before it gets there: at the end of the reckoned
+    walk the minerals are more than at the placement. That cannot tell
+    whether it started (a price may be hidden in it), so it is not taken
+    as not started: its SCV is not freed and nothing is placed again; it
+    is looked at once it would stand, found being built, and later
+    standing."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 3, names=REBUILD_JOBS)
+    r = st.rebuild["Barracks"]
+    placed, = w.when("placed", "Barracks")
+    late = r.walk_until + 12.0                              # (the SCV gets there then)
+    w.pending[0] = w.pending[0][:2] + (late,) + w.pending[0][3:]
+    w.units[w.pending[0][3]]["busy"] = late + w.BUILD["Barracks"]
+    w.taxes = [(w.game0 + (r.walk_until - 2.0) * trial.COUNTDOWN_RATE, 2650)]
+    run_jobs(w, jobs, ctx, 130, names=REBUILD_JOBS)
+    assert any("the minerals cannot tell whether the Barracks started (2800 -> 5450)" in l
+               for l in w.lines)
+    assert w.when("placed", "Barracks") == [placed] and w.when("started", "Barracks") == [late]
+    assert w.dropped == [] and w.halted == []
+    assert any("still being built (1 of 6 looks)" in l for l in w.lines)
+    assert "Norway: our Barracks is rebuilt." in st.to_say
+
+
+def test_a_tax_about_to_fall_is_waited_for_before_a_building_is_placed(monkeypatch):
+    """The review of step 7b.5: the money is there, but a tax would fall
+    while the SCV walks (it would hide the price taken, which tells the
+    start): nothing is placed until the tax has been paid; then it is,
+    and its start is told from the minerals after the tax."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, game=470.0,
+                                        lost=("Barracks",))
+    tax = real_at(w, 480)
+    run_jobs(w, jobs, ctx, tax - 0.5, names=REBUILD_JOBS)
+    assert not w.when("placed", "Barracks") and "b" not in w.keys
+    assert any("the Barracks waits for the tax at game second 480 (2800 minerals; "
+               "500 needed)" in l for l in w.lines)
+    run_jobs(w, jobs, ctx, 20, names=REBUILD_JOBS)
+    placed, = w.when("placed", "Barracks")
+    assert placed >= tax
+    assert any("the Barracks started (5450 -> 4950 minerals)" in l for l in w.lines)
 
 
 # ---------------------------- Oslo with Germany's Battleships (step 7b.4)

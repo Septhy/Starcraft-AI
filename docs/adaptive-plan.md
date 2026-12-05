@@ -849,6 +849,24 @@ Each part with its tests, the bench, and a build:
 5. A lost Barracks, Command Center or Starport rebuilt (11): what the
    map needs for each is checked first (money, a place, an SCV, and
    for the Starport whether a Factory must stand).
+   Built, not played live (docs/norway-notes.md, 5 December 2026,
+   "lost buildings rebuilt"). "The Barracks lost" and "the Starport
+   lost" now rebuild, and a row "the Command Center lost" does the
+   same: one at a time, the Barracks, the Starport, then the Command
+   Center (first when the Barracks needs it or fewer than two SCVs are
+   left); the money at once if it is there, else from the next tax,
+   before marines and Dropships, nothing kept between taxes; where it
+   stood unless the board sees the enemy there; one SCV alone; never
+   clicked or keyed while it is built, and never an Esc while one may
+   be selected; the new Starport landed on Murmansk's tower, or with
+   none there landed back to build one; the Factory lost, the Starport
+   given up; three tries, then given up; each said in chat. The
+   numbers are proposals. Reviewed a second time the same day (the
+   notes, "The second review of step 7b.5"): no Esc of any job on a
+   building being built, a late read of the SCVs' key, the minerals
+   read off the screen, a standing building not given up, the new SCVs
+   found by sight. Left open: the bench does not yet run the "is gone"
+   signs over the recordings.
 
 ## Phase 4: Russia on the same pieces
 
@@ -1129,7 +1147,8 @@ Each step ends with a test game.
    - 7b. **The owner's answers after step 7** (above): the trade without
      shields, twelve Dropships, men counted only where the camera sees
      them, Oslo with Germany's Battleships, lost buildings rebuilt.
-     *The first four built 4 December 2026; not yet played live.*
+     *The first four built 4 December 2026, the fifth 5 December 2026;
+     not yet played live.*
 8. **Russia's plan changes: the chooser, with air turns** (phase 4). This is
    at once the largest open point of the air plan (orders to the fleet
    between the ground's boxes, all game) and Russia's adaptability.
