@@ -1638,6 +1638,37 @@ def test_the_fleet_goes_for_battlecruisers_that_nothing_covers(monkeypatch):
     assert not any("too little of our ground army" in l for l in io.lines[:3])
 
 
+def test_the_fleet_reads_no_battlecruiser_on_the_map_s_wrecks(monkeypatch):
+    """Norway's trial 62: the wreck by Finland's factory, in Germany's
+    red, has a ship's red panels and row of lights. Over it the fleet
+    leaves the map's wrecks out of its reading of ships (round the place
+    the find read off the minimap), and our own buildings out of all of
+    it: even with no floor for a ship's hull, no ship is read there."""
+    m = trial.load_map()
+    pic = Image.open(os.path.join(DATA, "foes_wreck_trial62.jpg")).convert("RGB")
+    at = live.camera_from_minimap(pic)
+    st, io = fight_setup(monkeypatch, [])
+    monkeypatch.setattr(trial, "sense_fight", lambda p, guess, skip=(): (live.CENTRE, []))
+    io.shot = lambda label, keep=True: pic
+    monkeypatch.setattr(trial, "where_is_fleet", lambda io_, st_, quiet=False: at)
+    monkeypatch.setattr(trial.foes, "HULL_LEAST", 0)     # (its grey taken for a hull)
+    monkeypatch.setattr(trial, "DOGFIGHT_TIME", 3)      # (a few looks are enough)
+    real, asked = trial.foes.read, []
+
+    def read(p, skip=(), ship_skip=None):
+        seen = real(p, skip, ship_skip=ship_skip)
+        asked.append((skip, ship_skip, seen.ships))
+        return seen
+    monkeypatch.setattr(trial.foes, "read", read)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert asked
+    lamps = trial.own_buildings_on_screen(trial.view_centred_on(at))
+    for skip, ship_skip, ships in asked:
+        assert ships == 0
+        assert skip == lamps and ship_skip == lamps + trial.wrecks_on_camera(m, at)
+    assert real(pic, lamps).ships == 1                  # (without the wrecks' circles)
+
+
 def test_the_fleet_holds_off_battlecruisers_with_men_under_them(monkeypatch):
     """Two ships over a crowd of his men, and eight Scouts: the trade is
     not ours, the fleet holds off (with twenty it would be)."""

@@ -227,7 +227,7 @@ class Board:
 
     def __init__(self, mapdata, watch, first, own, hostile, allies, watched=(),
                  facts=None, situations=(), round_of=None, skip_of=None,
-                 schedule=(), quick=False, wrecks_of=None):
+                 schedule=(), quick=False, wrecks_of=None, ship_skip_of=None):
         """`own`, `hostile`, `allies`: slots. `watched`: cities whose holder
         is followed from the start (others join once our men stand there).
         `facts`: gives the bot's own knowledge as {name: words}.
@@ -236,13 +236,17 @@ class Board:
         for a game clock. `skip_of`: screen circles for a camera that hold
         our own buildings (their lamps are not the enemy); `wrecks_of`:
         those round the map's wrecks, where no Battlecruiser is read (a
-        wreck in Germany's red reads as one). `schedule`: the map's
+        wreck in Germany's red reads as one). `ship_skip_of`: the circles
+        in which no Battlecruiser is read, if not those two together
+        (Norway's board leaves out every building the map places, and his
+        ships fly over his cities: only the wrecks). `schedule`: the map's
         schedule (bot/schedule.py), said as it comes."""
         self.watch, self.own = watch, int(own)
         self.plan = timetable.Plan(schedule, own, PRESENT) if schedule else None
         self.hostile, self.allies = [int(s) for s in hostile], [int(s) for s in allies]
         self.facts_of, self.situations = facts, list(situations)
         self.round_of, self.skip_of, self.wrecks_of = round_of, skip_of, wrecks_of
+        self.ship_skip_of = ship_skip_of
         mm = self.minimap(first)
         self.regions = Regions(mapdata, mm.shape[:2])
         # the beacons in the middle of the cities are the computer player's
@@ -546,6 +550,15 @@ class Board:
                              f"{FALL_WINDOW:.0f} s, the supply down {dead}, the enemy there")
         return lines
 
+    def circles(self, cam):
+        """The screen circles left out for a camera (map pixels, the middle
+        of the view): (in which nothing is read, in which no Battlecruiser
+        is read)."""
+        skip = list(self.skip_of(cam)) if self.skip_of else []
+        if self.ship_skip_of is not None:
+            return skip, list(self.ship_skip_of(cam))
+        return skip, skip + (list(self.wrecks_of(cam)) if self.wrecks_of else [])
+
     def _sight(self, picture, rect, hostile, now):
         """The enemy on the game screen, when the minimap shows him in
         the view."""
@@ -561,9 +574,7 @@ class Board:
             self.seen.pop(place, None)
             self.sights.pop(place, None)
             return []
-        skip = list(self.skip_of(cam)) if self.skip_of else []
-        reading = foes.read(picture, skip, ship_skip=skip + (
-            list(self.wrecks_of(cam)) if self.wrecks_of else []))
+        reading = foes.read(picture, *self.circles(cam))
         self.seen[place] = (now, reading)
         kinds = (reading.ships > 0, reading.fighters > 0, reading.tanks > 0,
                  0 if not reading.men else 1 if reading.men <= 5 else

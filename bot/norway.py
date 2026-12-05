@@ -5949,6 +5949,17 @@ BOARD_WATCHED = ["Helsinki 400", "Kiruna 200", "Oslo 1000", "Narvik 200",
 FINLAND_BY = 150               # game seconds (2:30): Finland is to be clear by then
 
 
+def board_circles(mapdata):
+    """What Norway's board leaves out where the camera looks, as its drop
+    zone does (read_zone): every building the map places, for men, tanks
+    and fighters (Germany's at Berlin were read as his men while Norway
+    looked at a drop zone), and only the map's wrecks for Battlecruisers
+    (his ships fly over his cities: on a picture of Russia's trial 47,
+    three over Berlin lay inside a building's circle)."""
+    return {"skip_of": lambda cam: trial.buildings_on_camera(mapdata, cam),
+            "ship_skip_of": lambda cam: trial.wrecks_on_camera(mapdata, cam)}
+
+
 def board_facts(io, st):
     """What Norway knows without looking, for the board's line."""
     out = {"Finland": "clear" if st.finland_clear else
@@ -6047,11 +6058,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st, mapdata), round_of=trial.round_timer,
         schedule=timetable.load(), quick=True,     # (quick looks: home attacked)
-        # (the map's buildings are no men where the camera looks: Germany's
-        # at Berlin were read as his men while Norway looked at a drop zone;
-        # nor are its wrecks Battlecruisers)
-        skip_of=lambda cam: trial.buildings_on_camera(mapdata, cam),
-        wrecks_of=lambda cam: trial.wrecks_on_camera(mapdata, cam))
+        **board_circles(mapdata))
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
         opening(io, watch, mapdata, st, first)

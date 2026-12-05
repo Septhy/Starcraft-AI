@@ -7523,6 +7523,14 @@ FLEET_FEW = 4                  # Scouts: this few, and at most half the most
                                # there were, is "down to a few"
 
 
+def board_circles(mapdata):
+    """What Russia's board leaves out where the camera looks: our own
+    buildings (their lamps are not the enemy), and for Battlecruisers the
+    map's wrecks besides (a wreck in Germany's red reads as one)."""
+    return {"skip_of": own_buildings_on_screen,
+            "wrecks_of": lambda cam: wrecks_on_camera(mapdata, cam)}
+
+
 def board_facts(io, st):
     """What Russia knows without looking, for the board's line."""
     out = {"massing at": f"({int(MASS[0]) // 32}, {int(MASS[1]) // 32})"}
@@ -8059,8 +8067,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         mapdata, watch, first, SLOT, HOSTILE, sorted(ALLY_SLOTS.values()),
         watched=BOARD_WATCHED, facts=lambda: board_facts(raw, st),
         situations=board_situations(st), round_of=round_timer,
-        skip_of=own_buildings_on_screen, schedule=timetable.load(),
-        wrecks_of=lambda cam: wrecks_on_camera(mapdata, cam))
+        schedule=timetable.load(), **board_circles(mapdata))
     st.start_px = watch.units(first)
     since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}

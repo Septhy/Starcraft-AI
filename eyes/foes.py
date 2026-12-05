@@ -66,18 +66,33 @@ SHIP_BOX = (120, 90)            # screen pixels from a ship's middle that are it
 # A ship's paint sits on its hull, steel plates of a cool, violet grey; a
 # crowd of his men carries as much paint on dark armour (Norway's trial
 # 61, Finland: some 25 of his men read as one Battlecruiser in four
-# pictures of five). Counted in the window round each body's middle on
-# every body the rules above took in all the recordings held (22,771
-# pictures, 427 bodies): crowds of men 0 to 134 (a beacon's glow by them
-# included; 299 with a pale machine among them, read as no ship all the
-# same), packs of his fighters 1 to 327 (no row of pods on those above
-# the floor), buildings and turrets at most 137, the map's wrecks 4 to
-# 40; Battlecruisers 555 and more, 286 for one half off the screen's edge
-# in an explosion, 206 for a body whose middle falls on a turret beside
-# them. Any floor from 100 to 200 reads the same; this one drops nine
-# wrong readings (six crowds of men, three wrecks) and no ship.
+# pictures of five). Counted in the window round each body's middle, on
+# all 753 bodies the rules above take in the 29,630 pictures held (in 531
+# of them): crowds of men 0 to 139 (the most on a beacon's blue glow; 101
+# and 104 for two with a row of pods), turrets at most 137, the map's
+# buildings at most 148, the map's wrecks 0 to 40, an explosion 102;
+# Battlecruisers 189 and more with the row (189 and 206 for bodies whose
+# middle falls on a building beside them), 691 and more without it. Any
+# floor from 105 to 189 reads the same. The plates are no test for his
+# other machines, which carry the same grey: packs of his Scouts 1 to 937,
+# a factory up to 1,096, packs of his tanks 1,154 to 3,518 (the
+# reference recording, at Berlin); NO_ROW_HULL and CRESCENT keep most of
+# them out.
 HULL_WINDOW = (80, 60)          # screen pixels round a body's middle its hull is looked for in
 HULL_LEAST = 160                # hull pixels there that make a Battlecruiser
+NO_ROW_HULL = 600               # and those that make one of a body without the row:
+                                # ships 691 and more; packs of his Scouts over a
+                                # building 296 to 509, a factory 533 (three other
+                                # factories, 635 to 1,096, are still read)
+CRESCENT = (64, 120, 18, 8)     # a tank's red dome seen from the side ends in a flat
+                                # crescent: its pixels (least, most), how wide at
+                                # least and how tall at most
+TANK_PACK = 2                   # crescents that make a body a pack of his tanks: 28
+                                # of the 38 tank bodies sorted by eye at Berlin show
+                                # two or more, and three packs of his Scouts; of the
+                                # 381 bodies read as ships in pictures with a row,
+                                # none shows more than one (one Battlecruiser seen
+                                # from behind, in a picture without a row, shows two)
 MAN_LEAST = 16                  # bright pixels that make a man's patch
 MAN_PIXELS = 150                # bright pixels to one man, where a patch is large
 BLOOD_WINDOW = 24               # screen pixels round a patch looked at for blood
@@ -215,14 +230,24 @@ def hull(view, x, y):
     return int(_plates(w[..., 0], w[..., 1], w[..., 2]).sum())
 
 
+def _crescents(grp):
+    """The flat crescents among a body's blocks: the lower rims of tanks'
+    red domes (CRESCENT)."""
+    least, most, wide, tall = CRESCENT
+    return sum(1 for b in grp if least <= b[0] <= most and b[3] >= wide and b[4] <= tall)
+
+
 def ships(screen, skip=(), found=None, view=None):
     """Battlecruisers on the screen: (x, y, how many) for each body of
     them (ships that overlap read as one body). A picture holds ships
     when one body shows the row of pods; then every body with a ship's
     blocks and paint, and the hull round them, is counted (ships fly
     together, and a row is lost where two overlap or the picture is
-    soft). Bodies within a `skip` circle (x, y, radius: our own
-    buildings' lamps, the map's wrecks) are left out."""
+    soft), one without the row only with a full hull round it
+    (NO_ROW_HULL). A pack of his tanks (TANK_PACK crescents) is no ship
+    and shows none. Bodies within a `skip` circle (x, y, radius: our own
+    buildings' lamps, the map's wrecks) are left out, but one there with
+    the hull and the row still shows that ships are in the picture."""
     left = sorted(blocks(screen, view=view) if found is None else found, key=lambda b: -b[0])
     out, sure = [], False
     while left:
@@ -248,13 +273,20 @@ def ships(screen, skip=(), found=None, view=None):
                 and squares >= SHIP_SQUARES) or \
             (len(grp) >= SHIP_MANY[0] and paint >= SHIP_MANY[1]
              and large >= SHIP_MANY[2])
-        if not ship or any((cx - x) ** 2 + (cy - y) ** 2 <= r * r for x, y, r in skip):
+        if not ship:
             continue
         if view is None:
             view = _view(screen)
-        if hull(view, cx, cy) < HULL_LEAST:
-            continue                    # paint with no hull round it: his men
-        sure = sure or _row(grp)
+        held = hull(view, cx, cy)
+        if held < HULL_LEAST or _crescents(grp) >= TANK_PACK:
+            continue                    # paint with no hull round it (his men), or his tanks
+        row = _row(grp)
+        if any((cx - x) ** 2 + (cy - y) ** 2 <= r * r for x, y, r in skip):
+            sure = sure or row          # (left out, but ships are here)
+            continue
+        if not row and held < NO_ROW_HULL:
+            continue                    # (his Scouts over a building)
+        sure = sure or row
         out.append((int(cx), int(cy), max(1, int(round(paint / SHIP_EACH)))))
     return out if sure else []
 

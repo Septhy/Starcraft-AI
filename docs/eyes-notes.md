@@ -13,7 +13,7 @@ recorder's (minutes:seconds into the game).
 | Our men on the screen | orange shoulder pads (`live.men_seen`) | trial 68: 56 of about 60 | Norway's boxes |
 | Our allies' men on the screen | Russia's brown and the UK's teal pads (`live.allies_seen`; the colours are data, `live.TEAM_COLOURS`) | see "Our allies on the screen" below | Norway's drop zone |
 | What a selection holds | the small pictures on the panel (`live.frame_kinds`) | eight kinds | Norway's loading, Russia's fleet |
-| Germany's Battlecruisers | solid blocks of red paint, a row of pods, and the violet-grey hull round them (`foes.ships`, `foes.hull`); never on the map's wrecks | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46; the hull over all 22,771 pictures held, see "The ship's hull, and the map's wrecks" | the fleet's strike; the board; Norway's drop zone |
+| Germany's Battlecruisers | solid blocks of red paint, a row of pods, and the violet-grey hull round them (`foes.ships`, `foes.hull`); not a pack of his tanks (their domes' crescents); never on the map's wrecks | trials 43 to 45: read in 26 pictures, every reading true; read live in trial 46; the hull over all 29,630 pictures held, and his tanks and Scouts at Berlin, see "The ship's hull, and the map's wrecks" | the fleet's strike; the board; Norway's drop zone |
 | Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike; Norway's drop zone |
 | Germany's fighters (gold Scouts) | red paint with gold on its rim (`foes.craft`) | fitted: 68 of 78 bodies read, none of 145 other red things. Held out: 61 read, 60 of them Scouts, one a Dragoon | the fleet's strike; the board; Norway's drop zone |
 | Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board; Norway's drop zone |
@@ -149,18 +149,53 @@ was made surer.
   plates are counted in a window of 160 by 120 pixels round the
   body's middle (`foes.HULL_WINDOW`), and a body with fewer than 160
   is no ship (`foes.HULL_LEAST`).
-- **Measured** on every body the ship rule took in all the recordings
-  held (22,771 pictures, 427 bodies): crowds of men 0 to 134 (299 with
-  a pale machine among them, without the row of pods), packs of his
-  fighters 1 to 327 (those above the floor without the row), buildings
-  and turrets at most 137, the wrecks 4 to 40; Battlecruisers 555 and
-  more, 286 for one half off the screen's edge in an explosion, 206 for
-  a body whose middle falls on a turret beside them. Every floor from
-  100 to 200 gives the same readings. At 160 it drops nine wrong
-  readings (the crowds of trial 61 in four pictures, two crowds in
-  Russia's trials 41 and 47, the wreck in trials 62, 65 and 66) and
-  keeps every one of the 253 pictures with a ship in it, with all its
-  ships.
+- **Measured** (corrected on 5 December after a check found the first
+  figures wrong) on all 753 bodies the ship rule takes in the 29,630
+  pictures held (in 531 of them): crowds of men 0 to 139 (the most on a
+  beacon's blue glow; 101 and 104 for two crowds with a row of pods),
+  turrets at most 137, the map's buildings at most 148, the wrecks 0 to
+  40, an explosion 102; Battlecruisers 189 and more with the row (189
+  and 206 for bodies whose middle falls on a building beside the
+  ships), 691 and more without it. Every floor from 105 to 189 gives
+  the same readings; the test pins it between a crowd of trial 51 with
+  a row (104) and the faintest ship of the reference recording (189).
+- **The plates are no test for his other machines**, which carry the
+  same violet grey. At Berlin in the reference recording (a game
+  watched, with Germany's army at home) packs of his tanks show 1,154
+  to 3,518 plates, and three of their red domes stand in a row as a
+  ship's pods; packs of his Scouts show 1 to 937, and a factory up to
+  1,096. Two rules keep most of them out:
+  - *A body without the row needs a full hull* (`foes.NO_ROW_HULL`,
+    600): ships without the row show 691 and more; packs of his Scouts
+    over a building 296 to 509, a factory 533.
+  - *A pack of tanks shows crescents* (`foes.CRESCENT`,
+    `foes.TANK_PACK`): each dome seen from the side ends in a flat
+    crescent of paint (64 to 120 pixels, 18 or more wide, 8 or less
+    tall). Two or more of them make a body a pack of his tanks, no ship,
+    and no proof of ships in the picture: 28 of the 38 tank bodies
+    sorted by eye show two or more, and three packs of his Scouts. Of
+    the 381 bodies read as ships in pictures with a row none shows more
+    than one; one Battlecruiser seen from behind, in a picture without a
+    row, shows two (it was not read before either).
+
+  Over every picture held, against the eye before them, 20 pictures of
+  the reference recording change, and every change is a false ship gone:
+  27 bodies of tanks, 8 packs of Scouts, a factory, and a body of
+  Scouts over ships in a picture whose only row was a pack of tanks'.
+  The Scouts are now read as fighters (the false ship's box hid them).
+  Still read as ships: a pack of tanks with one crescent and a row in
+  two pictures, and three factories (635 to 1,096 plates) beside real
+  ships in three. A tank pack's domes are bright red, and where no ship
+  is read they count as his men (as they did before in every picture
+  without a row); for Norway's drop zone they count as ground troops
+  all the same.
+- **A ship left out still shows that ships are there.** A body inside a
+  circle (our buildings' lamps, a wreck) is not read, but with its hull
+  and its row it still makes the picture one with ships, so the others
+  are read (trial 45, test). Over every picture held, with Russia's
+  circles (our lamps at the camera read off the minimap, and the
+  wrecks), Norway's board's and Norway's drop zone's, no reading
+  changes: no picture held has its only row inside a circle.
 - **The map's wrecks.** Thirteen wrecks of Battlecruisers ("Crashed
   Norad II", which the map names "Heavy Industry"), twelve of them by a
   city's factory, are given to the sides and wear their paint. The one
@@ -172,31 +207,64 @@ was made surer.
   written by `replay_tools/mapdata.py`). Its panels read 49 pixels from
   its place in the middle of 461 pictures of Norway's games, 62 at
   most; no ship of his came within 2,000 pixels of a wreck.
-- **Where ships are left out.** Norway's drop zone leaves out the map's
-  buildings for men, tanks and fighters, as before, and only the
-  wrecks for ships (`foes.read(..., ship_skip=...)`): his ships fly
+- **Where ships are left out.** Norway's drop zone and Norway's board
+  leave out the map's buildings for men, tanks and fighters, as before,
+  and only the wrecks for ships (`foes.read(..., ship_skip=...)`;
+  `norway.board_circles`, the board's `ship_skip_of`): his ships fly
   over his cities, and on a picture of Russia's trial 47 three of them
-  over Berlin were inside a building's circle. The fleet's looks and
-  both boards leave out the wrecks for ships besides what they left
-  out before.
-- **The bench** over the 23 recordings held, against the code before:
-  four games change, and every changed count of ships is a false ship
-  gone (the crowd of trial 61; a turret, twice, in Russia's trial 42; a
-  factory in trial 46; men in a fight and in an explosion in trial 47,
-  so a reflex "a Battlecruiser uncovered" there no longer fires). Where
-  such a body stood, the paint under it is now read as men: real men
-  in trials 46 and 47, but also, in trial 46, a factory's red panels and
-  a turret's ring (8 men read, about 3 of them men), which turns one
-  strike from "the trade is ours" to "not ours". Russia's fleet leaves
-  out our own buildings only, not Germany's. No decision of Norway's
-  changes.
+  over Berlin were inside a building's circle. Russia's fleet and its
+  board leave out our own buildings (their lamps) for everything and
+  the wrecks besides for ships (`trial.board_circles`).
+- **The bench**, over the 31 recordings held, against the code before
+  the hull (607a40e: Oslo and the review fixes of 7b.3): four games
+  change, each by the hull's floor, and every changed count of ships is
+  a false ship gone.
+  - Trial 61 (Helsinki, 1:16): the crowd of his men, now read as 19
+    men; the board takes "no ships, his men" at 1:19 rather than 1:22
+    (two looks in a row agree sooner).
+  - Russia's trial 42 (Konigsberg, 15:03 and 15:18): a turret, twice.
+    The strike holds off as before (0.6 now 1.1, and 0.0; it goes at
+    1.2). The turret's red ring and a building's lights are now read as
+    two men, and at 15:03 they keep the trade under 1.2: without them it
+    would be 1.3, but a second ship at the screen's bottom edge goes
+    unread in that picture, and with it the trade is 0.6, so holding off
+    is right.
+  - Russia's trial 46 (Konigsberg, 13:49): a building with his men in
+    front of it, nearest the fleet, was read as a ship and hid the men,
+    so the strike was played out round it: "ours" (1.2). Now it is
+    played out round the real ship: the men in front of the building (8
+    read, some of them the buildings' red panels), a fighter, and two
+    bunkers within reach, which alone make the trade 0.0. At 13:58 a
+    pack of his Scouts read as a ship is now read as three fighters; the
+    reflex "the trade against us" fires as before (at 13:51 half a
+    second sooner).
+  - Russia's trial 47 (Konigsberg, 1:53, and a reflex at 7:02): his men
+    in a fight by a beacon, and four of his men in an explosion. The
+    strike holds off as before, and "a Battlecruiser uncovered" no longer
+    fires on the explosion.
+
+  The rules for his tanks and Scouts, a ship left out that still shows
+  ships, and Norway's board's circles change nothing on the bench, as
+  measured against the commit before them: no bot's game held shows his
+  tanks or Scouts at Berlin (the reference recording has no bot's log
+  to replay), and the bench's board reads without circles. No decision
+  of Norway's changes.
 - **Speed**: the hull is 0.06 ms a body. `foes.read` over 47 pictures,
   the code before and after taken in turns three times: 60 to 67 ms a
   picture in the middle before, 60 to 69 after (the runs differ by as
-  much).
-- The tests (`tests/test_foes.py`, `tests/test_norway.py`) hold three
-  of these pictures, the kills list blanked: the crowd of trial 61, the
-  wreck of trial 62 and the ships over Berlin of trial 47.
+  much). The crescents and the floor without the row add nothing that
+  can be measured: over the 13 ship pictures of the tests, eight rounds
+  taken in turns while the bench ran beside, 74.6 ms a picture in the
+  middle before them and 73.0 after.
+- The tests (`tests/test_foes.py`, `tests/test_norway.py`,
+  `tests/test_board.py`, `tests/test_fleet.py`) hold seven of these
+  pictures, the kills list blanked (no chat shows on them): the crowd
+  of trial 61, the wreck of trial 62, the ships over Berlin of trial
+  47, the crowd with a row of trial 51, and from the reference
+  recording the packs of his tanks at Berlin, a pack of his Scouts
+  beside two of his ships, and the faintest ship. Both boards and the
+  fleet are tested on the wreck (no ship read on it), and the boards on
+  the ships over Berlin.
 
 ## Seen in the recordings, not yet read
 

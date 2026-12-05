@@ -570,6 +570,116 @@ def test_norway_makes_a_board_and_shows_it_every_picture_it_takes(monkeypatch):
     assert {"Oslo 1000", "Helsinki 400", "Kiruna 200"} <= b.watched
 
 
+class Stop(Exception):
+    """Ends a country's game once its board is made."""
+
+
+def norway_board(monkeypatch, m, later):
+    """The board Norway's game makes (norway.run), shown `later` as every
+    picture after the first; the opening stood in for."""
+    first = screen(buildings=[tuple(p) for p in m["slots"][norway.SLOT]["structures"]])
+    shots, got = [first], {}
+
+    class Game:
+        t = 0.0
+
+        def now(self):
+            return self.t
+
+        def sleep(self, s):
+            self.t += s
+
+        def log(self, text):
+            pass
+
+        def shot(self, label, keep=True):
+            self.t += 0.2
+            return shots.pop(0) if shots else later
+
+        def key(self, name):
+            pass
+
+    def opening(io, watch, mapdata, st, first_picture):
+        got["board"] = st.board
+        for _ in range(30):                     # six seconds of looks
+            io.shot("watch", keep=False)
+    monkeypatch.setattr(norway, "opening", opening)
+    norway.run(Game(), m)
+    return got["board"]
+
+
+def russia_board(monkeypatch, m):
+    """The board Russia's game makes (trial.run), the game stopped there."""
+    from tests.test_trial import FakeGame
+    got = {}
+
+    def opening(io, st, line=None):
+        got["board"] = st.board
+        raise Stop
+    monkeypatch.setattr(trial, "opening", opening)
+    try:
+        trial.run(FakeGame(m), m)
+    except Stop:
+        pass
+    return got["board"]
+
+
+def parts(reading):
+    return reading.bodies, reading.soldiers, reading.flyers, reading.machines
+
+
+def test_norway_s_board_reads_his_ships_over_his_city_and_russia_s_as_before(monkeypatch):
+    """Norway's board leaves out every building the map places when it
+    reads men, tanks and fighters, and only the map's wrecks when it reads
+    Battlecruisers, as its drop zone does (norway.read_zone): his ships
+    fly over his cities. On a picture of Russia's trial 47 three of them
+    over Berlin lie inside a building's circle, and they are recorded
+    where the camera looks. Russia's board leaves out our own buildings
+    (their lamps) for everything, and the wrecks besides for ships, as
+    it did."""
+    m = trial.load_map()
+    pic = Image.open(os.path.join(DATA, "foes_ships_over_berlin_trial47.jpg")).convert("RGB")
+    view, cam = live.view_shown(pic), live.camera_from_minimap(pic)
+    built = trial.buildings_on_view(m, view)
+    zone = foes.read(pic, built, ship_skip=trial.wrecks_on_view(m, view))
+    assert zone.ships == 3
+    assert all(any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in built)
+               for x, y, _ in zone.bodies)
+    b = norway_board(monkeypatch, m, pic)
+    when, seen = b.seen[b.regions.at(*live.to_drawn(*cam))]
+    assert seen.ships == 3 and parts(seen) == parts(zone)
+    lamps, wrecks = trial.own_buildings_on_screen(cam), trial.wrecks_on_camera(m, cam)
+    r = russia_board(monkeypatch, m)
+    assert r.circles(cam) == (lamps, lamps + wrecks)
+    at_wreck = tuple(m["wrecks"][0])
+    assert trial.wrecks_on_camera(m, at_wreck)
+    assert r.circles(at_wreck) == (trial.own_buildings_on_screen(at_wreck),
+                                   trial.own_buildings_on_screen(at_wreck)
+                                   + trial.wrecks_on_camera(m, at_wreck))
+    looks(r, pic, 100.0, n=4)
+    when, read = r.seen[r.regions.at(*live.to_drawn(*cam))]
+    assert parts(read) == parts(foes.read(pic, lamps, ship_skip=lamps + wrecks))
+    assert read.ships == 3
+
+
+def test_neither_board_reads_a_battlecruiser_on_the_map_s_wrecks(monkeypatch):
+    """Norway's trial 62: the wreck by Finland's factory, in Germany's
+    red, has a ship's red panels and row of lights. Both boards leave the
+    map's wrecks out of their reading of ships: even with no floor for a
+    ship's hull, no ship is read there."""
+    m = trial.load_map()
+    pic = Image.open(os.path.join(DATA, "foes_wreck_trial62.jpg")).convert("RGB")
+    cam = live.camera_from_minimap(pic)
+    monkeypatch.setattr(foes, "HULL_LEAST", 0)          # (its grey taken for a hull)
+    assert foes.read(pic).ships == 1                    # (without the wrecks' circles)
+    n = norway_board(monkeypatch, m, pic)
+    r = russia_board(monkeypatch, m)
+    looks(r, pic, 100.0, n=4)
+    for b in (n, r):
+        when, seen = b.seen[b.regions.at(*live.to_drawn(*cam))]
+        assert seen.ships == 0
+
+
 # ------------------------------------------------------------ the map's schedule
 def entry(trigger):
     return next(e for e in schedule.load() if e["trigger"] == trigger)
