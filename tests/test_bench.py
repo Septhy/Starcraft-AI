@@ -6,11 +6,12 @@ import json
 import os
 import re
 import sys
+import types
 
 import numpy as np
 from PIL import Image
 
-from bot import norway, trial
+from bot import board, norway, trial
 from eyes import live
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "replay_tools"))
@@ -1366,3 +1367,183 @@ def test_where_an_older_bot_looked_before_it_moved_the_drop():
                               ((104.0, 89.0), home, 6, (104, 88, 106, 90))):
         assert bench.point_first(point, h, back, c) == (None, None)
 
+
+# ------------------------------------------------------------ the board's signs
+LANDING = ("   0.00  playing Norway\n"
+           "   1.00  click left 180,861\n"              # the look at the spot (the minimap)
+           "   1.10  click left 1862,1022\n"            # Land
+           "   1.20  click left 785,347\n"              # the spot
+           "   1.25  norway: Barracks told to land by 149, 39 (one click; it comes "
+           "down when it gets there)\n"
+           "   3.20  norway: Barracks down by the Heavy Industry (countdown 2:28; "
+           "the owner: before 3:25)\n")
+CAME_DOWN = (148.0, 37.5)       # where the bot's land() notes it from those clicks
+
+
+def signs_recording(folder, shown, log=LANDING):
+    """Norway's game, a picture every 0.5 s: `shown` says for each whether
+    our colour shows where the Barracks came down."""
+    side = trial.load_map()["slots"]["4"]
+    points = [tuple(p) for p in side["structures"]]
+    there = (CAME_DOWN[0] * 32, CAME_DOWN[1] * 32)
+    with_it, without = screen(points + [there]), screen(points)
+    return fight_recording(folder, "4", [with_it if s else without for s in shown], log)
+
+
+def signs(lines):
+    return [l.split(" sign ", 1)[1].strip() for l in lines if " sign " in l]
+
+
+def test_a_building_gone_from_where_the_log_says_it_came_down_is_a_sign_in_the_trace(
+        tmp_path, monkeypatch):
+    # not there before the log says it is down (no sign: it had not landed),
+    # there, gone for two looks (the sign), and there again (over)
+    shown = [False] * 6 + [True] * 6 + [False] * 8 + [True] * 8
+    lines, stats = bench.bench_one("n1", signs_recording(str(tmp_path / "n1"), shown))
+    assert signs(lines) == [
+        "the Barracks is gone: none of our colour where it stood (148, 37)",
+        "the Barracks is gone: over"]
+    assert stats["sign the Barracks is gone"] == 1
+    assert stats["sign over the Barracks is gone"] == 1
+    assert "# signs named: the Barracks is gone 1 (1 over) (of 5 situations and our " \
+        "men falling fast)" in lines
+    # a building that stands all the while names nothing, and the header says so
+    lines, stats = bench.bench_one("n2", signs_recording(str(tmp_path / "n2"), [True] * 28))
+    assert signs(lines) == []
+    assert "# signs named: none (of 5 situations and our men falling fast)" in lines
+    # without the log nothing is known of our buildings: no situations
+    lines, _ = bench.bench_one("n1", str(tmp_path / "n1"), keep_log=False)
+    assert signs(lines) == []
+    assert any(l.endswith("no situations given to this board)") for l in lines)
+    # nor in a game recorded without a log (not the bot's): Finland, which
+    # only the log says was cleared, is not named "not taken" there
+    monkeypatch.setattr("eyes.clock.read_clock", lambda pic: 200)
+    path = recording(str(tmp_path / "n3"), "4", n=6)
+    lines, _ = bench.bench_one("n3", path)
+    assert signs(lines) == []
+    assert any(l.endswith("no situations given to this board)") for l in lines)
+    with open(os.path.join(path, "log.txt"), "w") as f:
+        f.write("   0.01  playing Norway\n")
+    assert [s[:22] for s in signs(bench.bench_one("n3", path)[0])] == ["Finland: not taken by "]
+
+
+def test_the_log_s_lines_of_our_buildings_are_taken_as_the_bot_took_them(tmp_path):
+    log = LANDING + (
+        "   4.00  norway: Starport landed at Murmansk on the Control Tower\n"
+        "   5.00  norway: Command Center landed by 141, 9\n"
+        "   6.00  norway: Finland cleared of Germany's buildings (countdown 3:13)\n"
+        "   7.00  chat [someone] norway: Barracks landed by 1, 1\n"
+        "   8.00  jobs: situation 'the Barracks lost' (a proposed answer): the board: none "
+        "of our colour where it stood (148, 37)\n"
+        "   8.50  jobs: situation 'the Starport lost': x (written down, not acted on)\n"
+        "   9.00  norway: rebuild: the new Barracks stands by 150, 41\n"
+        "   9.50  norway: Command Center landed by Kiruna\n")
+    path = signs_recording(str(tmp_path / "n1"), [True], log)
+    built = bench.read_buildings(path)
+    assert [(round(t + bench.LOG_AHEAD, 2), what, kind, tile) for t, what, kind, tile, _ in built] \
+        == [(1.25, "told", "Barracks", (149, 39)), (3.2, "down", "Barracks", None),
+            (4.0, "down", "Starport", None), (5.0, "down at", "Command Center", (141, 9)),
+            (6.0, "Finland clear", "Finland", None), (8.0, "lost", "Barracks", None),
+            (9.0, "stands", "Barracks", (150, 41)), (9.5, "down", "Command Center", None)]
+    assert built[0][4][-3:] == [(180, 861), (1862, 1022), (785, 347)]
+    # the place is the one the bot noted from its clicks, not the tile its line names
+    assert bench.landing_place("Barracks", (149, 39), built[0][4], live, norway) == CAME_DOWN
+    assert bench.landing_place("Barracks", (149, 39), [(785, 347)], live, norway) == (149, 39)
+    assert bench.landing_place("Barracks", (149, 39), [(785, 347), (180, 861)], live,
+                               norway) == (149, 39)
+    st, seen = bench.norway_stand_in(), []
+    for event in built:
+        bench.building_event(st, event, live, norway)
+        seen.append((sorted(st.landed), dict(st.at), st.finland_clear))
+    assert seen[0] == ([], {"Barracks": CAME_DOWN}, False)          # told: not down yet
+    assert seen[1][0] == ["Barracks"]
+    assert seen[3] == (["Barracks", "Command Center", "Starport"],
+                       {"Barracks": CAME_DOWN, "Command Center": (141, 9)}, False)
+    assert seen[4][2] is True
+    assert seen[5][0] == ["Command Center", "Starport"]             # lost: its test rests
+    assert seen[6][0] == ["Barracks", "Command Center", "Starport"]
+    assert seen[6][1]["Barracks"] == (150, 41)
+    assert seen[7][1]["Command Center"] == (141, 9)                 # (its place is kept)
+    # the stand-in holds all that the situations of the code read
+    b = types.SimpleNamespace(clock=200.0, count_in=lambda *a: 0, under_view=lambda *a: False,
+                              count_near=lambda *a: 1)
+    for name, test in norway.board_situations(bench.norway_stand_in(), trial.load_map()):
+        test(b)
+    for name, test in norway.board_situations(st, trial.load_map()):
+        assert test(b) is None, name
+
+
+class Watched(board.Board):
+    """A board that notes itself when it is made to look."""
+    made = []
+
+    def look(self, *args, **kw):
+        if self not in Watched.made:
+            Watched.made.append(self)
+        return super().look(*args, **kw)
+
+
+def test_the_bench_s_board_is_given_what_each_country_s_own_board_gets(tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "Board", Watched)
+    monkeypatch.setattr(Watched, "made", [])
+    skip, ships = (lambda cam: ["skip"]), (lambda cam: ["ships"])
+    monkeypatch.setattr(norway, "board_circles",
+                        lambda m: {"skip_of": skip, "ship_skip_of": ships, "not known": 1})
+    bench.bench_one("n1", recording(str(tmp_path / "n1"), "4", n=2, log="  0.01  playing Norway\n"))
+    b = Watched.made[-1]
+    assert b.skip_of is skip and b.ship_skip_of is ships
+    assert b.circles((0, 0)) == (["skip"], ["ships"])
+    assert [n for n, _ in b.situations] == [n for n, _ in norway.board_situations(None)]
+    # Russia: its own circles (our buildings, and the wrecks for ships), no situations
+    bench.bench_one("r1", recording(str(tmp_path / "r1"), "5", n=2, log="  0.01  playing Russia\n"))
+    b = Watched.made[-1]
+    assert b.skip_of is trial.own_buildings_on_screen and b.wrecks_of is not None
+    assert b.ship_skip_of is None and b.situations == []
+
+
+def test_older_code_without_circles_or_situations_is_run_as_it_was(tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "Board", Watched)
+    monkeypatch.setattr(Watched, "made", [])
+    path = signs_recording(str(tmp_path / "n1"), [False] * 6 + [True] * 6 + [False] * 8)
+    assert signs(bench.bench_one("n1", path)[0])
+    # situations that take no map (older), and one reading what the log does not tell
+    monkeypatch.setattr(norway, "board_situations", lambda st: [
+        ("old", lambda b: "said" if "Barracks" in st.landed else None),
+        ("older", lambda b: st.not_in_the_log)])
+    lines, _ = bench.bench_one("n1", path)
+    assert signs(lines) == ["old: said"]
+    assert "# signs named: old 1 (of 2 situations and our men falling fast); 'older' " \
+        "could not be read off the log's state" in lines
+    # neither: the board is made as the bench always made it
+    monkeypatch.delattr(norway, "board_circles")
+    monkeypatch.delattr(norway, "board_situations")
+    lines, _ = bench.bench_one("n1", path)
+    b = Watched.made[-1]
+    assert b.skip_of is None and b.ship_skip_of is None and b.situations == []
+    assert signs(lines) == []
+    assert "# signs named: none (our men falling fast only: no situations given to this " \
+        "board)" in lines
+    assert bench.board_circles(None, {}, {}) == {} and bench.board_signs(None, None, {}) == []
+
+
+def test_our_men_falling_fast_are_a_sign_when_it_comes_and_when_it_goes(tmp_path, monkeypatch):
+    words = ("board: our men by Oslo are falling fast: 49 pixels to 6 in 15 s, the supply "
+             "down 10, the enemy there")
+
+    class Falling(board.Board):
+        def look(self, *args, **kw):
+            said = super().look(*args, **kw)
+            if self.looks == 2:         # (as the board: it says when it starts only)
+                self.losing["Oslo 1000"] = board.Fact(True)
+                said.insert(0, words)
+            elif self.looks == 4:
+                self.losing["Oslo 1000"].value = False
+            return said
+    monkeypatch.setattr(board, "Board", Falling)
+    for name, slot in (("n1", "4"), ("r1", "5")):
+        path = recording(str(tmp_path / name), slot, n=6, log=f"  0.01  playing {bench.NAMES[slot]}\n")
+        lines, stats = bench.bench_one(name, path)
+        assert signs(lines) == [words[len("board: "):], "our men by Oslo are falling fast: over"]
+        assert stats["sign our men falling fast"] == stats["sign over our men falling fast"] == 1
+        assert any(l.startswith("# signs named: our men falling fast 1 (1 over) (") for l in lines)
+        assert not any(" board " in l and "falling fast" in l for l in lines)
