@@ -367,6 +367,12 @@ class State:
         # making units may be selected; a let-go that failed tried again
         self.mode_ours = False
         self.making_until = self.let_go_next = -1e9
+        # (the third review) every building a rebuild has placed, or tower
+        # ordered, until it is seen standing: [kind, part, its middle,
+        # until when it may be under construction]; and when the last box,
+        # number key or click that may have selected something was given
+        self.sites = []
+        self.selected_at = -1e9
         self.repair_held = False
         self.army_held = {}
         # what the Russia bot's box helpers keep count of
@@ -1851,9 +1857,9 @@ def order_dropships(io, st, n, quiet=False):
     clear_modes(io)
     io.key(KEYS["Starport"])
     io.sleep(0.2)
-    if not building_shown(io, 0.2):
+    if not building_shown(io, 0.2, ANSWERED):
         # (an empty key leaves the old selection shown: not the Starport)
-        st.no_building["Starport"] = st.no_building.get("Starport", 0) + 1
+        building_missed(io, st, "Starport", "dropships-miss")
         io.log("norway: the Starport's key does not show its buttons: no "
                "Dropships ordered")
         return 0
@@ -2215,21 +2221,42 @@ def boxed(io, box, before=None, label="box"):
     return settled(io, before, label)
 
 
-def building_shown(io, waited):
+def building_shown(io, waited, longest=SETTLE_MOST):
     """Whether the first command button shows a building's own buttons,
     looked at again every few hundredths of a second until it does (the
-    game answers a key or a click a little late), up to SETTLE_MOST in
+    game answers a key or a click a little late), up to `longest` in
     all; `waited`: the seconds waited already. A key that holds nothing,
     or a click on empty ground, leaves the old selection shown: no
     building then. Three reads running that show none take a building
     for lost, and that is acted on (step 7.6): a read taken before the
     game had answered must not be one of them."""
     while not live.building_card(io.card()):
-        if waited >= SETTLE_MOST:
+        if waited >= longest:
             return False
         io.sleep(SETTLE_EVERY)
         waited += SETTLE_EVERY
     return True
+
+
+def building_missed(io, st, kind, label):
+    """A click or a key that should have selected a building of ours
+    showed none of its buttons by ANSWERED. The game may still answer
+    later (the third review: the Barracks then stayed selected unseen,
+    and the next Esc of any job cancelled the last marine in its queue;
+    the Starport and its Dropships alike), so our units are selected by a
+    key in its place, each read once the panel shows them, never by Esc.
+    The miss counts towards the building being lost (LOST_READS) only
+    when a key showed our units and no building's buttons came up
+    meanwhile: three answers that came late are not a building lost (it
+    would be rebuilt while it stands)."""
+    late = []
+    key = units_by_key(io, st, label, lambda pic: late.append(live.building_card(pic)))
+    if any(late):
+        io.log(f"norway: the {kind}'s buttons showed later than they were waited "
+               f"for: let go by key {key}, nothing ordered, and not counted as a "
+               f"read without it")
+    elif key is not None:
+        st.no_building[kind] = st.no_building.get(kind, 0) + 1
 
 
 WINDOW_TRIES = 4               # Esc this often in a row for a window that stays
@@ -2305,9 +2332,12 @@ REBUILT_REACH = (2.5, 2.0)     # tiles from a rebuilt building's middle (4 by 3
 def rebuild_spots(st):
     """The middles (tiles) of the buildings a rebuild has placed: being
     built, or standing since. They show on the minimap as units of ours,
-    and their panels are orange as our men's shoulders are."""
+    and their panels are orange as our men's shoulders are. One placed
+    counts until it is seen standing or could no longer be under
+    construction (st.sites), whatever its rebuild takes it for."""
     return [r.spot for r in st.rebuild.values()
-            if r.spot is not None and r.stage not in ("money", "given up")]
+            if r.spot is not None and r.stage not in ("money", "given up")] + \
+        [site[2] for site in st.sites if site[2] is not None]
 
 
 def box_round(points):
@@ -4349,8 +4379,8 @@ def train_marines(io, mapdata, st, picture, t0):
     view = look(io, bx, by)
     io.click(*on_view(bx, by, view))
     io.sleep(0.12)
-    if not building_shown(io, 0.12):
-        st.no_building["Barracks"] = st.no_building.get("Barracks", 0) + 1
+    if not building_shown(io, 0.12, ANSWERED):
+        building_missed(io, st, "Barracks", "marines-miss")
         return 0
     st.no_building["Barracks"] = 0
     if not st.barracks_rally:
@@ -5937,9 +5967,12 @@ NO_SCV_AGAIN = 3               # this many seconds apart, before it is taken to
 BUILT_SEEN = 1.5               # seconds the click on a new building is waited
                                # for (as LIFT_SEEN: the game answered 0.55 s
                                # late in play)
-BUILDING_PIXELS = 6            # of our colour on the minimap within GONE_REACH
-                               # of a spot: a building stands (or is being
-                               # built) there, not an SCV alone (one or two)
+BUILDING_PIXELS = 12           # of our colour on the minimap within GONE_REACH
+                               # of a spot (25 pixels; a 4 by 3 building
+                               # fills about 15 of them): a building stands
+                               # (or is being built) there, not an SCV alone
+                               # (one or two) or a few men (the third review:
+                               # at 6, three men would do)
 CARD_AREA = (1590, 780)        # screen: right of and below this is the command
                                # card (its buttons: a click there may bring up
                                # a mode, as a key may)
@@ -5967,6 +6000,9 @@ class Rebuild:
         self.tries = self.not_allowed = self.no_scv = self.no_menu = 0
         self.looks = self.misses = self.lands = self.scv_looks = 0
         self.gone_reads = 0             # the Starport's key read empty, running
+        self.men = False                # a click on the new building took a unit
+        self.late = False               # taken as not started by the minerals: its
+                                        # SCV may only be later than reckoned
         self.spot = self.scv = self.money_before = None
         self.placed_at = self.walk_until = self.started_at = self.land_at = None
         self.back = False               # the Starport: no tower to take, so it lands
@@ -6061,26 +6097,34 @@ def minerals_now(st, picture):
     return m
 
 
+MINERALS_SAME = 0.15           # seconds the minerals must read the same before
+                               # they are acted on (the game counts them up
+                               # and down to a new sum)
+MINERALS_MOST = 1.5            # no such reading by then: they cannot be told
+
+
 def minerals_read(io, label="minerals"):
-    """The minerals as the screen shows them now, read off two pictures
-    a moment apart: the same both times, that; else a third, and the
-    middle of the three; None if they cannot be read. The board's are the
-    middle of its last three readings, up to three seconds old: what was
-    spent a moment ago is still in them (the review of step 7b.5: taken
-    as the minerals before a building's price, an earlier spend was read
-    as the price paid)."""
+    """The minerals as the screen shows them now: read every few
+    hundredths of a second until they have read the same for
+    MINERALS_SAME (a number still counting towards a new sum, or one
+    misread, is not acted on), or None if they have not by MINERALS_MOST,
+    or cannot be read. The board's are the middle of its last three
+    readings, up to three seconds old: what was spent a moment ago is
+    still in them (the review of step 7b.5: taken as the minerals before
+    a building's price, an earlier spend was read as the price paid)."""
     from eyes import numbers
-    got = []
-    for k in range(3):
-        if k:
-            io.sleep(SETTLE_EVERY)
-        got.append(numbers.read_minerals(io.shot(label, keep=False)))
-        if k == 1 and got[0] == got[1]:
-            return got[0]
-    got = sorted(v for v in got if v is not None)
-    if len(got) == 3 or (len(got) == 2 and got[0] == got[1]):
-        return got[1]
-    return None
+    start = io.now()
+    value, since = None, start
+    while True:
+        got = numbers.read_minerals(io.shot(label, keep=False))
+        now = io.now()
+        if got is None or got != value:
+            value, since = got, now
+        elif now - since >= MINERALS_SAME:
+            return value
+        if now - start >= MINERALS_MOST:
+            return None
+        io.sleep(SETTLE_EVERY)
 
 
 def card_until(io, test, label="card", whole=False, longest=SETTLE_MOST):
@@ -6124,7 +6168,7 @@ def scvs_seen(pic):
     return n if len(live.frames_like(pic, n, "scv")) == n else 0
 
 
-def key_seen(io, key, label, want=None):
+def key_seen(io, key, label, want=None, note=None):
     """A key pressed, and the screen once the selection panel shows another
     selection than before it (the game answers a little late), or as it is
     after SETTLE_MOST: then the key held nothing (the old selection stays
@@ -6132,13 +6176,16 @@ def key_seen(io, key, label, want=None):
     itself be late (another job's key or click a moment before, not shown
     yet): the first change is then that one. So if the panel changed to
     something `want` does not take, the next change is waited for (up to
-    SETTLE_MOST again) and taken if it comes. (picture, whether the panel
-    changed)."""
+    SETTLE_MOST again) and taken if it comes. `note`: called with a
+    picture that showed such a first change (what was answered late).
+    (picture, whether the panel changed)."""
     before = panel_of(io.shot(label, keep=False))
     io.key(key)
     pic = settled(io, before, label)
     changed = panel_differs(before, panel_of(pic))
     if want is not None and changed and not want(pic):
+        if note is not None:
+            note(pic)
         first = panel_of(pic)
         again = settled(io, first, label)
         if panel_differs(first, panel_of(again)):
@@ -6146,7 +6193,7 @@ def key_seen(io, key, label, want=None):
     return pic, changed
 
 
-def units_by_key(io, st, label="units"):
+def units_by_key(io, st, label="units", note=None):
     """Some of our units selected by their key in place of whatever is
     selected: the SCVs', the army's, the Dropships', the Vultures', the
     Shetland Dropship's, in turn, each read once the panel shows the new
@@ -6164,7 +6211,7 @@ def units_by_key(io, st, label="units"):
             continue
         tried.append(key)
         want = (lambda p: scvs_seen(p) > 0) if key == SCV_KEY else live.move_shown
-        pic, _ = key_seen(io, key, label, want)
+        pic, _ = key_seen(io, key, label, want, note)
         if want(pic):
             return key
     return None
@@ -6239,28 +6286,68 @@ def let_go(io, st, making=False):
     tower) is let go: our units by a key in its place. Until a key has
     shown units, every Esc is held back (NoCancel). `making`: a building
     that stands and is making units (the new Command Center its SCVs: an
-    Esc cancels the last of them), held back for as long as they take.
-    True once let go."""
+    Esc cancels the last of them): for as long as they take every Esc is
+    held back while the card shows a building's buttons, let go or not
+    (another job's box or click may take it again). True once let go."""
     if making:
         st.making_until = io.now() + NEW_SCVS_OUT
     else:
         st.unfinished_selected = True
     if units_by_key(io, st, "let-go") is not None:
         st.unfinished_selected = False
-        st.making_until = -1e9
         return True
-    st.let_go_next = io.now() + 2
+    st.let_go_next = io.now() + LET_GO_AGAIN
     io.log("norway: rebuild: no key of ours shows units; what is selected may "
            "be a building " + ("making units" if making else "under construction")
            + " (every Esc is held back)")
     return False
 
 
-def guarded(st):
+LET_GO_AGAIN = 2               # seconds before a let-go that found no key of
+                               # ours showing units is tried again (each try
+                               # reads every key: at every chance it would
+                               # leave the other jobs no turn)
+
+
+def site_placed(st, kind, part, spot, until):
+    """A building placed, or a tower ordered, is written down until it is
+    seen standing (site_stands). The third review: whether one may be
+    under construction was told by its rebuild's stage, and a start
+    misjudged (the SCV later than reckoned, a tower's price not seen)
+    ended the guard with the building going up."""
+    st.sites.append([kind, part, spot, until])
+
+
+def site_seen(st, kind, part, spot, until):
+    """A rebuild's building seen under construction: its sites are kept
+    at least until `until` (written down again if none is left)."""
+    mine = [site for site in st.sites if (site[0], site[1]) == (kind, part)]
+    for site in mine:
+        site[3] = max(site[3], until)
+    if not mine:
+        site_placed(st, kind, part, spot, until)
+
+
+def site_stands(st, kind, part):
+    """A rebuild's building (or tower) seen standing: its sites are done."""
+    st.sites = [s for s in st.sites if (s[0], s[1]) != (kind, part)]
+
+
+def guarded(st, now):
     """True while a rebuild has a building being built (or about to be),
     or the new Starport its tower: whatever any job selects then may be
-    that building, whose Cancel is Esc."""
-    return any(building_at_work(r) is not None for r in st.rebuild.values())
+    that building, whose Cancel is Esc. Not by the rebuild's stage alone:
+    every building placed counts until it is seen standing, or until the
+    latest it could still be under construction (st.sites), whatever its
+    rebuild takes it for meanwhile (not started, given up)."""
+    st.sites = [s for s in st.sites if s[3] > now]
+    return bool(st.sites) or \
+        any(building_at_work(r) is not None for r in st.rebuild.values())
+
+
+ANSWERED = 0.7                 # seconds after a box, a number key or a click
+                               # by which the screen is taken to show what it
+                               # selected (the game answered 0.55 s late in play)
 
 
 class NoCancel:
@@ -6275,16 +6362,22 @@ class NoCancel:
       24 and 25; the review of step 7b.5: the men's call, the camp and
       the army's keys box what they see, and press Esc after).
     Either way an Esc goes through only once the card shows something
-    other than an empty first button (a building under construction, as
-    one building its tower, shows only Cancel), or when that only-Cancel
-    is a mode of ours: a key (or a button of the card) pressed since the
-    last box, number key or click that selected, while the card showed
-    something else. An Esc held back sets st.unfinished_selected, and
-    the rebuild's next turn lets the building go by a key. A new Command
-    Center making its SCVs shows its own buttons: while they are made
-    (st.making_until) an Esc is held back as long as the card shows a
-    building's. With no building at work nothing is read and nothing is
-    held: every input goes through as it came."""
+    other than only Cancel (the first button empty and the bottom-right
+    one drawn: a building under construction, as one building its tower;
+    with nothing selected every button is empty, and nothing is held), or
+    when that only-Cancel is a mode of ours: a key (or a button of the
+    card) pressed since the last box, number key or click that selected,
+    while the card showed something else. The card is read once the game
+    has had time to show what the last box, number key or click selected
+    (looked at every few hundredths of a second until it shows only
+    Cancel, or that input is ANSWERED old): never at once, when it may
+    still show the selection before. An Esc held back sets
+    st.unfinished_selected, and the rebuild's next turn lets the building
+    go by a key. A new Command Center making its SCVs shows its own
+    buttons: while they are made (st.making_until) an Esc is held back
+    whenever the card shows a building's. With no building at work
+    nothing is read and nothing is held: every input goes through as it
+    came."""
 
     def __init__(self, io, st):
         object.__setattr__(self, "io", io)
@@ -6303,17 +6396,41 @@ class NoCancel:
             self.io.log(f"norway: Esc held back: a building {what} may be selected")
         return None
 
+    def _watched(self):
+        st = self.st
+        return guarded(st, self.io.now()) or st.unfinished_selected
+
+    def _only_cancel(self):
+        """The card shows only Cancel: the first button empty (the quick
+        look), and then, on the whole screen, the bottom-right one drawn."""
+        return live.placing_shown(self.io.card()) and \
+            live.cancel_shown(self.io.shot("esc", keep=False))
+
+    def _shown(self, test):
+        """Whether `test` holds for the screen once it shows what the last
+        box, number key or click selected: looked at now, and if not, every
+        SETTLE_EVERY until it does or that input is ANSWERED old."""
+        while not test():
+            if self.io.now() - self.st.selected_at >= ANSWERED:
+                return False
+            self.io.sleep(SETTLE_EVERY)
+        return True
+
     def _mode_key(self):
         """A key or a button of the card that may bring up a mode: the
         only-Cancel after it is ours, unless the card showed only Cancel
         already before it (then it is a building's, and stays one)."""
         st = self.st
-        if not (guarded(st) or st.unfinished_selected):
+        if not self._watched():
             st.mode_ours = False
-        elif not st.mode_ours and not live.placing_shown(self.io.card()):
+        elif not st.mode_ours and not self._shown(self._only_cancel):
             # (the card shows something other than only Cancel: no building
-            # under construction is selected, and what comes up now is ours)
+            # under construction is selected, and what comes up now is ours;
+            # an Esc held back before is over, and nothing is to be let go)
             st.mode_ours, st.unfinished_selected = True, False
+
+    def _selects(self):
+        self.st.selected_at = self.io.now()
 
     def _may_select(self):
         """A left click off the card: it selects what it falls on, unless a
@@ -6321,23 +6438,24 @@ class NoCancel:
         nothing; a placing refused leaves the mode up)."""
         st = self.st
         if st.mode_ours:
-            st.mode_ours = (guarded(st) or st.unfinished_selected) and \
-                live.placing_shown(self.io.card())
+            st.mode_ours = self._watched() and self._only_cancel()
+        if not st.mode_ours:
+            self._selects()
 
     def key(self, name):
         st = self.st
         if name != "esc":
             if str(name).isdigit():
                 st.mode_ours = False        # (a key's selection)
+                self._selects()
             else:
                 self._mode_key()
             return self.io.key(name)
-        if self.io.now() < st.making_until:
-            if live.building_card(self.io.card()):
-                return self._hold("making units")
-            st.making_until = -1e9          # (something else is selected now)
-        if st.unfinished_selected or guarded(st):
-            if live.placing_shown(self.io.card()):
+        if self.io.now() < st.making_until and \
+                self._shown(lambda: live.building_card(self.io.card())):
+            return self._hold("making units")
+        if self._watched():
+            if self._shown(self._only_cancel):
                 if not st.mode_ours:
                     st.unfinished_selected = True
                     return self._hold("under construction")
@@ -6365,6 +6483,7 @@ class NoCancel:
 
     def drag(self, *a, **kw):
         self.st.mode_ours = False           # (a box's selection)
+        self._selects()
         return self.io.drag(*a, **kw)
 
 
@@ -6454,21 +6573,23 @@ def building_at_work(r):
 
 
 def builder_near(st, tile, reach=BUILDER_REACH):
-    """A building being built (or about to be) by a rebuild near a tile."""
-    for r in st.rebuild.values():
-        work = building_at_work(r)
-        if work is not None and work[0] is not None and \
-                abs(work[0][0] - tile[0]) <= reach and abs(work[0][1] - tile[1]) <= reach:
-            return True
-    return False
+    """A building being built (or about to be) by a rebuild near a tile:
+    by its rebuild's stage, or placed and not yet seen standing."""
+    spots = [(building_at_work(r) or (None,))[0] for r in st.rebuild.values()]
+    spots += [site[2] for site in st.sites]
+    return any(p is not None and abs(p[0] - tile[0]) <= reach and
+               abs(p[1] - tile[1]) <= reach for p in spots)
 
 
 def scvs_held(io, st):
     """True while a rebuild's SCV is on its way to build, or building: the
     SCVs' key is then given no order (it holds that SCV too, and the game
-    halts a building whose SCV is given another order). Said in the log
-    when it begins and when it ends."""
-    held = any((building_at_work(r) or (None, False))[1] for r in st.rebuild.values())
+    halts a building whose SCV is given another order). A building placed
+    counts until it is seen standing, or could no longer be under
+    construction (st.sites): a start misjudged leaves its SCV building.
+    Said in the log when it begins and when it ends."""
+    held = any((building_at_work(r) or (None, False))[1] for r in st.rebuild.values()) \
+        or any(site[1] == "build" and site[3] > io.now() for site in st.sites)
     if held != st.repair_held:
         st.repair_held = held
         io.log("norway: the SCVs are given no repair order while one of them "
@@ -6694,6 +6815,24 @@ def _rb_money(c, kind, r):
         return
     if why:
         return give_up(c, kind, r, why)
+    for site in st.sites:
+        if r.late and (site[0], site[1]) == (kind, "build") == (kind, r.part) and \
+                site[3] > io.now() and building_seen(st, site[2]):
+            # (taken as not started by the minerals, and there it is: its
+            # SCV came later than reckoned. Not placed again: left alone
+            # until it would stand, counted from now, and looked at then)
+            build = REBUILD[kind]["build"]
+            r.late = False
+            r.stage, r.spot, r.started_at = "building", site[2], None
+            r.next = io.now() + build + BUILT_SLACK
+            r.looks = r.misses = 0
+            site_seen(st, kind, "build", r.spot, r.next + BUILT_LOOKS * BUILT_AGAIN)
+            if r.scv is not None and r.scv < len(st.scv_busy):
+                st.scv_busy[r.scv] = r.next
+            io.log(f"norway: rebuild: the minimap shows a building of ours where the "
+                   f"{kind} was placed: it did start (its SCV came late); looked at "
+                   f"in {build + BUILT_SLACK:.0f} s")
+            return
     game = game_seconds(io, st, c.t0)
     if r.due_at is not None and game < r.due_at:
         return                          # (the tax it waits for)
@@ -6729,11 +6868,14 @@ def _rb_money(c, kind, r):
     if result not in ("no-scv", "wait"):
         r.no_scv = 0                    # (its key showed SCVs)
     if result == "placed":
+        r.late = False
         r.stage, r.spot, r.scv = "walk", spot, i
         r.money_before, r.placed_at = money, io.now()
         r.walk_until = io.now() + walk_time(spot) + START_SLACK
         st.scv_busy[i] = r.walk_until + REBUILD[kind]["build"]
         r.not_allowed = 0
+        site_placed(st, kind, "build", spot, r.walk_until + REBUILD[kind]["build"]
+                    + BUILT_SLACK + BUILT_LOOKS * BUILT_AGAIN)
         io.log(f"norway: rebuild: a {kind} placed by {spot[0]:.0f}, {spot[1]:.0f} "
                f"({money} minerals; it starts when the SCV gets there)")
     elif result == "wait":
@@ -6829,6 +6971,7 @@ def _rb_started(c, kind, r):
     if r.tries >= REBUILD_TRIES:
         return give_up(c, kind, r, "never started")
     r.stage, r.due_at = "money", None
+    r.late = r.part == "build"          # (its SCV may only be late: _rb_money)
 
 
 def building_seen(st, tile):
@@ -6875,6 +7018,7 @@ def _rb_built(c, kind, r):
         return _rb_stands(c, kind, r)
     if live.placing_shown(pic) or live.building_card(pic):
         let_go(io, st)                  # (only Cancel: still being built)
+        site_seen(st, kind, "build", r.spot, io.now() + REBUILD[kind]["build"])
         r.looks += 1
         io.log(f"norway: rebuild: the {kind} is still being built ({r.looks} of "
                f"{BUILT_LOOKS} looks); let go by a key, never Esc")
@@ -6887,17 +7031,21 @@ def _rb_built(c, kind, r):
     # all the same, so it is let go by a key before anything else
     io.log(f"norway: rebuild: the click on the new {kind} showed nothing new: let "
            f"go by a key all the same (it may be selected)")
+    if panel_differs(before, panel_of(pic)) and live.move_shown(pic):
+        r.men = True                    # (the click took a unit: ours stand there)
     let_go(io, st)
     r.misses += 1
     if r.misses < len(BUILT_CLICKS):
         r.next = io.now() + 2
         return
-    r.misses = 0
-    if building_seen(st, r.spot):
+    r.misses, men, r.men = 0, r.men, False
+    if building_seen(st, r.spot) and not men:
         # (silent looks alone do not say that nothing is there: the board
         # sees a building's worth of our colour on the spot, so it is not
         # placed again on top of itself; looked at again, as one found
-        # unfinished is)
+        # unfinished is. Not when a click took a unit: then men of ours
+        # stand on the spot, and the colour may be theirs)
+        site_seen(st, kind, "build", r.spot, io.now() + REBUILD[kind]["build"])
         r.looks += 1
         io.log(f"norway: rebuild: no click on the new {kind} showed it, but the "
                f"minimap shows a building of ours there ({r.looks} of {BUILT_LOOKS} "
@@ -6923,6 +7071,7 @@ def _rb_stands(c, kind, r):
     if it is still down."""
     io, st = c.io, c.st
     io.log(f"norway: rebuild: the new {kind} stands by {r.spot[0]:.0f}, {r.spot[1]:.0f}")
+    site_stands(st, kind, "build")
     if kind == "Starport":
         st.at["Starport"] = r.spot
         io.combo("ctrl", KEYS["Starport"])  # (nothing else is ever on its key)
@@ -7180,6 +7329,7 @@ def _rb_tower_order(c, kind, r, money):
     if seen == "busy":
         r.stage, r.started_at, r.looks = "building", None, 0
         r.next = io.now() + TOWER_BUILD + BUILT_SLACK
+        site_seen(st, kind, "tower", r.spot, r.next + BUILT_LOOKS * BUILT_AGAIN)
         io.log("norway: rebuild: the new Starport shows only Cancel: its Control "
                "Tower is being built already (let go by a key, never Esc)")
         return
@@ -7191,6 +7341,8 @@ def _rb_tower_order(c, kind, r, money):
     let_go(io, st)
     r.stage, r.money_before, r.placed_at = "walk", money, io.now()
     r.walk_until = io.now() + START_SLACK
+    site_placed(st, kind, "tower", r.spot, r.walk_until + TOWER_BUILD + BUILT_SLACK
+                + BUILT_LOOKS * BUILT_AGAIN)
     io.log(f"norway: rebuild: a Control Tower ordered at the new Starport ({money} minerals)")
 
 
@@ -7208,10 +7360,12 @@ def _rb_tower_built(c, kind, r):
     if seen == "down":
         io.log("norway: rebuild: the new Starport's Control Tower stands (its key "
                "shows the Starport's buttons, not only Cancel)")
+        site_stands(st, kind, "tower")
         return rebuilt(c, kind, r)
     if seen == "air":
         r.stage, r.back, r.lands = "back", True, 0
         return
+    site_seen(st, kind, "tower", r.spot, io.now() + TOWER_BUILD)
     r.looks += 1
     io.log(f"norway: rebuild: the new Starport's Control Tower is still being built "
            f"({r.looks} of {BUILT_LOOKS} looks); let go by a key, never Esc")
@@ -7229,8 +7383,9 @@ def _rebuild_due(kind):
         r = c.st.rebuild.get(kind)
         if r is None or r.stage in ("done", "given up"):
             return False
-        if c.st.unfinished_selected and building_at_work(r) is not None and \
-                c.io.now() >= c.st.let_go_next:
+        if c.st.unfinished_selected and c.io.now() >= c.st.let_go_next and \
+                (building_at_work(r) is not None or
+                 any(site[0] == kind for site in c.st.sites)):
             return True                 # (an Esc was held back: let go by a key)
         if c.io.now() < r.next:
             return False

@@ -2592,3 +2592,123 @@ To be seen live besides: that a box with no unit in it does select a
 building being built; how the eye for SCVs does round a new Command
 Center on other ground; and what a look at the card before a key costs
 the loading while a building is built.
+
+### The third review of step 7b.5 (5 December 2026)
+
+A review of the second review's fixes raised eight more faults. Each was
+first shown on the code as it stood (seven in the simulated game, one
+by reasoning); all eight held. None of this has been played either.
+
+What was wrong, and is changed:
+
+- **The guard ended with the building going up.** Whether a building
+  may be under construction was told by its rebuild's stage. An SCV
+  later than reckoned (the walk is an estimate) starts the building
+  after it has been taken as not started: the stage was back at
+  "money", no Esc was held, its panels were men again, and the third
+  try gave the rebuild up while it stood. The same after a rebuild
+  given up ("left unfinished", "not seen") and after a tower whose
+  price the minerals did not show. Every building placed, and every
+  tower ordered, is now written down (`st.sites`) until it is seen
+  standing, or until the latest it could still be under construction
+  (its walk, 8 s, its build time, 6 s, and the six looks 10 s apart;
+  longer when a look finds it unfinished). While one is written down
+  every Esc is checked, nothing seen on it is taken for men, no men
+  are boxed aside near it, and the SCVs get no repair order. And a
+  building taken as not started by the minerals, which the minimap
+  then shows on its spot, is not placed again: it is left alone for
+  its build time from then and looked at.
+- **An Esc was decided on a card read at once.** Sent before the screen
+  showed what a box or a click had taken, it saw the selection before
+  and went through. The time of the last box, number key or click that
+  may select is now kept; at an Esc, and at a key that may bring up a
+  mode, the card is looked at every 0.04 s until it shows only Cancel
+  or that input is 0.7 s old, and only then decided. With the selection
+  long on the screen it costs nothing more than before. One stale look
+  at the card also ended the hold while the new Command Center makes
+  its SCVs, for good; that hold now lasts the 8 s whatever is read, and
+  is not ended when the Command Center is let go by a key (another
+  job's box may take it again).
+- **Nothing selected was read as a building's Cancel.** With nothing
+  selected every button of the card is empty, the first too, which is
+  all the quick look at the card sees. Men boxed onto a Dropship go
+  aboard and the selection is empty: the loading's Esc, Esc was held
+  back and the rebuild took an early turn at every boarding, for as
+  long as a building was built. Only Cancel is now the first button
+  empty and the bottom-right one drawn (`live.cancel_shown`, on the
+  whole screen, looked at only when the first button is empty). Two of
+  the owner's pictures show the difference: a depot being placed (about
+  1,090 yellow pixels in that button) and a screen with nothing
+  selected (none). No picture held shows a building under construction:
+  that its Cancel is drawn in that same button is taken from the game's
+  layout (Land, Lift Off and the placing's Cancel are there), and must
+  be seen live.
+- **The minerals acted on were two readings 0.04 s apart.** They are
+  now read until they have stood for 0.15 s (the game counts the number
+  to a new sum), for 1.5 s at most; a number that never stands is not
+  acted on.
+- **A few men on the spot were a building.** Six minimap pixels of our
+  colour within two of the spot said "a building of ours there"; three
+  men give as many. It is now twelve of the twenty-five (a building 4
+  by 3 tiles fills about fifteen), and not counted at all when one of
+  the three clicks on the spot took a unit (then men stand there).
+- **The marines' Barracks and the Dropships' Starport answered late.**
+  (Outside the rebuild, and older than it.) The marines' click on the
+  Barracks, and the key of the Starport, waited 0.45 s for the
+  building's buttons and went away if they had not shown. Answered
+  later, the building stayed selected, and the next Esc of any job
+  cancelled the last marine or Dropship in its queue. The buttons are
+  now waited for 0.7 s, and when they still have not shown, our units
+  are selected by a key before going away (each read once the panel
+  shows them), never by Esc. And a late answer is no longer one of the
+  three reads that take a building for lost: if a building's buttons
+  come up while it is let go, the read is not counted (three of them
+  started the rebuild of a Barracks that stood).
+
+One proposal of the review was not followed: that the Esc which closes
+a window of the game's is never held back (a window takes the Esc
+itself). It is still held when the card shows only Cancel: if what
+looked like a window was none, that Esc would cancel the building. With
+nothing selected it goes through, which was the case found.
+
+What the simulated game could not show, and now can (`BuildWorld`):
+nothing selected reads as an empty card (the whole World); a box with
+nothing in it leaves the selection as it was; a box that takes a
+building shows it at once (it showed "nothing selected" for 0.1 s
+first, which the game does not); Ctrl+click on a building being built
+selects it; a key other than Esc on a building being built can be made
+to do nothing, as in the game, instead of failing the test; and the
+board's minimap shows our men as well as our buildings.
+
+Tests that were missing (each change above, and each of these, was
+undone once and its test seen to fail): when a mode counts as ours (a
+key of ours, then a box, a click, a Ctrl+click or a number key that
+takes the building: Esc is held; the same with Ctrl+number between, and
+with the building selected already at the key; Shift+A as A; Land
+refused is still left by Esc); the reads of key 9 that showed no SCV
+counted running; the SCVs' count set to none only at the give-up; the
+let-go tried again only 2 s later; the new SCVs boxed only near the
+Command Center, never on it, and a box that took nothing not counted;
+a rebuilt building's panels no men once it stands.
+
+What it costs, to be watched live: while a building is being built, an
+Esc or a mode key within 0.7 s of a box, number key or click waits out
+the rest of the 0.7 s (the marines' turn at the Barracks: about 0.6 s
+more; the loading presses Esc once at its start, not at each
+transport); a whole picture is taken, besides the quick look, when the
+first button is empty; the minerals' read takes 0.15 s more.
+
+New numbers, all proposals for the owner: 0.7 s for the screen to show
+what a box, number key or click selected (`ANSWERED`); the minerals the
+same for 0.15 s, for 1.5 s at most (`MINERALS_SAME`, `MINERALS_MOST`);
+twelve minimap pixels for a building (`BUILDING_PIXELS`, was six); a
+let-go tried again after 2 s (`LET_GO_AGAIN`, as before, now named);
+300 yellow pixels in the bottom-right button for "drawn"
+(`live.CANCEL_ICON`, the number `trial.corner_button` uses).
+
+To be seen live besides: a building under construction, and a Starport
+building its tower, with Cancel drawn in the bottom-right button and
+the first one empty; a building making units (its card while a marine
+is in the queue); that a box with nothing in it leaves the selection;
+how late the game shows a selection at its worst (0.55 s was seen); and
+how many minimap pixels a new building and a body of men give.

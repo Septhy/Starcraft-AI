@@ -189,6 +189,27 @@ def placing_shown(picture):
     return _first_button_is(picture, "blank_card.png")
 
 
+CANCEL_CELL = (1822, 982, 1902, 1062)    # inside the bottom-right command button
+CANCEL_ICON = 300                        # yellow pixels there: a button is drawn
+
+
+def cancel_shown(screen):
+    """True when the card shows only Cancel: the first command button is
+    empty and the bottom-right one is drawn (yellow), as while a building
+    is being placed (the owner's picture: about 1,090 yellow pixels) and,
+    by the game's layout, on a building under construction. With nothing
+    selected the first button is empty too, but so is every other (the
+    owner's picture: no yellow pixel there). Needs the whole screen: the
+    quick card picture holds the first button only, and cannot tell."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return False
+    if not placing_shown(screen):
+        return False
+    a = np.asarray(screen.convert("RGB").crop(CANCEL_CELL)).astype(int)
+    return int(((a[..., 0] > 180) & (a[..., 1] > 150) & (a[..., 2] < 90)).sum()) \
+        > CANCEL_ICON
+
+
 def building_card(picture):
     """A building's own buttons: not empty, not Move in either colour,
     not an SCV's build menu."""
