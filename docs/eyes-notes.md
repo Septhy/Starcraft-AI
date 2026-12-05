@@ -17,7 +17,7 @@ recorder's (minutes:seconds into the game).
 | Germany's men | bright red pads that are not blood (`foes.men`) | on the same pictures | the fleet's strike; Norway's drop zone |
 | Germany's fighters (gold Scouts) | red paint with gold on its rim (`foes.craft`) | fitted: 68 of 78 bodies read, none of 145 other red things. Held out: 61 read, 60 of them Scouts, one a Dragoon | the fleet's strike; the board; Norway's drop zone |
 | Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board; Norway's drop zone |
-| Italy's tanks | the same in blue | fitted: 33 of 45, none of 36 other blue things. Held out: 30 read, 28 tanks and two a building with blue panels | the board only |
+| Italy's tanks | the same in blue | fitted: 33 of 45, none of 36 other blue things. Held out: 30 read, 28 tanks and two a building with blue panels | the board; Norway's drop zone (as his tanks) |
 | Minerals, supply, the game clock | the digits (`eyes/numbers.py`, `eyes/clock.py`) | in use since the first trials | everything |
 
 "Fitted" is every fourth picture of five games' recordings (1,921
@@ -138,7 +138,7 @@ recording with them on screen would do it.
 
 | Thing | Where it was seen | Why it is not read |
 |---|---|---|
-| Italy's marines (blue pads) | trial 43, 9:04 (six of them); trial 46, 13:23 and 14:00 | Tried by their pads and dropped: of 65 readings most were plasma shots, the blue pips of our own Scouts' shield bars, and a wreck with blue lamps |
+| Italy's marines (blue pads) | trial 43, 9:04 (six of them); trial 46, 13:23 and 14:00 | Tried by their pads and dropped: of 65 readings most were plasma shots, the blue pips of our own Scouts' shield bars, and a wreck with blue lamps. In Norway's drop zone they count as none; their colour near the drop point is noticed on the minimap and said in the log (`norway.unread_near`), as are Spain's and the computer's |
 | Italy's Goliath | trial 43, 18:17: one | one picture |
 | Italy's Wraith (grey, blue stripes) | trial 45, 2:14: one | one picture; it has no gold, so the Scout rule does not fit it |
 | Germany's Dragoon (a gold walker, red body; it shoots at aircraft) | trial 45, 2:08 to 2:14 and 4:28; trial 46, 12:04 | about nine bodies; mostly read as nothing, once as a fighter |

@@ -1801,8 +1801,9 @@ Dropships should not come back and pick up".
 - **Again every 1.5 s** while they fly out and while they wait; none
   once they are over the drop point. Every sign about the zone is read
   off the latest look only, each look once.
-- **What a look counts**, within 8 tiles of the drop point: his men,
-  his German Medium Tanks, his Battlecruisers and his fighters, as the
+- **What a look counts**, within 8 tiles of the drop point: his men
+  (Germany's: see the review below), his tanks (Germany's, and Italy's
+  read as Dragoons), his Battlecruisers and his fighters, as the
   eyes read them on the game screen (`foes.read`), and our allies' men
   (Russia's brown read strictly, the UK's teal: `live.allies_seen`). A
   circle of 100 pixels round every building the map places, every
@@ -1874,3 +1875,45 @@ none of Russia's; at the second (117, 92) ten of Russia's men and none
 of his. After that the recorded camera was at home, so no reflex can
 be judged in flight, and none fires. Trial 69's look was not at the
 point its drop logged.
+
+### The review of step 7b.3 (5 December 2026)
+
+- **His men are Germany's only.** The eyes read his men by Germany's
+  red pads; Italy's men (blue pads: tried and dropped, see
+  docs/eyes-notes.md), Spain's (yellow) and the computer's (white) are
+  not read on the screen, so in a drop zone they count as none of his
+  men: a drop on Belgrade, Rome, Madrid or the Middle East would be
+  judged safe among them. Men are not counted from the minimap (the
+  owner), so near the drop point their colours are only noticed there
+  and said in the log (`UNREAD`, `unread_near`), in the drop's line at
+  launch and once a drop for each colour in flight:
+
+      norway: drop 1: near the drop point the minimap shows Italy's colour: their men are not read on the screen, and not counted
+
+  What the map places for them is left out (2 drawn pixels round each
+  of their buildings, and the beacons), so among their buildings
+  nothing is noticed (Rome's three start units stand there), and the
+  minimap shows the enemy's men only where our side sees them. On the
+  recordings held, at the start and through the games, it notices
+  Italy's two men by Belgrade (Serbia 100) and Spain's at Madrid, and
+  nothing at Berlin, Oslo, Moscow, Hungary or Romania. Whether a drop
+  should wait when it is noticed, and a recording of Italy's, Spain's
+  and the computer's men on the screen, are for the owner.
+- **An aim under a Battlecruiser to one side** took the drop away from
+  Russia's men that the look at launch had counted, and every later look
+  was at the new point: the drop turned home on the next two looks as if
+  Russia's attack had gone, though it never moved (found in the
+  simulated game). Russia's men now count only where the later looks
+  take in the place looked at (`first_seen_there`): after an aim 6
+  tiles back they do (the look 7 tiles on comes back over it); after
+  one to one side the first look at the new point counts them.
+- **At the map's left edge** (Lisbon, Casablanca, Portugal: the view
+  clamped at left 0) the minimap's box lost its left side and was read
+  1.2 tiles off, so every look there was refused and such a drop was
+  never judged. The left side is now worked out from the right
+  (`live.BOX_RUN`, 34 drawn pixels across). No recording held has the
+  view there; the test moves trial 70's minimap.
+- **The real-picture test** of the circles round the map's buildings
+  did not test them (the four men on Germany's buildings were out of
+  reach anyway); it now reads a point among them, with and without the
+  circles.
