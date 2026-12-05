@@ -2211,8 +2211,9 @@ review, below).
 
 - **A loss is known as before.** The Barracks and the Starport by three
   reads running that do not show them, or by the board's "the
-  {building} is gone" (none of our colour where it came down, two
-  looks). Nothing clicks or keys the Command Center once it is down by
+  {building} is gone" (none of our colour where it came down at every
+  look over 12 s, three at the least: the hold added after the bench's
+  run of these signs, below). Nothing clicks or keys the Command Center once it is down by
   Kiruna, so the board is its only sign; while it flies nothing can
   tell. The row takes the building out of those that are down (nothing
   clicks or keys it then, and the board's test of it rests), tells the
