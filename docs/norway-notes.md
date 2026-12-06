@@ -3131,3 +3131,260 @@ recordings and blanked of chat and names.
 10. `clear_camp` and `boxes_for` can still draw a box that a panel
     corner has cut off its men, and mark the ground "not men" (the
     gathering no longer draws such a box).
+
+## Trial 72 (5 December 2026): a building let go by eye, and no turn of many seconds
+
+Trials 72 and 73 (both build 7ece6df). This section is about the
+hands only: a Barracks that could not be let go, and jobs whose turns
+took many seconds. What the games were lost by is in other notes.
+
+### What happened (trial 72's log and frames)
+
+- 339.3 s: the marines job looked at the Barracks, clicked it (339.64)
+  and ordered five marines (M at 339.80 to 340.17). `leave_building`
+  pressed the army's key (1, at 340.26): nothing was on it.
+- The Barracks' first button was empty (its queue was full), so Move
+  was waited for (0.7 s), and then `units_by_key` went through the
+  keys 9, 1, 2, 3, 4, 5 and 0 (341.25 to 348.80), about 1.3 s each.
+  None held units. 350.05: "no key of ours took the selection off the
+  building", and "marines: a turn of 11.0 s".
+- With a queue not full, the old leave read the card a fixed 0.08 s
+  after each key. On a screen that answers later than that the
+  building's buttons still showed, and the next key was pressed
+  whatever the first had done (in the pinned loading: the keys 1, 9
+  and 5, 0.13 s apart).
+- From then to the end (453 s) every Esc was held back (355.40 and
+  on), the job "let go" walked the keys again in turns of 6.2 s, and
+  each order for marines took 11 to 12 s (at about 365, 386, 406, 427
+  and 447 s). "Regroup at Kiruna" found "0 men on 0 of the 4 army
+  keys".
+- All that time units of ours stood beside the Barracks on the screen:
+  the frame at 343.9 s shows it selected with tanks and fighters of
+  ours within a few tiles, and a marine at its foot.
+- Each key cost 1.3 s because `settled` counts only its sleeps towards
+  `SETTLE_MOST` (0.45 s); its eleven or so pictures take about 75 ms
+  each on top. Left as it is (below).
+- On that frame `live.men_seen` finds eight points: four on the tanks
+  and fighters, one on the marine, one on the Barracks' own orange
+  panel and one on each of two bunkers' lamps. A box by eye therefore
+  has to be confirmed by what the card shows, and a box that took no
+  unit followed by the next.
+
+### A building is let go the quickest way first (`units_instead`)
+
+`leave_building`, `queue_full`'s leave, `let_go` (the job "let go",
+the rebuild's) and the rebuilt Barracks' leave (`_rb_stands`) now all
+go through `units_instead`. Never Esc. In this order:
+
+1. **One key taken to hold units** (`unit_keys`: the caller's own, the
+   army's first key for `leave_building`; else one with units counted
+   on it: the SCVs', the Dropships', the Vultures'), **read once the
+   game has answered** (`key_takes`, `move_after`): the card is looked
+   at every few hundredths of a second until it shows Move, up to
+   `ANSWERED` (0.7 s) by the clock. A key with men on it answers in a
+   tenth or two of a second; an empty one costs the 0.7 s, is
+   remembered as empty (`st.key_empty`) and not pressed first again
+   for `KEY_EMPTY_FOR` (until units are put on it with Ctrl or Shift:
+   the io that holds Esc back forgets the mark).
+2. **A box round units of ours seen on the screen** (`units_by_eye`):
+   one picture, `our_men` (so a rebuilt building's panels are left
+   out by its place), `boxes_for` (never over the panel's corners),
+   the box with the most points first, and Move on the card once the
+   game has answered. Any unit will do, a tank or a fighter too.
+   Nothing is boxed through a window of the game's, and a black
+   picture is not read. A box that took no unit (a lamp, a panel) is
+   followed by the next, `EYE_BOXES` at most in one look, and its
+   place is left out for `EYE_MISS_FOR`.
+3. With none of ours on the screen, **a look where ours stand**
+   (`our_place`: the bodies of our men the minimap shows, the largest
+   first, then the field, the camp, Kiruna; each place again only
+   after `EYE_PLACE_AGAIN`), the picture read once its minimap shows
+   that view (`view_is`, `zone_look`'s rule), and a box there. Only
+   the job "let go" does this, not the order's own turn.
+4. **Our other keys, one after another**, the ones seen empty too (in
+   turn, by the job only).
+
+After `LEAVE_MOST` no further key, box or look is begun: the turn
+ends, every Esc is held back as before (`not_left`), and the job "let
+go" goes on at its next turn, at once (it used to wait 2 s).
+
+**When Move is believed.** Move on the card means units are selected,
+if it is the answer to what was just pressed. If the card showed no
+Move before our key or box, Move after it is taken as soon as it
+shows. If it did show Move (it may be the selection of a moment
+before, with a click on a building not shown yet), only the look at
+`ANSWERED` counts. The job "let go" first asks whether units are
+selected already, the last box, key or click answered: then nothing
+is pressed.
+
+**Numbers, all proposals**: `KEY_EMPTY_FOR` 60 s, `EYE_BOXES` 2,
+`EYE_MISS_FOR` 30 s, `EYE_MISS_REACH` 1 tile, `LEAVE_MOST` 1.5 s,
+`EYE_PLACE_AGAIN` 20 s; `KEY_FIRST` 0.08 s is the old wait, now only
+the time before the first look.
+
+**How long it takes** (the simulated game, the screen answering 0 to
+0.55 s late, measured from the last M): the first time with the
+army's key empty 1.0 to 1.6 s, of which the key's read is 0.78 s; the
+second time the same if SCVs are counted and their key is empty too;
+after that 0.25 to 0.8 s (no key: the box at once). With men on the
+army's key, 0.1 to 0.6 s, as before. In trial 72 it was 11 s at every
+order.
+
+### The hold on every Esc ends when units are selected
+
+`QUEUE_HOLD` (160 s) was begun again at every order and never ended.
+Now `released` ends it (and `st.unfinished_selected`, and the
+let-go's waits) whenever `units_instead` has seen Move, by a key, a
+box or another job's selection. The guard itself ends it too: an Esc
+that finds, once the last selection has answered, neither a
+building's buttons nor only Cancel goes through, and the hold is
+over. The hold for a new Command Center making its SCVs
+(`st.making_until`) is not touched, and the guard's own checks are
+as they were (`tests/test_nocancel_fuzz.py` passes unchanged, with
+"let go" and the Dropships' order among its acts).
+
+### Smaller things found on the way
+
+- `rebuild_turn` tried a let-go at every one of its turns whatever
+  the let-go's own wait (21 times in a minute in one test). It now
+  waits for `st.let_go_next`.
+- `repair_dropships` read the Dropships' key a fixed 0.2 s after it.
+  It only worked because the old leave had pressed that key a moment
+  before. Read now by `key_seen` (the Dropships' pictures awaited).
+- `building_missed` keeps the old walk through the keys
+  (`units_by_key`), because answers later than `ANSWERED` are its
+  subject and it tells a late building from a miss by them. If no key
+  takes there, units seen are boxed, and if a late building's card
+  was seen and nothing took, the hold is set.
+
+### One pin moved
+
+"Dropships made and loaded, 690 s": after a Dropship is ordered with
+the men aboard (the army's key empty), the pinned play pressed the
+keys 1, 9 and 5, 0.13 s apart, each read after the fixed 0.08 s. Now
+key 1 is read until `ANSWERED`, then one look, and a box round three
+of ours seen (Move shows). Two inputs out, three events in; the 1,061
+events after it are the same in order and content, each 0.48 s later.
+The other five pins did not move. It is pinned again in a commit of
+its own.
+
+### Tests
+
+`tests/test_norway_trial72.py`: the trial's own frame (the game view
+and the bottom panel cut so that no chat, name or kills list shows):
+the tanks and fighters are boxed first, off the corners, no key, under
+a second; with no Move, the next body, two boxes at most; nothing from
+a black picture or through a window. In the simulated game, the
+screen answering late: the Barracks let go by a box at 0, 0.3 and
+0.55 s lag, the keys seen empty not pressed again, no marine
+cancelled; a lamp boxed first and left out the next time; a rebuilt
+building's panels never boxed; none of ours on the screen, and the
+job looking at the field; the place read only once the screen shows
+it; the hold ended by another job's box (seen by the job, and by the
+guard at an Esc); a key read once the game has answered (one key, not
+three); a key seen empty pressed again once units are put on it, and
+after a minute; the rebuild's turn waiting for the let-go's time; an
+answer a second late; a hitch of three seconds.
+
+Four tests of `tests/test_norway.py` rested on "no key holds units,
+so the building stays selected" with marines standing in view. They
+now hide those men too (`none_to_box`), and say so; one of them needs
+3.5 s for an SCV where 1.7 s did (the let-go that finds nothing now
+looks at the screen as well).
+
+### The mines in short turns
+
+Where the mines' job spent its long turns (the logs of trials 72 and
+73):
+
+- Trial 72, 171.02 to 190.81 s, one turn of 19.8 s: `take_vultures`
+  6.5 s (three small boxes, about 1.4 s each, then three Vultures too
+  many dropped from the key), then `clear_camp` 13 s (a look and
+  eight boxes, 0.55 to 1.1 s each; 1.2 s waited; a second look and
+  four boxes). Trial 73 the same: 171.2 to 189.2 s, 18.0 s.
+- Each round of mines (`lay_mines`) 6.4 to 7.5 s, about 1.45 s a
+  Vulture: trial 72 at 203.4, 240.7 and 259.4 s; trial 73 at about
+  193.5, 226.4 and 244.1 s.
+- Trial 73: a turn of "Dropships at home" (239.66 to 244.01 s) and
+  then the third round of mines (244.13 to 251.34 s): no pass began,
+  and so no picture was read for the chat, between about 239.6 and
+  251.9 s. An ally's line stood in the chat from 240.7 to 246.6 s and
+  was never read. The chat is read from the picture a pass begins
+  with, so what counts is how long a whole pass takes.
+
+Now the three are done in steps, and `vultures_step` gives each turn
+`STEP_UNTIL` (the plan's turn, 1.5 s): once a turn has lasted that
+long no further step is begun in it (`turn_spent`, which is also the
+cut point for a raised job: `job_rules.cut`). A step is a box or a
+Vulture, never part of one:
+
+- `take_vultures`: a small box each (`st.spawn_at`, `st.spawn_got`;
+  what a box holds is added to the key at once, so nothing is lost
+  when another job selects something in between), and the count on
+  the key, cut down to five, in a turn of its own. New stage
+  "vultures" between "wait" and the camp.
+- `clear_camp`: a box each (`st.camp_work`). Every turn looks at the
+  camp again and boxes men it sees then: those who still stand where
+  the pass first saw them and have not been boxed in it. The 1.2 s
+  before the second look is not slept through in a turn. New stage
+  "camp".
+- `lay_mines`: a Vulture each (`st.mine_i`, `st.mine_given`), with no
+  mine left on the cursor between two.
+
+Called alone (their tests, with no time given) the three run whole,
+input for input as before.
+
+In the simulated game with the hands' and the pictures' times as
+live: 23 turns where the same work unsplit takes 6, the longest
+2.2 s (the count on the key, four dropped) where it is 7.7 s (a
+round of mines); the camp's turns 1.2 to 1.7 s (a box a turn,
+mostly), the mines' 1.7 s (a Vulture a turn). The price, measured
+there: every turn begins with its own Esc, Esc and look, so the
+mines' turns add up to 38.5 s where they were 32.8 s, and the last
+mine is ordered 82 s after the troops come where it was 71 s (with
+0.3 s between the turns for the other jobs). By trial 72's own times
+(twelve boxes at the camp, 0.86 s for a turn's Esc, Esc and look)
+the camp would take about 17 s of turns where it took 13: an
+estimate, not played.
+
+The other turns over about 5 s in the two logs: "marines" 11.0 and
+12.2 s and "let go" 6.2 s twice (trial 72), all the walk through the
+keys, gone with the leave by eye above. No other job said a turn
+over 5 s. Not said by the chooser, because the job is whole: the
+Finland job's attack turns, about 5.5 s, and "army keyed", about
+14 s, once, before the loop. "Dropships at home" took up to 4.4 s
+(trial 73); its cut points are for a raised job only.
+
+Tests (`tests/test_norway_trial72.py`, the simulated game with
+pictures that take time): no turn over 3 s and all the work done as
+before (five Vultures on the key, every man of the ring sent first,
+fifteen mines at fifteen spots); the camp cleared by a look of each
+turn's own, no man sent twice, no box over ground the men had left;
+a raised job waiting ends every turn after one step; the chat heard
+every three seconds at most while the mines are at work; no Vultures
+among the troops found out in short turns too. One test of
+`tests/test_norway.py` steps the mines for 90 s where it stepped for
+60: it waits half a second after every turn, and there are more
+turns now (75 s there, where the long turns took 64 s).
+
+### Left as it is, and not sure
+
+- `settled`'s `SETTLE_MOST` counts sleeps only, so a read that sees
+  nothing new takes about 1.3 s live, not 0.45 s. Many reads rest on
+  that length; shortening it is its own change.
+- `building_missed`, `_rb_built`'s read before its click and
+  `port_on_key` still walk the keys the old way (up to about 9 s with
+  no units on any key). The last two need to know which key took.
+- Where the game answers later than `ANSWERED`, a key that holds
+  units is taken for empty for a minute. The units are selected all
+  the same; the tests show the two ways that ends.
+- The mines' reads are still taken after fixed short waits (0.15 s
+  after a box, 0.2 s after the key), not once the screen shows the
+  new selection. That is as it was; only the turns were split.
+- The count on the key is one step whatever it has to drop: with
+  twelve Vultures on the key it would take about 3.5 s (trial 72:
+  three dropped, 1.9 s).
+- "Dropships at home" (up to 4.4 s), the Finland job's attack turns
+  and "army keyed" are not split. A time for each turn at the
+  loading's cut points would move both pinned loadings.
+- None of this has been played live.
