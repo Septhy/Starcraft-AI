@@ -2626,6 +2626,84 @@ def test_what_the_reader_read_is_collected_without_a_picture():
     norway.heard(w, m, st)                              # no reader: nothing to do
 
 
+def test_a_word_counts_from_when_it_was_written():
+    """The chat is read by its own watcher while the bot is busy: the
+    wait after "gone east", and a word's lapsing, are counted from the
+    look that showed the line, not from when the bot got round to it."""
+    from tests.test_chat import BROWN, Reader, chat_rows
+    m = trial.load_map()
+    w, st = World([]), norway.State()
+    row = norway.team_rules.ROW_LETTERS[7]
+    reader = Reader(
+        {"orders": [], "lines": [
+            {"row": row, "colour": "brown", "text": "Pattaka: gone east"}]},
+        {"orders": [], "lines": [
+            {"row": row, "colour": "brown", "text": "Pattaka: gone balks"}]})
+    st.ears = ears = norway.team_rules.ChatEars(reader, clock=w.now, background=False)
+    watch = norway.team_rules.ChatWatch(ears, None, w.now)
+    written = w.now()
+    assert watch.look(lambda: chat_rows({7: BROWN}))
+    w.sleep(6)                                          # (the bot is busy)
+    norway.heard(w, m, st)
+    assert st.go == ("Berlin 1000", written, "gone east")
+    assert any("(written 6 s ago)" in line for line in w.lines)
+    # a line the bot only gets to when it is too old is not obeyed
+    st.go = None
+    assert watch.look(lambda: chat_rows({}))
+    assert watch.look(lambda: chat_rows({7: BROWN}))
+    w.sleep(norway.GO_STALE + 5)
+    norway.heard(w, m, st)
+    assert st.go is None
+    assert any("too old to obey" in line for line in w.lines)
+
+
+def test_a_word_is_taken_in_at_the_cut_points_of_the_work_at_home():
+    """Trial 73: a word was known only when the loop came round to the
+    chat's own job. It is taken in at the cut points of the Dropships'
+    work at home too, and one that can be obeyed at once ends that work
+    there (it comes before any other work on the Dropships)."""
+    m = trial.load_map()
+
+    def state(lines, wants_cut=False):
+        w, st = World([]), norway.State()
+        st.ears = Ears()
+        st.ears.queue = list(lines)
+        st.jobs = types.SimpleNamespace(ctx=types.SimpleNamespace(mapdata=m),
+                                        wants_cut=lambda: wants_cut)
+        st.men_aboard, st.drop_count = True, 3          # (a drop could leave)
+        return w, st
+    order, gone = ("brown", "Someone: @N drop Berlin"), ("brown", "Someone: gone east")
+    # an ally's order: known at the cut point, and the turn ends there
+    w, st = state([order])
+    assert norway.go_ready(w, st) is False
+    assert norway.cut_here(w, st) is True
+    assert st.go[0] == "Berlin 1000" and norway.go_ready(w, st)
+    assert any("came during the work at home" in line for line in w.lines)
+    assert norway.cut_here(w, st) is False              # (heard before: not again)
+    # Russia's word waits for its hit: known, and the work goes on
+    w, st = state([gone])
+    assert norway.cut_here(w, st) is False and st.go[2] == "gone east"
+    # an enemy's line: nothing
+    w, st = state([("red", "Someone: @N drop Berlin")])
+    assert norway.cut_here(w, st) is False and st.go is None
+    # nobody aboard yet: the order is known, the loading goes on
+    w, st = state([order])
+    st.men_aboard = False
+    assert norway.cut_here(w, st) is False and st.go[0] == "Berlin 1000"
+    # the chooser's own cut is as it was
+    w, st = state([], wants_cut=True)
+    assert norway.cut_here(w, st) is True and st.go is None
+    # a step called alone (no chooser) is never cut and hears nothing
+    w, st = state([order])
+    st.jobs = None
+    assert norway.cut_here(w, st) is False
+    assert st.go is None and st.ears.queue == [order]
+    # no reader at all
+    w, st = state([])
+    st.ears = None
+    assert norway.cut_here(w, st) is False
+
+
 def cycle_world(monkeypatch):
     eyes_on(monkeypatch)
     rx, ry = norway.DROP_RALLY

@@ -256,6 +256,32 @@ def test_the_reader_s_word_for_a_colour_stands_where_the_eye_has_no_say():
     # and where it has: an ally's colour only for the row that shows it
     assert colours((letter(7), "teal"), (letter(6), "red")) == \
         [("red", "teal"), ("brown", "red")]
+    assert colours((letter(4), "white"), (letter(7), "teal"), (letter(6), "red"),
+                   (letter(3), "green")) == \
+        [("white", None), ("red", "teal"), ("brown", "red"), ("green", None)]
+
+
+def test_an_answer_that_does_not_fit_the_picture_is_overruled_nowhere():
+    """A reader that puts every line a row too high would give the
+    enemy's line the ally's row. Such an answer leaves a row in which
+    the eye sees a player's name unnamed; then no colour in it is the
+    eye's, and the reader's own words stand as before."""
+    rows = chat.read(chat_rows({6: BROWN, 7: RED}))
+    def colours(*lines):
+        got, _ = team.settled(rows, {"orders": [], "lines": [
+            {"row": r, "colour": c, "text": "x"} for r, c in lines]})
+        return [(str(c), c.read) for c, _ in got]
+    # each line a row too high: the enemy's line is not made brown
+    assert colours((letter(5), "brown"), (letter(6), "red")) == \
+        [("brown", None), ("red", None)]
+    # a row too low (the last one beside no letter)
+    assert colours((letter(7), "brown"), (team.ROW_UNSURE, "red")) == \
+        [("brown", None), ("red", None)]
+    # one of the two lines left out of the answer
+    assert colours((letter(6), "orange")) == [("orange", None)]
+    # the answer that fits: both are the screen's
+    assert colours((letter(6), "orange"), (letter(7), "brown")) == \
+        [("brown", "orange"), ("red", "brown")]
 
 
 def test_an_order_takes_the_colour_of_the_line_it_stands_in():

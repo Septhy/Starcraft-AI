@@ -2633,7 +2633,7 @@ def load_step(io, st, watch=None, picture=None):
     for k, p in enumerate(sorted(ships, key=far)):
         if served >= SHIPS_A_STEP:
             break
-        if k and job_rules.cut(st):
+        if k and cut_here(io, st):
             break                       # (a cut point: between two Dropships)
         tile = tile_at(p[0], p[1], view)
         if any(abs(m["tile"][0] - tile[0]) <= SAME_SHIP and
@@ -2687,7 +2687,7 @@ def load_step(io, st, watch=None, picture=None):
         body = group_for(p, free, used, max(4, min(BOX_MEN, need + 2)), need)
         if not body:
             continue
-        if job_rules.cut(st):
+        if cut_here(io, st):
             break                       # (a cut point: its card read, its box not drawn)
         box = box_round(body)
         got = boxed(io, box, panel_of(card))
@@ -2765,7 +2765,7 @@ def call_men(io, st, watch, picture):
     men = our_men(st, far_pic, view)
     sent, seen, held_all = 0, len(men), []
     for k, box in enumerate(boxes_for(men)[:CALL_BOXES]):
-        if k and job_rules.cut(st):
+        if k and cut_here(io, st):
             break                       # (a cut point: between two boxes)
         count, held = take_boarders(io, alone=False, pic=boxed(io, box))
         held_all.append(held)
@@ -2812,7 +2812,7 @@ def muster(io, st):
     for i in range(st.drop_count):
         if i == st.repair_ship:
             continue
-        if i and job_rules.cut(st):
+        if i and cut_here(io, st):
             # (a cut point, between two Dropships: what was read is kept,
             # and the count of the full ones stays as it was believed)
             clear_modes(io)
@@ -2888,7 +2888,7 @@ def dropships_step(io, mapdata, st, t0):
             io.log("norway: the army walks to the loading field in Finland "
                    f"({HOME_FIELD[0]:.0f}, {HOME_FIELD[1]:.0f})")
         st.drop_boardable = True            # (new ones may be out)
-        if job_rules.cut(st):
+        if cut_here(io, st):
             st.drop_next = io.now()     # (a cut point: more are ordered at the next
             return                      # look, which counts them again first)
         if n + st.drop_queued >= DROPSHIPS or st.drop_looks >= DROP_LOOKS:
@@ -3247,13 +3247,49 @@ def heard(io, mapdata, st):
             continue
         word = heard_go(mapdata, said)
         if word:
-            st.go = (word[0], now, word[1])
+            # the word counts from the look that showed its line, not
+            # from the moment the bot got round to it: the chat is read
+            # by its own watcher while the bot is busy, and the wait
+            # after "gone east" and a word's lapsing are both counted
+            # from when it was written
+            age = max(0.0, clock - when)
+            if age > GO_STALE:
+                io.log(f"norway: heard '{said[:40]}', written {age:.0f} s "
+                       f"ago: too old to obey")
+                continue
+            st.go = (word[0], now - age, word[1])
             io.log(f"norway: heard '{said[:40]}': the Dropships go to "
-                   f"{word[0]}")
+                   f"{word[0]}"
+                   + (f" (written {age:.0f} s ago)" if age >= 2 else ""))
     ears.orders(clock)                  # (Russia's "@R" orders are not ours)
     note = ears.trouble()
     if note:
         io.log(note)
+
+
+def cut_here(io, st):
+    """At a cut point inside a turn of the Dropships' work at home
+    (bot/jobs.cut: between a box and the next, never inside one). What
+    the chat reader has read is taken in first, so that a word to go is
+    known within about a second of being read and not when the turn is
+    over. True if the turn should end here: a raised job is waiting, or
+    a word heard just now can be obeyed now (it comes before any other
+    work on the Dropships, as it does at a turn's start: `_at_home_due`).
+    A step called alone, with no chooser, is never cut and hears nothing
+    here."""
+    runner = getattr(st, "jobs", None)
+    if runner is None:
+        return False
+    word, ctx = st.go, getattr(runner, "ctx", None)
+    if ctx is not None:
+        heard(io, ctx.mapdata, st)
+    if job_rules.cut(st):
+        return True
+    if st.go is not None and st.go is not word and go_ready(io, st):
+        io.log(f"norway: the word for {st.go[0]} came during the work at "
+               f"home: the work stops here")
+        return True
+    return False
 
 
 def heard_go(mapdata, said):
@@ -5538,7 +5574,7 @@ def _at_home_due(c):
 
 def _at_home(c):
     dropships_step(c.io, c.mapdata, c.st, c.t0)
-    if job_rules.cut(c.st):             # (a cut point: between the Dropships and their repair)
+    if cut_here(c.io, c.st):            # (a cut point: between the Dropships and their repair)
         return
     repair_dropships(c.io, c.st)
 
@@ -5552,6 +5588,7 @@ def _reflexes(c):
 
 
 def _cycle(c):
+    heard(c.io, c.mapdata, c.st)        # (a word read during the turns before this one)
     cycle_step(c.io, c.watch, c.mapdata, c.st, c.picture)
 
 

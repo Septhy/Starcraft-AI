@@ -558,26 +558,37 @@ def settled(rows, data):
     brown name called red, orange, green and brown in turn). So the
     eye's reading of the row decides (`rows`: eyes/chat.read of the very
     picture the reader was shown), where it is sure of a player's
-    colour AND the reader's line can be tied to that row: the reader
-    names the row by its letter, no other line of the answer names the
-    same row, and the eye sees a line standing there. In every other
-    case the reader's word stands, as it did before the eye. An order
-    takes the colour of the line in its row, if the order's words are in
-    that line; else its own.
+    colour AND the reader's line can be tied to that row:
+
+    - the reader names the row by its letter, no other line of the
+      answer names the same row, and the eye sees a line standing there;
+    - and the answer as a whole fits the picture: every row in which
+      the eye sees a player's name is named by one line of it. (A reader
+      that put each line a row too high or too low, the likeliest
+      slip, leaves the last of them unnamed; then the eye overrules
+      nothing in that answer.)
+
+    In every other case the reader's word stands, as it did before the
+    eye. An order takes the colour of the line in its row, if the
+    order's words are in that line; else its own.
 
     The eye can therefore only make a line an ally's where the pixels
     of that line's row show a name in the ally's colour, and it takes a
     line away from the allies wherever they show another player's."""
     raw = [line for line in data.get("lines", [])[:12] if isinstance(line, dict)]
     letters = [str(line.get("row", "")) for line in raw]
+    once = {letter for letter in letters
+            if len(letter) == 1 and letter in ROW_LETTERS
+            and letters.count(letter) == 1}
+    fits = bool(rows) and all(ROW_LETTERS[row.k] in once for row in rows
+                              if row.line and row.name in chat_eye.PLAYERS)
     lines, seen = [], {}
     for line, letter in zip(raw, letters):
         word = str(line.get("colour"))
         text = " ".join(str(line.get("text", "")).split())
         colour = Colour(word)
-        k = ROW_LETTERS.find(letter) if len(letter) == 1 else -1
-        if rows and k >= 0 and letters.count(letter) == 1 and rows[k].line \
-                and rows[k].name in chat_eye.PLAYERS:
+        k = ROW_LETTERS.find(letter) if letter in once else -1
+        if fits and k >= 0 and rows[k].line and rows[k].name in chat_eye.PLAYERS:
             colour = Colour(rows[k].name)
             colour.read = word if word != colour else None
             seen[letter] = (colour, text)
