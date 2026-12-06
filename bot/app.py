@@ -22,7 +22,7 @@ def main(keys_version=False, rel_version=False, back_version=False):
     from bot import general as general_module
     from bot import memory, trial
     from hands import secret
-    from hands.win import STOP_KEY, WinIO
+    from hands.win import GAME_WINDOW, STOP_KEY, WinIO
 
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -167,6 +167,10 @@ def main(keys_version=False, rel_version=False, back_version=False):
                         # (started and stopped by the country's run)
                         ears.grabber = screen_rec.windows_area_grab(
                             team.CHAT_AREA)
+                        # ... and it looks at the game only: no picture
+                        # while another window is in front
+                        ears.in_front = lambda: screen_rec.window_in_front(
+                            GAME_WINDOW)
                     try:
                         result = play.run(io, general=advisor,
                                            save_lessons=memory.save, ears=ears)
@@ -213,7 +217,6 @@ def main(keys_version=False, rel_version=False, back_version=False):
     # case a game is not noticed.
     from bot import autostart
     from eyes import live as live_eyes
-    from hands.win import GAME_WINDOW
     starter = autostart.Starter()
     tk.Button(root, text="Start now (if it did not start by itself)",
               command=start).pack(pady=(0, 8))
@@ -258,7 +261,10 @@ def selftest(path):
     ears = team.ChatEars(anthropic.Anthropic(api_key="not-a-real-key"))
     # the chat's own watcher and its eye (no picture: nothing is asked)
     ears.grabber = screen_rec.windows_area_grab(team.CHAT_AREA)
+    ears.in_front = lambda: screen_rec.window_in_front("no such window")
     assert team.ChatWatch and not ears.listen(None, 0)
+    if sys.platform == "win32":         # (the question itself, where it can be asked)
+        assert ears.in_front() is False
     from eyes import chat
     from PIL import Image
     assert len(chat.read(Image.new("RGB", (1300, 300)))) == chat.ROWS

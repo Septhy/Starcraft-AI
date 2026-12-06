@@ -96,6 +96,18 @@ def windows_grab():
     return make
 
 
+def window_in_front(title):
+    """True if the window in front carries this title (Windows). The
+    chat's own watcher asks before and after each of its pictures, so
+    that it only ever looks at the game: what it sees goes on to the
+    chat's reader."""
+    import ctypes
+    user = ctypes.windll.user32
+    text = ctypes.create_unicode_buffer(200)
+    user.GetWindowTextW(user.GetForegroundWindow(), text, 200)
+    return text.value == title
+
+
 def windows_area_grab(box):
     """A grabber for one part of the main monitor: `box` is (left, top,
     right, bottom) in screen pixels. Like `windows_grab`, it is made in

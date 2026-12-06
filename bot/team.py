@@ -73,6 +73,9 @@ QUEUE = 4                      # looks that may wait for the reader at one time
 RETRIES = 1                    # times a line is asked about again after a call failed
 TROUBLE_EVERY = 60             # seconds between two lines in the log about failed calls
 BLACK = 6                      # a picture nowhere brighter than this is a black capture
+WATCH_FAILS = 20               # looks of the watcher failing one after another (ten
+                               # seconds of them) before it ends and the chat is the
+                               # bot's own pictures' again (PROPOSAL)
 REPEAT_WINDOW = 25             # seconds: the same line seen again is the same line
 SPEND_CAP = 2.00               # dollars per game for reading chat
 # Only Russia's own tags: other countries' bots will have theirs, so a
@@ -734,6 +737,7 @@ class ChatEars:
         self.context = ""               # Russia's latest announcement
         self.places = []                # the map's place names, for mass orders
         self.grabber = None             # makes a grabber of the chat area (the app)
+        self.in_front = None            # says whether the game is the window in front (the app)
         self.watch_every = WATCH_EVERY
         self.watcher = None             # the chat's own watcher, running or stopped
 
@@ -749,7 +753,8 @@ class ChatEars:
             return False
         if not self.watching():
             self.watcher = ChatWatch(self, self.grabber, game_clock,
-                                     every=self.watch_every)
+                                     every=self.watch_every,
+                                     in_front=self.in_front)
             self.watcher.start()
         return True
 
@@ -1108,14 +1113,30 @@ class ChatWatch:
     picture of the chat area (bot/screen_rec.windows_area_grab: a
     grabber may only be used by the thread that made it). A picture
     that comes back black, or a grab that fails, is passed over and the
-    next one taken. Nothing in here is let out to stop the bot."""
+    next one taken. Nothing in here is let out to stop the bot.
+
+    The watcher looks at the game and at nothing else. Its pictures go
+    on to the chat's reader, and it runs beside the bot, which stops
+    only when it next notices that the game has left the front. So with
+    `in_front` given (the app: is the game the window in front?) no
+    picture is taken while another window is in front, and one taken
+    while the game was leaving is thrown away unread. A question that
+    cannot be answered counts as no.
+
+    While the watcher runs, the ears take no picture of the bot's own
+    (ChatEars.listen), so a watcher whose every look fails would leave
+    the bot deaf. After WATCH_FAILS failed looks one after another it
+    ends, says why in the summary, and the bot's own pictures are
+    offered again, as they were before there was a watcher."""
 
     def __init__(self, ears, make_grab, game_clock, every=WATCH_EVERY,
-                 sleep=time.sleep):
+                 sleep=time.sleep, in_front=None):
         self.ears, self.make_grab, self.game_clock = ears, make_grab, game_clock
-        self.every, self.sleep = every, sleep
+        self.every, self.sleep, self.in_front = every, sleep, in_front
         self.on = False
         self.looks, self.black, self.failed = 0, 0, 0
+        self.away = 0                   # looks not taken: the game was not in front
+        self.failing = 0                # looks failed one after another, until now
         self.problem = None
         self._thread = None
 
@@ -1138,27 +1159,44 @@ class ChatWatch:
         text = f"the chat watched by itself: {self.looks} looks"
         if self.black or self.failed:
             text += f", {self.black} black and {self.failed} failed passed over"
+        if self.away:
+            text += f", {self.away} not taken with the game not in front"
         if self.problem:
             text += f", stopped by {self.problem}"
         return text
 
+    def game_in_front(self):
+        return self.in_front is None or bool(self.in_front())
+
     def look(self, grab):
         """One look: True if a picture was offered to the ears."""
         try:
+            if not self.game_in_front():
+                self.away += 1          # another window: no picture is taken
+                self.failing = 0        # (the question was answered)
+                return False
             picture = grab()
+            if not self.game_in_front():
+                self.away += 1          # the game left meanwhile: not looked at
+                self.failing = 0
+                return False
             if picture is None or \
                     max(high for _, high in picture.getextrema()) <= BLACK:
                 self.black += 1         # a black capture: the next one is taken
+                self.failing = 0        # (the grab itself worked)
                 return False
         except Exception:
             self.failed += 1
+            self.failing += 1
             return False
         self.looks += 1
         try:
             self.ears.listen(picture, self.game_clock(), own=True)
         except Exception:
             self.failed += 1
+            self.failing += 1
             return False
+        self.failing = 0
         return True
 
     def _run(self):
@@ -1166,6 +1204,9 @@ class ChatWatch:
             with self.make_grab() as grab:
                 while self.on and not self.ears.dead():
                     self.look(grab)
+                    if self.failing >= WATCH_FAILS:
+                        self.problem = f"{self.failing} looks failed in a row"
+                        break
                     self.sleep(self.every)
         except Exception as e:          # the watcher must never stop the bot
             self.problem = type(e).__name__

@@ -469,6 +469,116 @@ def test_the_watcher_offers_the_chat_and_passes_over_black_pictures():
     assert "2 looks, 2 black and 1 failed passed over" in watch.summary()
 
 
+def test_the_watcher_looks_at_the_game_and_at_nothing_else():
+    """The watcher runs beside the bot, and what it sees goes on to the
+    chat's reader. With another window in front it takes no picture at
+    all; a picture taken while the game was leaving the front is thrown
+    away unread; and a question that cannot be answered counts as no."""
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, clock=lambda: 0.0, background=False)
+    front, grabs = [True], []
+
+    def grab():
+        grabs.append(1)
+        return chat_rows({7: BROWN})
+    watch = team.ChatWatch(ears, None, lambda: 42.0, in_front=lambda: front[0])
+    # another window in front: no picture is taken
+    front[0] = False
+    assert not watch.look(grab)
+    assert grabs == [] and reader.sent == [] and watch.away == 1
+    # the game left while the picture was taken: it is not looked at
+    asked = []
+
+    def leaving():
+        asked.append(1)
+        return len(asked) == 1
+    watch.in_front = leaving
+    assert not watch.look(grab)
+    assert len(grabs) == 1 and reader.sent == []
+    assert (watch.looks, watch.away) == (0, 2)
+    # the question cannot be answered: no picture either
+    watch.in_front = lambda: 1 / 0
+    assert not watch.look(grab)
+    assert len(grabs) == 1 and reader.sent == [] and watch.failed == 1
+    # the game in front, before and after: the chat is read as ever
+    front[0] = True
+    watch.in_front = lambda: front[0]
+    assert watch.look(grab) and len(reader.sent) == 1
+    assert (watch.looks, watch.away, watch.failed) == (1, 2, 1)
+    assert "2 not taken with the game not in front" in watch.summary()
+    # the ears hand the app's question to the watcher they start
+    ears.in_front = lambda: False
+    ears.grabber = lambda: None                     # (never made: no thread is started here)
+    made = []
+    real = team.ChatWatch
+
+    class Watch(real):
+        def start(self):
+            made.append(self)
+    try:
+        team.ChatWatch = Watch
+        ears.watch(lambda: 7.0)
+    finally:
+        team.ChatWatch = real
+    assert made and made[0].in_front is ears.in_front
+    # with no such question (a simulated game) the watcher looks as before
+    plain = real(ears, None, lambda: 42.0)
+    assert plain.game_in_front()
+
+
+def test_a_watcher_whose_looks_all_fail_gives_the_chat_back_to_the_bot():
+    """While the watcher runs the ears take none of the bot's own
+    pictures. A watcher whose every look fails (the question whether
+    the game is in front cannot be answered, or the grab fails each
+    time) would leave the bot deaf: after WATCH_FAILS failed looks one
+    after another it ends, the summary says why, and the bot's own
+    pictures are offered again. A look not taken with another window in
+    front, and a black picture, are no failures."""
+    from contextlib import contextmanager
+    grabs = []
+
+    def grab():
+        grabs.append(1)
+        return chat_rows({7: BROWN})
+
+    @contextmanager
+    def make_grab():
+        yield grab
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, background=False)
+    ears.grabber, ears.watch_every = make_grab, 0.001
+    ears.in_front = lambda: 1 / 0
+    assert ears.watch(lambda: 7.0)
+    end = time.time() + 5.0
+    while ears.watching() and time.time() < end:
+        time.sleep(0.005)
+    assert not ears.watching()
+    assert ears.watcher.failed == team.WATCH_FAILS and grabs == [] and reader.sent == []
+    assert f"stopped by {team.WATCH_FAILS} looks failed in a row" in ears.summary()
+    # the bot's own picture is taken again, as before there was a watcher
+    assert ears.listen(chat_rows({7: BROWN}), 8.0) and len(reader.sent) == 1
+
+    # another window in front, for as long as it may be: no failure
+    ears = team.ChatEars(Reader(NOTHING), clock=lambda: 0.0, background=False)
+    watch = team.ChatWatch(ears, None, lambda: 42.0, in_front=lambda: False)
+    for _ in range(team.WATCH_FAILS + 5):
+        assert not watch.look(grab)
+    assert (watch.failing, watch.failed, watch.away) == (0, 0, team.WATCH_FAILS + 5)
+    # black pictures neither
+    watch = team.ChatWatch(ears, None, lambda: 42.0)
+    for _ in range(team.WATCH_FAILS + 5):
+        assert not watch.look(lambda: Image.new("RGB", (1300, 300)))
+    assert (watch.failing, watch.failed, watch.black) == (0, 0, team.WATCH_FAILS + 5)
+    # and failures with a good look in between do not add up
+
+    def broken():
+        raise OSError("no picture")
+    for _ in range(team.WATCH_FAILS - 1):
+        assert not watch.look(broken)
+    assert watch.failing == team.WATCH_FAILS - 1
+    assert watch.look(grab) and watch.failing == 0
+
+
 def test_the_watcher_s_thread_stops_cleanly_and_never_raises():
     from contextlib import contextmanager
     made, grabs = [], []

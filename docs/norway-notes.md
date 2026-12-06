@@ -3036,7 +3036,9 @@ simulated game that scrolls as the real one does),
 `test_the_hands_never_leave_the_cursor_at_the_edge_whoever_aims`.
 About 320 boxes in the logs held end 2 to 3 pixels from the right
 edge, nearly all Russia's (`bot/trial.py` clamps 3 or 4 pixels from the
-view's side): not changed here.
+view's side): not changed in this step, and changed on 6 December
+(below: the guard is `hands/edge.py` now, and Russia's play runs under
+it).
 
 ### The retake now
 
@@ -3445,11 +3447,24 @@ the recorder's seconds):
    and the app stops it once more when the game is over. If the
    grabber cannot be made the thread ends (the summary at the game's
    end says so) and the loop's own picture is offered again, as
-   before. The watcher does not ask which window is in front: the
-   hands do, and stop the game at their next action if it is not
-   StarCraft, which stops the watcher too. In a simulated game there
-   is no grabber and no thread, and the loop's own picture is offered
-   as before.
+   before. The grabber takes a part of the screen, whatever shows
+   there, and what the watcher sees goes on to the reader. So the
+   watcher looks at the game and at nothing else: the app gives it the
+   question the hands ask before every action (is StarCraft the window
+   in front? `screen_rec.window_in_front`), and it asks before and
+   after each picture. With another window in front no picture is
+   taken; one taken while the game was leaving the front is thrown
+   away unread; a question that cannot be answered counts as no. The
+   summary at the game's end says how many looks were not taken. The
+   hands stop the game at their next action then, which stops the
+   watcher too. While the watcher runs the ears take none of the
+   loop's own pictures, so a watcher whose every look failed would
+   leave the bot deaf: after `WATCH_FAILS` = 20 failed looks one after
+   another (ten seconds; a proposal) it ends, the summary says why,
+   and the loop's own picture is offered again. A look not taken with
+   another window in front, and a black picture, are no failures. In a
+   simulated game there is no grabber, no thread and no such question,
+   and the loop's own picture is offered as before.
 4. *"Something new" is told by the rows* (`ChatEars._fresh`): the
    reader is asked when a line stands in the chat that it has not been
    asked about. A line is known again by its words' marks, a row higher
@@ -3524,3 +3539,38 @@ failures, the watcher and its thread), `tests/test_norway.py`
 `test_a_word_counts_from_when_it_was_written`,
 `test_a_word_is_taken_in_at_the_cut_points_of_the_work_at_home`). The
 pins did not move.
+
+## Trials 72 and 73 (6 December 2026): where the three fixes meet
+
+The three pieces of work above were made apart and put together here.
+Read side by side they needed three more things. None of it has been
+played live.
+
+1. *The gathering waits for the mines' job at the camp.* The mines'
+   job now picks its Vultures and clears the camp a box a turn, with
+   the other jobs' turns in between; a retake of Finland gathers every
+   man standing at the gathering places, the camp among them. A
+   gathering begun between two turns of the camp's clearing would box
+   the men that clearing has still to send, and the clearing would then
+   send men of the new army's keys back to Kiruna. So `_again_due` says
+   no while the mines' job is at "vultures" or "camp", for
+   `MINES_PICK_MOST` = 60 s from the round's start at the most (a
+   proposal; the mines' whole turn, these two stages and the laying,
+   took 7.2 s in trial 73 and 19.8 s in trial 72), so that a mines'
+   job that does not get on cannot hold the retake back. The
+   wait that was there already (for the five to leave the camp) comes
+   after it. Tests: `tests/test_norway_merge72.py`.
+2. *The edge guard is both countries'.* `OffEdge` and `on_minimap`
+   moved, as they were, from `bot/norway.py` to `hands/edge.py` (the
+   owner's rule: what is not about Norway is moved into a module both
+   use, not copied). Russia's `run` puts it round the game's io before
+   anything of its own, so every click, hover and box of Russia's is
+   kept out of the edge zone too, and the log says "edge: a drag at ...
+   given at ..." each time. Russia's own clamps are left as they are;
+   the guard only moves what they let through. Whether the boxes that
+   ended at the edge cost Russia anything in its games is not known:
+   the bench (below) shows how many inputs it moves. Tests:
+   `tests/test_edge.py`.
+3. *The chat's watcher looks at the game only* (the chat's section
+   above, point 3): no picture while another window is in front.
+
