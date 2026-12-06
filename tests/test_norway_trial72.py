@@ -20,13 +20,18 @@ again for a while.
 One real picture (the trial's own frame, cut so that it shows no chat,
 no names and no kills list) and the simulated game whose screen answers
 late (tests/test_norway.py).
+
+The second part: the mines' job in short turns (it took one turn of
+19.8 s, and no pass looked at the screen meanwhile).
 """
 import pytest
 from PIL import Image
 
+from bot import jobs as job_rules
 from bot import norway
 from eyes import live
-from tests.test_norway import (card_of, hud, none_to_box, on_screen, rebuild_world)
+from tests.test_norway import (card_of, hud, none_to_box, on_screen, rebuild_world,
+                               run_jobs)
 
 
 # ------------------------------------------------------- the real picture
@@ -567,3 +572,200 @@ def test_after_a_hitch_the_job_finds_units_selected_and_presses_nothing(monkeypa
     jobs.give_turn(job, ctx)
     assert (len(w.keys), len(w.boxes), len(w.clicks)) == (keys, boxes, clicks)
     assert not st.unfinished_selected and st.left_until < w.t and not st.key_empty
+
+
+# ------------------------------------------------- the mines, in short turns
+# Trial 72: the mines' job took one turn of 19.8 s (the Vultures taken onto
+# their key in 6.5 s, the camp cleared in 13 s) and 6.4 to 7.5 s for each
+# round of mines; trial 73 the same, and with a round of mines after a turn
+# of the Dropships' no pass looked at the screen for twelve seconds: a line
+# of an ally's in the chat came and went unread. Now the work is done a
+# step or two a turn (a box, a Vulture), and no further step is begun once
+# a turn has lasted STEP_UNTIL.
+SHOT, CARD = 0.075, 0.03       # seconds a picture of the whole screen and a look
+                               # at the card take live (hands/win.py; the
+                               # World's own pictures take none)
+
+
+def camp_world(monkeypatch, troops=None):
+    """Norway at home when the new troops have come: nine Vultures in a
+    ring of marines by the camp (as in trial 62), the mines' job waiting
+    for them. Pictures take time here as they do live, besides the
+    hands' time over every box and click."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=0, game=300.0)
+    cx, cy = norway.SPAWN_VIEW
+    if troops is None:
+        troops = [("vulture", cx - 1.2 + 0.8 * (i % 3), cy - 0.8 + 0.8 * (i // 3))
+                  for i in range(9)] + \
+            [("marine", cx - 3.5 + 0.5 * i, cy - 2.6) for i in range(14)] + \
+            [("marine", cx - 3.5 + 0.5 * i, cy + 2.6) for i in range(14)]
+    for kind, x, y in troops:
+        w.units.append(dict(kind=kind, x=x, y=y, busy=0.0, inside=False))
+    shot, card = w.shot, w.card
+
+    def slow_shot(label, keep=True):
+        w.sleep(SHOT)
+        return shot(label, keep)
+
+    def slow_card():
+        w.sleep(CARD)
+        return card()
+    w.shot, w.card = slow_shot, slow_card
+    st.extras, st.mine_stage, st.mine_next = True, "wait", -1e9
+    st.drop_key = "3"
+    jobs.by_name["mines"].state = job_rules.WAITING     # (not over, as the set-up had it)
+    return m, w, st, jobs, ctx
+
+
+def walk_off(w, done):
+    """The men sent to the field leave the camp (the World's units stand
+    where they are whatever they are told): every move order not yet
+    walked takes its marines to its place. `done`: the orders walked."""
+    for k in range(done[0], len(w.orders)):
+        what, who, where = w.orders[k]
+        if what == "move":
+            for i in who:
+                if w.units[i]["kind"] == "marine":
+                    w.units[i]["x"], w.units[i]["y"] = where[0] + 0.01 * i, where[1]
+    done[0] = len(w.orders)
+
+
+def mines_played(w, st, jobs, ctx, most=240.0, between=0.3):
+    """The mines' job given its turns until it is over, with a moment for
+    the other jobs between them: (when it began, how long it took, the
+    stage it left) for every turn that did something."""
+    job, turns, end, walked = jobs.by_name["mines"], [], w.t + most, [0]
+    while st.mine_stage != "done" and w.t < end:
+        began = w.t
+        jobs.give_turn(job, ctx)
+        if w.t - began > 0.01:
+            turns.append((began, w.t - began, st.mine_stage))
+        walk_off(w, walked)
+        w.sleep(between)
+    return turns
+
+
+def camp_marines(w):
+    cy = norway.SPAWN_VIEW[1]
+    return [i for i, u in enumerate(w.units) if u["kind"] == "marine" and abs(u["y"] - cy) < 4
+            and abs(u["x"] - norway.SPAWN_VIEW[0]) < 6]
+
+
+def test_no_turn_of_the_mines_job_is_long(monkeypatch):
+    """The whole of the mines' work, as in trial 72, in turns of three
+    seconds at most (it was one of 19.8 s and rounds of seven): the
+    Vultures taken a box at a time, the camp cleared a box or two at a
+    time, by a look of each turn's own, the mines given a Vulture or two
+    at a time. And all of it is done as before: five Vultures on their
+    key, the ring of marines sent to the field first, every one of them,
+    fifteen mines at fifteen spots round Oslo's beacon, three a
+    Vulture."""
+    m, w, st, jobs, ctx = camp_world(monkeypatch)
+    ring = camp_marines(w)
+    assert len(ring) == 28
+    turns = mines_played(w, st, jobs, ctx)
+    assert st.mine_stage == "done"
+    longest = max(took for _, took, _ in turns)
+    assert longest <= norway.STEP_UNTIL + 1.5 == 3.0, longest
+    assert len(turns) >= 15             # (and it was three long ones)
+    assert w.kinds(st.vulture_key) == ["vulture"] * 5 and st.vulture_count == 5
+    moves = [k for k, o in enumerate(w.orders) if o[0] == "move"
+             and any(i in ring for i in o[1])]
+    first_mine = next(k for k, o in enumerate(w.orders) if o[0] == "mine")
+    assert moves and max(moves) < first_mine
+    assert {i for k in moves for i in w.orders[k][1]} >= set(ring)
+    assert not any(w.units[i]["kind"] == "vulture" for k in moves for i in w.orders[k][1])
+    mines = [o for o in w.orders if o[0] == "mine"]
+    assert len(mines) == 15 and all(len(who) == 1 for what, who, where in mines)
+    assert len({who for what, who, where in mines}) == 5
+    assert len({(round(x, 1), round(y, 1)) for what, who, (x, y) in mines}) == 15
+    for what, who, (x, y) in mines:
+        assert 86 <= x <= 91 and 50 <= y <= 54
+    # the camp's boxes over several turns, and a round of mines over several
+    assert sum(1 for _, _, stage in turns if stage == "camp") >= 3
+    assert sum(1 for _, _, stage in turns if stage == "mines") >= 3 * 3
+    assert any("5 Vultures on key" in l and "28 men seen round them" in l for l in w.lines)
+
+
+def test_the_camp_is_cleared_by_a_look_of_each_turn_s_own(monkeypatch):
+    """The camp's boxes over several turns: every turn looks at the camp
+    again and boxes men it sees then, those who still stand where the
+    pass first saw them and have not been boxed in it. No marine is sent
+    twice in a pass, no box is drawn round men who have walked off, and
+    the wait before the second look is not slept through in a turn (the
+    other jobs have it)."""
+    m, w, st, jobs, ctx = camp_world(monkeypatch)
+    io = ctx.io
+    ring = camp_marines(w)
+    st.vulture_key, st.vulture_count = "5", 5
+    turns, sent, began_all, walked = [], None, w.t, [0]
+    while sent is None and w.t < began_all + 60:
+        began, boxes = w.t, len(w.boxes)
+        sent = norway.clear_camp(io, st, w.t + norway.STEP_UNTIL)
+        turns.append((w.t - began, len(w.boxes) - boxes))
+        walk_off(w, walked)
+        w.sleep(0.3)
+    assert sent == 28 and st.camp_work is None
+    assert max(took for took, _ in turns) <= 3.0
+    assert sum(1 for took, n in turns if n) >= 3        # (the boxes over several turns)
+    assert all(n <= 3 for _, n in turns)
+    # every box held men (none over ground the men had left), and no man
+    # of the ring was sent twice
+    camp = [n for _, n in w.boxes]
+    assert all(camp) and len(camp) <= 2 * norway.CAMP_BOX_MOST
+    moved = [i for o in w.orders if o[0] == "move" for i in o[1] if i in ring]
+    assert sorted(moved) == sorted(ring)
+    # the waits are the other jobs': a call before the second look is due does nothing
+    assert any(took < 0.01 and not n for took, n in turns)
+
+
+def test_a_raised_job_waiting_ends_the_mines_turn_after_one_step(monkeypatch):
+    """The cut points are between a box and the next, a Vulture and the
+    next: with a raised job waiting (home attacked, a rebuild) every turn
+    of the mines ends after one step, and the work is still done whole,
+    a step a turn."""
+    m, w, st, jobs, ctx = camp_world(monkeypatch)
+    monkeypatch.setattr(jobs, "wants_cut", lambda: True)
+    turns = mines_played(w, st, jobs, ctx, between=0.1)
+    assert st.mine_stage == "done"
+    # (the longest single step: the count on the key, four Vultures too
+    # many dropped from it one by one)
+    assert max(took for _, took, _ in turns) <= 2.5
+    mines = [o for o in w.orders if o[0] == "mine"]
+    assert len(mines) == 15 and len({who for what, who, where in mines}) == 5
+    assert w.kinds(st.vulture_key) == ["vulture"] * 5
+    # a Vulture a turn: fifteen turns gave the fifteen mines
+    assert sum(1 for _, _, stage in turns if stage in ("mines", "done")) >= 15
+
+
+def test_the_chat_is_heard_between_the_mines_steps(monkeypatch):
+    """Trial 73: a line of an ally's stood in the chat for six seconds
+    while the mines' job had its turn, and was never read: the chat is
+    read from the picture each pass begins with. With the mines in short
+    turns a pass comes every three seconds or so all the time they are
+    at work (in trial 72 none came for 19.8 s)."""
+    m, w, st, jobs, ctx = camp_world(monkeypatch)
+    heard = []
+    monkeypatch.setattr(norway, "hear", lambda io, mapdata, st_, picture: heard.append(w.t))
+    began, walked = w.t, [0]
+    while st.mine_stage != "done" and w.t < began + 240:
+        run_jobs(w, jobs, ctx, 0.2, names=("chat heard", "mines"), every=0.2)
+        walk_off(w, walked)
+    assert st.mine_stage == "done"
+    gaps = [b - a for a, b in zip(heard, heard[1:])]
+    assert max(gaps) <= norway.STEP_UNTIL + 1.5 + 0.25, max(gaps)
+    assert len([o for o in w.orders if o[0] == "mine"]) == 15
+
+
+def test_no_vultures_among_the_troops_is_found_out_in_short_turns_too(monkeypatch):
+    """Only marines at the camp: every small box is looked into, a few a
+    turn, three times over (SPAWN_TRIES, each SPAWN_RETRY after the one
+    before began), and then the mines are given up; no turn is long (the
+    twenty boxes of one search were one turn)."""
+    cx, cy = norway.SPAWN_VIEW
+    m, w, st, jobs, ctx = camp_world(monkeypatch, [("marine", cx + 0.5 * i, cy) for i in range(6)])
+    turns = mines_played(w, st, jobs, ctx, most=120.0)
+    assert st.mine_stage == "done" and st.spawn_tries == norway.SPAWN_TRIES
+    assert any("no Vultures found" in l for l in w.lines)
+    assert max(took for _, took, _ in turns) <= 3.0 and len(turns) >= 6
+    assert "i" not in w.keys and not [o for o in w.orders if o[0] == "mine"]

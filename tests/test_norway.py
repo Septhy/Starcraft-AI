@@ -2015,7 +2015,10 @@ def test_five_vultures_lay_mines_at_oslo_when_the_new_troops_come(monkeypatch):
     step(w, st, norway.vultures_step, 100)
     assert "i" not in w.keys and st.mine_stage == "wait"    # not before they come
     w.t = norway.SPAWN_AT / trial.COUNTDOWN_RATE + 1
-    step(w, st, norway.vultures_step, 60)
+    # (since trial 72 the mines' work is done a step or two a turn, and this
+    # loop waits half a second after every turn: 75 s here, where the three
+    # long turns took 64 s)
+    step(w, st, norway.vultures_step, 90)
     assert w.kinds(st.vulture_key) == ["vulture"] * 5
     # the ring of marines round them was sent off to Finland first
     moves = [k for k, o in enumerate(w.orders) if o[0] == "move"

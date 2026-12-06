@@ -3137,6 +3137,81 @@ now hide those men too (`none_to_box`), and say so; one of them needs
 3.5 s for an SCV where 1.7 s did (the let-go that finds nothing now
 looks at the screen as well).
 
+### The mines in short turns
+
+Where the mines' job spent its long turns (the logs of trials 72 and
+73):
+
+- Trial 72, 171.02 to 190.81 s, one turn of 19.8 s: `take_vultures`
+  6.5 s (three small boxes, about 1.4 s each, then three Vultures too
+  many dropped from the key), then `clear_camp` 13 s (a look and
+  eight boxes, 0.55 to 1.1 s each; 1.2 s waited; a second look and
+  four boxes). Trial 73 the same: 171.2 to 189.2 s, 18.0 s.
+- Each round of mines (`lay_mines`) 6.4 to 7.5 s, about 1.45 s a
+  Vulture: trial 72 at 203.4, 240.7 and 259.4 s; trial 73 at about
+  193.5, 226.4 and 244.1 s.
+- Trial 73: a turn of "Dropships at home" (239.66 to 244.01 s) and
+  then the third round of mines (244.13 to 251.34 s): no pass began,
+  and so no picture was read for the chat, between about 239.6 and
+  251.9 s. An ally's line stood in the chat from 240.7 to 246.6 s and
+  was never read. The chat is read from the picture a pass begins
+  with, so what counts is how long a whole pass takes.
+
+Now the three are done in steps, and `vultures_step` gives each turn
+`STEP_UNTIL` (the plan's turn, 1.5 s): once a turn has lasted that
+long no further step is begun in it (`turn_spent`, which is also the
+cut point for a raised job: `job_rules.cut`). A step is a box or a
+Vulture, never part of one:
+
+- `take_vultures`: a small box each (`st.spawn_at`, `st.spawn_got`;
+  what a box holds is added to the key at once, so nothing is lost
+  when another job selects something in between), and the count on
+  the key, cut down to five, in a turn of its own. New stage
+  "vultures" between "wait" and the camp.
+- `clear_camp`: a box each (`st.camp_work`). Every turn looks at the
+  camp again and boxes men it sees then: those who still stand where
+  the pass first saw them and have not been boxed in it. The 1.2 s
+  before the second look is not slept through in a turn. New stage
+  "camp".
+- `lay_mines`: a Vulture each (`st.mine_i`, `st.mine_given`), with no
+  mine left on the cursor between two.
+
+Called alone (their tests, with no time given) the three run whole,
+input for input as before.
+
+In the simulated game with the hands' and the pictures' times as
+live: 23 turns where the same work unsplit takes 6, the longest
+2.2 s (the count on the key, four dropped) where it is 7.7 s (a
+round of mines); the camp's turns 1.2 to 1.7 s (a box a turn,
+mostly), the mines' 1.7 s (a Vulture a turn). The price, measured
+there: every turn begins with its own Esc, Esc and look, so the
+mines' turns add up to 38.5 s where they were 32.8 s, and the last
+mine is ordered 82 s after the troops come where it was 71 s (with
+0.3 s between the turns for the other jobs). By trial 72's own times
+(twelve boxes at the camp, 0.86 s for a turn's Esc, Esc and look)
+the camp would take about 17 s of turns where it took 13: an
+estimate, not played.
+
+The other turns over about 5 s in the two logs: "marines" 11.0 and
+12.2 s and "let go" 6.2 s twice (trial 72), all the walk through the
+keys, gone with the leave by eye above. No other job said a turn
+over 5 s. Not said by the chooser, because the job is whole: the
+Finland job's attack turns, about 5.5 s, and "army keyed", about
+14 s, once, before the loop. "Dropships at home" took up to 4.4 s
+(trial 73); its cut points are for a raised job only.
+
+Tests (`tests/test_norway_trial72.py`, the simulated game with
+pictures that take time): no turn over 3 s and all the work done as
+before (five Vultures on the key, every man of the ring sent first,
+fifteen mines at fifteen spots); the camp cleared by a look of each
+turn's own, no man sent twice, no box over ground the men had left;
+a raised job waiting ends every turn after one step; the chat heard
+every three seconds at most while the mines are at work; no Vultures
+among the troops found out in short turns too. One test of
+`tests/test_norway.py` steps the mines for 90 s where it stepped for
+60: it waits half a second after every turn, and there are more
+turns now (75 s there, where the long turns took 64 s).
+
 ### Left as it is, and not sure
 
 - `settled`'s `SETTLE_MOST` counts sleeps only, so a read that sees
@@ -3148,4 +3223,13 @@ looks at the screen as well).
 - Where the game answers later than `ANSWERED`, a key that holds
   units is taken for empty for a minute. The units are selected all
   the same; the tests show the two ways that ends.
+- The mines' reads are still taken after fixed short waits (0.15 s
+  after a box, 0.2 s after the key), not once the screen shows the
+  new selection. That is as it was; only the turns were split.
+- The count on the key is one step whatever it has to drop: with
+  twelve Vultures on the key it would take about 3.5 s (trial 72:
+  three dropped, 1.9 s).
+- "Dropships at home" (up to 4.4 s), the Finland job's attack turns
+  and "army keyed" are not split. A time for each turn at the
+  loading's cut points would move both pinned loadings.
 - None of this has been played live.

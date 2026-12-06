@@ -353,6 +353,12 @@ class State:
         self.drop_board_at, self.drop_boardable = -1e9, True
         self.mine_stage, self.mine_next = "wait", -1e9
         self.mine_round = self.spawn_tries = self.vulture_count = 0
+        # (the mines' work in steps, trial 72: the next of the small boxes
+        # and the Vultures on the key so far; the camp's looks and boxes;
+        # the next Vulture of a round and the orders it has taken)
+        self.spawn_at = self.spawn_got = 0
+        self.spawn_began, self.camp_work = -1e9, None
+        self.mine_i = self.mine_given = 0
         self.at = {}                    # building -> tile where it landed
         # lost buildings rebuilt (step 7b.5): kind -> its Rebuild while one
         # is made; whether the game refused the Starport (no Factory);
@@ -3218,19 +3224,49 @@ def dropships_step(io, mapdata, st, t0):
         st.drop_boardable = True        # (new men may have come)
 
 
-def take_vultures(io, st):
+STEP_UNTIL = job_rules.TURN    # seconds into a turn after which a job made of
+                               # steps (the mines) begins no further step: the
+                               # turn ends there, and the other jobs have theirs
+                               # before the next step (a proposal: the plan's
+                               # turn. A step takes up to 1.5 s, so a turn is
+                               # 3 s at most. Trial 72: one turn of 19.8 s, the
+                               # Vultures taken, the camp cleared; trial 73: no
+                               # look at the screen for 12 s, and an ally's
+                               # line in the chat never read)
+
+
+def turn_spent(io, st, until):
+    """At a break between two steps of a job's turn (between a box and the
+    next, never inside one): True if the turn should end here and the
+    next step be left to the job's next turn: a raised job is waiting
+    (job_rules.cut), or the turn has lasted until `until` (None: the
+    steps run on to the end, as when a step is called alone)."""
+    return job_rules.cut(st) or (until is not None and io.now() >= until)
+
+
+def take_vultures(io, st, until=None):
     """Vultures among the new troops by the camp, onto their key. Small
     boxes over the troops; in a box that holds a Vulture (told by its
     picture) a Ctrl+click on that picture keeps the Vultures of the box
     and drops everyone else, and they are added to the key. No more than
     five stay on it. (Trial 67: the Vulture was centred and Ctrl+clicked
     on the game screen; four aircraft hovering over the camp took the
-    click, and no Vultures were found three times.) How many it holds."""
+    click, and no Vultures were found three times.) How many it holds.
+    In steps (trial 72: 6.5 s in one turn): a small box each, and the
+    count on the key, cut down to five, in a turn of its own. With
+    `until`, no further step is begun once the turn is spent
+    (turn_spent): None then, and the next call goes on from the next box
+    (st.spawn_at, st.spawn_got; each box is a selection of its own, and
+    what it holds is added to the key at once, so nothing is lost when
+    another job selects something in between)."""
     clear_modes(io)
-    view = look(io, *SPAWN_VIEW)
     w, h = SPAWN_BOX
-    got = 0
-    for dx, dy in SPAWN_BOXES:
+    view = None
+    while st.spawn_at < len(SPAWN_BOXES) and st.spawn_got < VULTURES:
+        if view is None:
+            view = look(io, *SPAWN_VIEW)
+        dx, dy = SPAWN_BOXES[st.spawn_at]
+        st.spawn_at += 1
         cx, cy = SPAWN_VIEW[0] + dx, SPAWN_VIEW[1] + dy
         a = on_view(cx - w / 2, cy - h / 2, view)
         z = on_view(cx + w / 2, cy + h / 2, view)
@@ -3241,21 +3277,23 @@ def take_vultures(io, st):
         pic = io.shot("vultures", keep=False)
         n = live.frames_shown(pic)
         idx = live.frames_like(pic, n, "vulture") if n >= 2 else []
-        if not idx:
-            continue
-        if len(idx) < n:
+        only = bool(idx)
+        if idx and len(idx) < n:
             frame_click(io, idx[0], n, held="ctrl")     # the Vultures of the box
             pic = io.shot("vultures", keep=False)
             m = live.frames_shown(pic)
-            if m >= 2 and len(live.frames_like(pic, m, "vulture")) != m:
-                continue                # (not only Vultures: left)
-        io.combo("shift" if got else "ctrl", st.vulture_key)
-        io.sleep(0.08)
-        io.key(st.vulture_key)
-        io.sleep(0.15)
-        got = max(live.frames_shown(io.shot("vultures", keep=False)), 1)
-        if got >= VULTURES:
-            break
+            only = not (m >= 2 and len(live.frames_like(pic, m, "vulture")) != m)
+        if only:                        # (not only Vultures: left)
+            io.combo("shift" if st.spawn_got else "ctrl", st.vulture_key)
+            io.sleep(0.08)
+            io.key(st.vulture_key)
+            io.sleep(0.15)
+            st.spawn_got = max(live.frames_shown(io.shot("vultures", keep=False)), 1)
+        if turn_spent(io, st, until):
+            return None                 # (the next box, or the count: the next turn)
+    if view is not None and until is not None and st.spawn_got:
+        return None                     # (the count on the key: a turn of its own)
+    got, st.spawn_at, st.spawn_got = st.spawn_got, 0, 0
     if not got:
         return 0
     io.key(st.vulture_key)
@@ -3281,41 +3319,75 @@ STOOD = 24                     # screen pixels: seen at the same place in both
 CAMP_CLEAR_WAIT = 4            # seconds the ring is given to open
 
 
-def clear_camp(io, st):
+def stood(p, points):
+    """Whether a man seen at screen point p is at the place of one of
+    `points` (within STOOD pixels: he has not set off)."""
+    return any(abs(p[0] - q[0]) <= STOOD and abs(p[1] - q[1]) <= STOOD for q in points)
+
+
+def clear_camp(io, st, until=None):
     """The men standing at the camp walk to the field in Finland, so that
     the Vultures in their midst can get out (the owner, trial 63). The
     bot looks at the camp and boxes only the men it sees there (trial
     68: nine blind boxes over the whole screen, twice, most of them over
     empty ground); of each box only those who can board are sent, so the
     Vultures, the fighters and the camp's turrets stay. A second look a
-    moment later takes those still standing. How many were sent."""
+    moment later takes those still standing. How many were sent.
+    In steps (trial 72: 13 s in one turn, twelve boxes in two looks): a
+    box each. With `until`, no further box is begun once the turn is
+    spent (turn_spent), and the wait before the second look is not slept
+    through: None then, and the next call goes on (st.camp_work) with a
+    look of its own, so that every box is drawn round men seen a moment
+    before: those of this look's men who still stand where the pass
+    first saw them and have not been boxed in it."""
+    c = st.camp_work
+    if c is None:
+        c = st.camp_work = types.SimpleNamespace(
+            passes=0, before=None, first=None, todo=None, boxed=[], boxes=0,
+            sent=0, next=-1e9)
+    if until is not None and io.now() < c.next:
+        return None                     # (the second look: CAMP_AGAIN after the first)
     clear_modes(io)
-    sent, before = 0, None
-    for again in range(CAMP_PASSES):
+    while True:
         view = look(io, *SPAWN_VIEW)
         camp = io.shot("camp", keep=False)
         if window_closed(io, camp, st):
             camp = io.shot("camp", keep=False)
         men = our_men(st, camp, view)
-        todo = men if before is None else \
-            [p for p in men if any(abs(p[0] - q[0]) <= STOOD and
-                                   abs(p[1] - q[1]) <= STOOD for q in before)]
-        before = men
-        if not todo:
-            break
-        for box in boxes_for(todo)[:CAMP_BOX_MOST]:
+        if c.first is None:             # (the pass's first look)
+            c.first = men
+            todo = c.todo = men if c.before is None else \
+                [p for p in men if stood(p, c.before)]
+            if not todo:
+                break
+        else:                           # (the pass goes on, by a look of this turn)
+            todo = [p for p in men if stood(p, c.todo) and not stood(p, c.boxed)]
+        boxes = boxes_for(todo)[:max(0, CAMP_BOX_MOST - c.boxes)]
+        for k, box in enumerate(boxes):
             count, held = take_boarders(io, pic=boxed(io, box))
             if count:
                 io.click(*live.mm_point(*(st.camp_home or CAMP_HOME)), button="right")
                 io.sleep(0.05)
-                sent += count
+                c.sent += count
             elif held == "nothing that moves":
                 cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
                 st.not_men.append(tile_at(cx, cy, view))
-        if again + 1 < CAMP_PASSES:
-            io.sleep(CAMP_AGAIN)
+            c.boxes += 1
+            c.boxed += [p for p in todo if box[0] <= p[0] <= box[2] and
+                        box[1] <= p[1] <= box[3]]
+            if k + 1 < len(boxes) and turn_spent(io, st, until):
+                return None             # (the pass's other boxes: the next turn)
+        c.passes += 1                   # (the pass is over: all it saw is boxed)
+        if c.passes >= CAMP_PASSES:
+            break
+        c.before, c.first, c.todo, c.boxed, c.boxes = c.first, None, None, [], 0
+        if until is not None:
+            c.next = io.now() + CAMP_AGAIN
+            return None
+        io.sleep(CAMP_AGAIN)
     clear_modes(io)
-    return sent
+    st.camp_work = None
+    return c.sent
 
 
 def one_vulture(io, st, i):
@@ -3334,19 +3406,26 @@ def one_vulture(io, st, i):
     return 1 if i == 0 else 0
 
 
-def lay_mines(io, st, round_no):
+def lay_mines(io, st, round_no, until=None):
     """Each Vulture lays one mine at a spot of its own round Oslo's beacon
     (I, then a click: it drives there and lays it). The beacon is found
     on the screen by its lights and the ring of mines put round where it
     is seen (trial 66: it stood 70 pixels from where the map has it, and
     every click fell on the rocks: "Must target passable terrain"). A
     click the game refuses is tried again further out (the owner). How
-    many orders were taken."""
+    many orders were taken.
+    In steps (trials 72 and 73: 6.4 to 7.5 s a round in one turn): a
+    Vulture each, selected alone by the key and given its mine, with no
+    mine left on the cursor after it. With `until`, the next Vulture is
+    not begun once the turn is spent (turn_spent): None then, and the
+    next call goes on with the next Vulture of the round (st.mine_i,
+    st.mine_given)."""
     clear_modes(io)
-    given = 0
-    for i in range(st.vulture_count):
+    while st.mine_i < st.vulture_count:
+        i = st.mine_i
         if not one_vulture(io, st, i):
             break
+        st.mine_i += 1
         # (the view after the key, and before I: a click on the minimap
         # with a mine on the cursor would lay it there)
         view = look(io, *OSLO_VIEW, wait=0.12)
@@ -3372,16 +3451,27 @@ def lay_mines(io, st, round_no):
                 erred = True            # refused with an error line: further out
                 st.mine_refused += 1
                 continue
-            given += 1
+            st.mine_given += 1
             break
+        if st.mine_i < st.vulture_count and turn_spent(io, st, until):
+            return None                 # (the round's other Vultures: the next turn)
     clear_modes(io)
+    given, st.mine_i, st.mine_given = st.mine_given, 0, 0
     return given
 
 
 def vultures_step(io, mapdata, st, t0):
     """One step of the mines at Oslo: once the reinforcements are out,
-    five Vultures on a key, then three rounds of mines."""
+    five Vultures on a key, then three rounds of mines.
+    No turn of it is long (trial 72: one of 19.8 s, the Vultures taken
+    and the camp cleared in it; a round of mines took 6.4 to 7.5 s): the
+    Vultures are taken a box at a time, the camp cleared a box at a
+    time, the mines given a Vulture at a time, and once a turn has
+    lasted STEP_UNTIL no further step is begun in it (take_vultures,
+    clear_camp, lay_mines). The other jobs have their turns in between:
+    the chat is heard, the reflexes act."""
     now = io.now()
+    until = now + STEP_UNTIL
     if st.mine_stage == "wait":
         if game_seconds(io, st, t0) < SPAWN_AT or now < st.mine_next:
             return
@@ -3391,34 +3481,48 @@ def vultures_step(io, mapdata, st, t0):
             io.log("norway: no free key for the Vultures")
             return
         st.spawn_tries += 1
-        n = take_vultures(io, st)
+        st.spawn_at = st.spawn_got = 0
+        st.spawn_began, st.mine_stage = now, "vultures"
+    if st.mine_stage == "vultures":
+        n = take_vultures(io, st, until)
+        if n is None:
+            return                      # (more boxes, or the count: the next turn)
         if not n:
             io.shot("no-vultures")
+            st.mine_stage = "wait"
             if st.spawn_tries >= SPAWN_TRIES:
                 st.mine_stage = "done"
                 io.log("norway: no Vultures found among the new troops "
                        "(picture 'no-vultures'): no mines")
-            st.mine_next = now + SPAWN_RETRY
+            st.mine_next = st.spawn_began + SPAWN_RETRY
             return
         # the Vultures stand in a ring of marines and cannot get out
         # (the owner, trial 63): the troops round them walk off to Finland
         # first, where they are wanted anyway; then the mines
-        moved = clear_camp(io, st)
-        io.log(f"norway: {n} Vultures on key {st.vulture_key}; the {moved} "
-               f"men seen round them sent to Finland so they can get out")
+        st.mine_stage, st.camp_work = "camp", None
+        if turn_spent(io, st, until):
+            return
+    if st.mine_stage == "camp":
+        moved = clear_camp(io, st, until)
+        if moved is None:
+            return                      # (more boxes, or the second look: later)
+        io.log(f"norway: {st.vulture_count} Vultures on key {st.vulture_key}; the "
+               f"{moved} men seen round them sent to Finland so they can get out")
         st.mine_round, st.mine_stage = 0, "mines"
+        st.mine_i = st.mine_given = 0
         st.mine_next = io.now() + CAMP_CLEAR_WAIT
-    elif st.mine_stage == "mines" and now >= st.mine_next and \
-            st.mine_round == 0:
-        given = lay_mines(io, st, 0)
-        st.mine_round = 1
-        st.mine_next = io.now() + MINE_TRAVEL
-        io.log(f"norway: the Vultures go to lay mines at Oslo")
-        if not given:
-            st.mine_stage = "done"
-            io.log("norway: the Vultures took no mine order (no mines?)")
     elif st.mine_stage == "mines" and now >= st.mine_next:
-        given = lay_mines(io, st, st.mine_round)
+        given = lay_mines(io, st, st.mine_round, until)
+        if given is None:
+            return                      # (the round's other Vultures: the next turn)
+        if st.mine_round == 0:
+            st.mine_round = 1
+            st.mine_next = io.now() + MINE_TRAVEL
+            io.log(f"norway: the Vultures go to lay mines at Oslo")
+            if not given:
+                st.mine_stage = "done"
+                io.log("norway: the Vultures took no mine order (no mines?)")
+            return
         st.mine_round += 1
         st.mine_next = io.now() + MINE_EVERY
         if st.mine_round >= MINE_ROUNDS or not given:
