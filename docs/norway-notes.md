@@ -3567,10 +3567,19 @@ played live.
    anything of its own, so every click, hover and box of Russia's is
    kept out of the edge zone too, and the log says "edge: a drag at ...
    given at ..." each time. Russia's own clamps are left as they are;
-   the guard only moves what they let through. Whether the boxes that
-   ended at the edge cost Russia anything in its games is not known:
-   the bench (below) shows how many inputs it moves. Tests:
-   `tests/test_edge.py`.
+   the guard only moves what they let through (about 320 boxes in the
+   logs held, above). Whether those boxes cost Russia anything in its
+   games is not known. Tests: `tests/test_edge.py`.
 3. *The chat's watcher looks at the game only* (the chat's section
-   above, point 3): no picture while another window is in front.
+   above, point 3): no picture while another window is in front; and
+   a watcher whose looks all fail gives the chat back to the loop's
+   own pictures.
+
+The whole: 811 tests pass. The bench over the 34 recordings held, the
+three new games among them, against the build played (7ece6df): 0
+changed, which says only that what the eyes and the board read is as
+it was; the bench does not play the hands. The build's own test step
+on Windows now runs the new test files too (`tests/test_chat.py`,
+`tests/test_team.py`, `tests/test_edge.py`,
+`tests/test_norway_trial72.py`, `tests/test_norway_merge72.py`).
 
