@@ -6408,12 +6408,29 @@ DEFEND_EVERY = 6               # seconds between orders to the men at home while
 DEFEND_BOXES = 4               # boxes of men at the field in one turn, at most
 
 
+def attack_setting_off(st):
+    """The first attack on Finland still has stages to give: the army is
+    gathering at Kiruna or walking into Finland, and gets an order every
+    few seconds (ARMY_STAGES)."""
+    return st.finland_again_at is None and not st.finland_clear and \
+        st.stage < len(ARMY_STAGES) and job_on(st, "Finland")
+
+
 def _defend_due(c):
     st = c.st
     if st.home_attack is None:
         return False
     if oslo_attacked(st) and not st.oslo_looks and job_on(st, "Oslo look"):
         return False                    # (Oslo is looked at first: step 7b.4)
+    if not oslo_attacked(st) and attack_setting_off(st):
+        # (trial 72: Germany's men came up to Kiruna at 0:21, while the army
+        # gathered there. The defence took the four keys for an order of
+        # its own, a turn of 2.85 s, and the attack at the Finland spot
+        # went out at 25.2 s for 22.7 s; the alarm was over before the
+        # defence's order was given. The army is at Kiruna then, and its
+        # next order is an attack-move through the enemy: the stages are
+        # the defence until the last is given. Oslo's alarm is as it was)
+        return False
     return st.defend_part == "keys" or c.io.now() - st.defend_at >= DEFEND_EVERY
 
 

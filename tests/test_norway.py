@@ -8401,6 +8401,69 @@ def test_an_attack_at_kiruna_is_answered_as_before_without_a_look_at_oslo(monkey
     assert "jobs: Oslo look: waiting -> running (its first turn)" not in w.lines
 
 
+def test_an_alarm_by_kiruna_does_not_take_the_army_from_its_first_attack(monkeypatch):
+    """Trial 72: Germany's men came up to Kiruna at 0:21 while the army
+    gathered there. The defence took the four army keys for an order of
+    its own (a turn of 2.85 s), the alarm was over before that order was
+    given, and the attack at the Finland spot went out at 25.2 s for the
+    22.7 s of the other games. While the first attack still has stages to
+    give, an alarm by Kiruna is not the defence's: the army is there, and
+    its next order is an attack-move through him. After the last stage,
+    in a retake, with Finland failed, and at Oslo, the alarm is answered
+    as it was."""
+    w, st, io, ctx = home_world(monkeypatch, 0.0, where="Kiruna 200")
+    st.home_attack = ("Kiruna 200", KIRUNA_RAID)
+    assert norway._defend_due(ctx)                  # (as built: Finland is clear)
+    st.finland_clear = False
+    for stage in range(len(norway.ARMY_STAGES)):
+        st.stage = stage
+        assert norway.attack_setting_off(st) and not norway._defend_due(ctx)
+    st.stage = len(norway.ARMY_STAGES)              # the last stage is given
+    assert not norway.attack_setting_off(st) and norway._defend_due(ctx)
+    st.stage = 1
+    st.home_attack, st.oslo_looks = ("Oslo 1000", OSLO_RAID), 1
+    assert norway._defend_due(ctx)                  # Oslo's alarm is as it was
+    st.home_attack = ("Kiruna 200", KIRUNA_RAID)
+    st.finland_again_at = 100.0                     # a retake's stages
+    assert norway._defend_due(ctx)
+    st.finland_again_at = None
+    jobs = st.jobs
+    jobs.stop(jobs.by_name["Finland"], job_rules.FAILED, "not taken", ctx, own=False)
+    assert norway._defend_due(ctx)                  # nobody gives the stages any more
+
+
+def test_the_first_attack_goes_out_on_time_with_an_alarm_by_kiruna(monkeypatch):
+    """The same in the opening's small game: with the enemy by Kiruna from
+    0:21 for two seconds, the attack at the Finland spot is ordered when
+    it is without him, and the army keys get no order of the defence."""
+    def spot_order(alarm):
+        game, m, watch, st = setup(monkeypatch)
+        monkeypatch.setattr(norway, "OPENING_TIME", 34)
+        said = []
+        real_log = game.log
+
+        def log(text):
+            said.append((game.t, text))
+            real_log(text)
+        game.log = log
+
+        def sign(c):
+            if alarm and 21.0 <= c.io.now() < 23.3:
+                c.st.home_attack = ("Kiruna 200", (138.0, 22.0))
+                return "the enemy at our buildings by Kiruna"
+            c.st.home_attack = None
+            return None
+        monkeypatch.setitem(norway.SIGNS, "home_attacked", sign)
+        norway.opening(game, watch, m, st, "first")
+        lines = [l for t, l in said]
+        assert any("jobs: situation 'home attacked'" in l for l in lines) == alarm
+        assert not [l for l in lines if l.startswith("norway: home attacked by")]
+        return next(t for t, l in said if l.startswith("norway: the army attacks at")
+                    and l.endswith("(147, 30)"))
+    quiet, alarmed = spot_order(False), spot_order(True)
+    assert abs(alarmed - quiet) < 0.3, (quiet, alarmed)
+
+
 def oslo_flight(monkeypatch, allies=6):
     """A drop on its way to Oslo for our allies' fight there, `allies` of
     the UK's units at Oslo's middle (the drop point) when it set off."""
