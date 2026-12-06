@@ -2976,3 +2976,158 @@ The table's rows say so. Tests: `tests/test_board.py`,
 (bars on two looks running, and on three 2.6 s apart, name nothing; a
 building gone at every look is named at 12 s; a look that shows ours
 starts it again; two looks 12 s apart are not enough).
+
+## Trial 72 (5 December 2026): the retake of Finland
+
+Build 7ece6df. The owner: Norway failed to take Finland, did not
+commit all of its units to retake it, and then stood idle. None of
+what follows has been played live; every number is a proposal.
+
+### What the recording shows
+
+- **The first attack.** Germany's men came north to Kiruna at 0:18 to
+  0:21 while the army gathered there (the minimap: red beside our green
+  south of Kiruna; in trial 73 two red dots further south, gone a
+  second later). The board named it "the enemy at our buildings by
+  Kiruna" at 21.1 s; the defence took the four army keys for an order
+  of its own, a turn of 2.85 s; the alarm was over at 23.3 s, before
+  that order was given at 24.0 s. The attack at the Finland spot went
+  out at 25.2 s (22.6 to 22.8 s in trials 69, 70, 71 and 73). Supply
+  17 at 0:31, 12 at 0:49, 7 at 1:08; the map gave Germany its 24
+  Veteran Infantry at 1:09 and Finland failed at 1:22. **Why the fight
+  was lost is not established.** The 2.5 s are shown; that they lost
+  the fight is a guess, and so is that Germany's men standing further
+  north than in the other games did. The first attack is unchanged but
+  for the alarm (below).
+- **The second gathering** (194.6 to 201.8 s) had eight boxes for the
+  camp and Kiruna together and spent them all at the camp, 3.8 s after
+  the mines' turn had sent "the 68 men" from the camp to Kiruna. Three
+  boxes ended at x = 1916; the cursor rested in the screen's edge and
+  the view ran from tile 114 to tile 228, the map's east end, in 2.6 s.
+  The crowd at Kiruna was never looked at.
+- **The second attack** walked from the Finland spot by plain moves, as
+  the first does; our pixels by Helsinki fell from 67 to 0 in 15 s. From
+  251 to 354 s "the army attacks Germany's buildings in turn" went
+  every 7 s to keys that held nobody: the fail test counted the men
+  waiting at Kiruna as 93 to 151 of ours "in Finland" (the crowd stood
+  wider than the three and a half tiles left out round Kiruna's
+  middle), so the attack was given its whole 150 s.
+- **After the second failure** (355 s) nothing gathered anybody: the
+  job "Finland again" was for once. To the stop at 453 s the crowd at
+  Kiruna, five Light Tanks and four fighters at the camp, and the
+  marines made since stood idle.
+
+### The screen's edge (reference code)
+
+The game scrolls the view while the cursor rests at the screen's edge.
+Measured in the recordings: a cursor at x = 1916 or 1914 moved the
+view, about 80 tiles a second; x = 1899 did not over 0.9 s, twice, nor
+x = 1894 over 21 s; on the left x = 3 moved it and x = 4 never did
+(thirteen boxes), nor a cursor at rest at x = 12. So the zone is 4
+pixels on the left and 6 to 8 on the right. `live.EDGE_ZONE` = 16, with
+`live.in_edge_zone` and `live.off_edge`: `box_round` ends no box in it,
+`box_within` clamps the boxes drawn from tile points, `in_free_area`
+refuses it, and the opening's hands (`OffEdge`) move any click, hover
+or drag that would end there and say so in the log (the minimap lies
+outside the zone). No input of the pinned games lies in it. Tests:
+`test_the_cursor_is_never_left_in_the_screen_s_edge_zone`,
+`test_boxes_at_the_screen_s_edge_do_not_scroll_the_view_away` (a
+simulated game that scrolls as the real one does),
+`test_the_hands_never_leave_the_cursor_at_the_edge_whoever_aims`.
+About 320 boxes in the logs held end 2 to 3 pixels from the right
+edge, nearly all Russia's (`bot/trial.py` clamps 3 or 4 pixels from the
+view's side): not changed here.
+
+### The retake now
+
+- **Every man is gathered** (`gather_army`). The places, the crowd
+  first (`gathering_places`): Kiruna, wherever the camp's men were sent
+  (`st.camp_home`), the camp, the field in Finland, Helsinki, and the
+  places where the map has given Norway men by then
+  (`data/schedule.json`). There is no limit of boxes over all the
+  places (twelve in one look). A box takes a dozen at the most and a
+  crowd hides men: where a box came back full, where a box of mixed
+  kinds kept only some, and where no box was drawn yet, the place is
+  looked at again 2.5 s later, three looks at the most. A man who would
+  be boxed alone is put with the nearest body (`gather_bodies`), since
+  a unit selected alone shows no small picture.
+- **Who goes**: the men who can board, and the Light Tanks (the
+  Vulture's picture) once the mines' five have left the camp
+  (`light_tanks_free`); until then a picture does not say which is
+  which, so the retake waits for the mines' five to go (four seconds
+  after the camp is cleared, 24 at the most). A key the Light Tanks
+  were put on counts as a key with men. Fighters, SCVs and Dropships
+  stay.
+- **Beyond the keys.** The army's keys are its own less those the
+  Vultures, the Dropships and the flights are on or still want
+  (`army_keys_free`: in trial 72 keys 1 to 4). While a key has room a
+  box goes on it and walks to a forming point 8 tiles toward Finland,
+  out of the crowd. When none has room, the box is ordered by itself,
+  the whole way queued with Shift (`retake_way`, `send_way`: the
+  Finland spot, Germany's bunkers that still stand, its turrets, the
+  rest, six points), the keys set off, and every later box follows the
+  same way.
+- **Attack-moves.** In a retake every stage is an attack-move, with the
+  owner's waits; the first attack's stages are as the owner set them.
+- **Tried again.** A new row of the table, "Finland not taken again" (a
+  proposal), starts the job "Finland again" after every failed retake.
+  The job counts the men standing at the gathering places by eye every
+  `AGAIN_LOOK_EVERY` = 20 s (Kiruna and the camp always; the other
+  places only where the minimap shows some of ours) and goes with
+  `AGAIN_ENOUGH` = 24 or more; the first retake too. The regroup of the
+  failure is ordered first, so it does not call back the new army. The
+  allies are told once a go ("Norway: we go at Finland again with N
+  men."), besides the confirmed row's line at each failure.
+- **The fail test** of a retake counts our pixels south of tile row 28
+  only (`ours_in_fight`): Kiruna, the camp and the forming point are
+  north of it. The army keys are read before "the army attacks
+  Germany's buildings in turn" is ordered (`keys_with_men`); keys that
+  show no men are taken off, and with none left (and nobody ordered by
+  his box) the retake fails within two looks, its 40 s and 150 s not
+  waited for.
+- **The alarm by Kiruna in the opening.** While the first attack still
+  has stages to give, an alarm by Kiruna is not the defence's
+  (`attack_setting_off`, `_defend_due`): the army is there and its next
+  order is an attack-move through the enemy. After the last stage, in a
+  retake, and at Oslo the alarm is answered as before. The pinned games
+  did not move.
+
+Tests (`tests/test_norway.py`), in the simulated game whose screen
+answers late:
+`test_a_retake_gathers_every_man_and_the_crowd_at_kiruna_first`,
+`test_men_beyond_the_keys_are_ordered_by_their_box_along_the_whole_way`,
+`test_the_light_tanks_wait_while_the_mines_five_stand_among_them`,
+`test_the_gathering_places_follow_the_map_s_schedule`,
+`test_finland_again_goes_when_enough_men_stand_at_the_gathering_places`,
+`test_a_retake_s_stages_are_attack_moves`,
+`test_a_retake_is_tried_again_whenever_enough_men_have_gathered`,
+`test_a_retake_s_fight_is_counted_south_of_the_gathering_places`,
+`test_an_alarm_by_kiruna_does_not_take_the_army_from_its_first_attack`,
+`test_the_first_attack_goes_out_on_time_with_an_alarm_by_kiruna`.
+No test here uses a real picture of a gathering: none was cut from the
+recordings and blanked of chat and names.
+
+### Not done, and questions for the owner
+
+1. **The fighters stay where they are** (four at the camp in trial 72,
+   and two more from Sweden's factory each round). Should they go with
+   a retake?
+2. While a retake runs (up to 150 s) the marines made meanwhile wait at
+   Kiruna for the next go. Should they follow in groups instead?
+3. Are 24 men and a count every 20 s right? The first retake waits for
+   24 as well.
+4. A unit a box takes alone cannot be named; it goes along unless one
+   of the mines' Vultures could be standing there, so one fighter
+   standing apart may go with the army.
+5. Men ordered by their box are on no key: the stages and the attacks
+   on buildings in turn are not given to them, and the regroup does not
+   call them back (the next gathering looks for them at Helsinki).
+6. The men the map gives in Sweden each round are not gathered.
+7. The Starport never lands when Finland is not taken ("Murmansk"
+   starts only after Finland).
+8. At each failed retake the confirmed row says "Finland not taken.
+   Regrouping at Kiruna." again: with the go's line, two lines a try.
+9. Russia's boxes within 2 to 3 pixels of the right edge (above).
+10. `clear_camp` and `boxes_for` can still draw a box that a panel
+    corner has cut off its men, and mark the ground "not men" (the
+    gathering no longer draws such a box).

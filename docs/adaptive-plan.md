@@ -400,6 +400,17 @@ enemy was ordered to do (his commands, with places) is for foresight
   situation lasts until twelve, and the catch-all acts.)
 - The defence of home and the points where a long job can be cut
   into: phase 3, below (step 7.7).
+- Since trial 72 (5 December 2026; `docs/norway-notes.md`, "Trial 72"):
+  the retake is no longer for once. A new row, "Finland not taken
+  again" (a proposal, acting), starts the job "Finland again" after
+  every failed retake; the job counts the men at the gathering places
+  by eye every 20 s and goes with 24 or more, taking every man (those
+  beyond the army keys ordered by their box along the whole way). A
+  retake's stages are attack-moves, its fight is counted south of the
+  gathering places only, and with nobody left on its keys it ends at
+  once. An alarm by Kiruna while the first attack still has stages to
+  give is left to those stages (the defence does not take the keys).
+  None of this has been played live.
 
 ## Phase 3: the chooser
 
