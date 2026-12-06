@@ -2976,3 +2976,139 @@ The table's rows say so. Tests: `tests/test_board.py`,
 (bars on two looks running, and on three 2.6 s apart, name nothing; a
 building gone at every look is named at 12 s; a look that shows ours
 starts it again; two looks 12 s apart are not enough).
+
+## Trial 73 (5 December 2026): the chat
+
+The owner: "i had to helped norway take Finland but it didn't assisst
+me when i said "gone east" or "@N drop Berlin"". This section is about
+the two orders only (the mines, Finland and the buildings are other
+work). Nothing below has been played.
+
+**What happened** (the recorder's pictures and the bot's log; times are
+the recorder's seconds):
+
+- "gone east" stood in the chat from 240.7 to 247.1 s, six seconds, and
+  is not in the log. The chat was offered to the reader only from the
+  one picture the loop takes at the start of a pass, and that pass ran
+  from 239.6 to 251.3 s (the mines' turn of 7.2 s the longest part of
+  it): its picture was taken a second before the line came, and the
+  next one four seconds after it had gone.
+- "@N drop Berlin" stood from 340.5 to 346.5 s and was read (the log
+  has it at 348.4 s), but as "chat [orange] ...": the reader called
+  the ally's brown name orange, and only brown, teal and purple may
+  give Norway orders. His name had not been seen in an ally's colour
+  before in that game, so the rule of trial 69 (a name once seen in an
+  ally's colour is that ally) did not help either.
+- The reader's test for "something new in the chat" fired at almost
+  every look, for whatever moved in the scene behind; and a reader
+  whose calls fail was silent in the log until it gave up. Norway's
+  log did not end with the reader's summary, as Russia's does.
+
+**What was changed.**
+
+1. *The colour of a name is read off the screen* (`eyes/chat.py`,
+   docs/eyes-notes.md "The chat's rows and the names' colours"): for
+   each of the chat's eight rows, whether a line stands there and the
+   colour of its speaker's name. On the recordings both orders' rows
+   read brown in every picture that shows them (13 of 13, 12 of 12).
+2. *The reader's line is tied to its row.* The picture the reader is
+   shown has a boxed letter beside each row, in no order
+   (`team.lettered`, `ROW_LETTERS`), and the reader gives each line's
+   letter. A line takes the eye's colour (`team.settled`) only where
+   the eye is sure of a player's colour for that row, the letter is a
+   row's, no other line names the same row, the eye sees a line there,
+   and every row in which the eye sees a player's name is named by one
+   line of the answer (a reader that put each line a row too high
+   leaves one unnamed; then the eye overrules nothing in that answer).
+   Everywhere else the reader's own word stands, as before. The log
+   says both when they differ: "chat [brown; read as orange] ...".
+   Russia's "@R" orders take the colour of the line in their row the
+   same way.
+3. *The chat is watched by itself* (`team.ChatWatch`): a thread with
+   its own grabber of the chat area (`screen_rec.windows_area_grab`),
+   a look every half second (`WATCH_EVERY`, a proposal), whatever the
+   loop is doing. A black picture or a failed grab is passed over and
+   counted, and no error of the watcher's is let out to stop the bot.
+   It is started and stopped by the country's `run` (both countries),
+   and the app stops it once more when the game is over. If the
+   grabber cannot be made the thread ends (the summary at the game's
+   end says so) and the loop's own picture is offered again, as
+   before. The watcher does not ask which window is in front: the
+   hands do, and stop the game at their next action if it is not
+   StarCraft, which stops the watcher too. In a simulated game there
+   is no grabber and no thread, and the loop's own picture is offered
+   as before.
+4. *"Something new" is told by the rows* (`ChatEars._fresh`): the
+   reader is asked when a line stands in the chat that it has not been
+   asked about. A line is known again by its words' marks, a row higher
+   too; the same words written twice are two lines; a line a look no
+   longer shows is forgotten at once. Marks that may be the scene (no
+   name, not at the left edge) wait a second and a half between two
+   questions (`LISTEN_EVERY`); a line with a name is asked about at
+   once. Looks wait in a queue of four, and a newer look replaces a
+   waiting one only if it still shows that one's lines; a line whose
+   call failed is asked about once more.
+5. *Failures are told*: the first failed call at once, then one line a
+   minute at most, with the count and the kind of error; an answer cut
+   short is told the same way. Norway's log ends with the reader's
+   summary and the watcher's count of looks.
+6. *The word is known sooner* (`heard`, `cut_here`). Taking in what
+   the reader read needs no picture, so it is done in the chat's own
+   job, at the six cut points of the Dropships' work at home (between
+   two Dropships, between two boxes), and at the start of the drop
+   cycle's turn. An ally's order heard at a cut point, if it can be
+   obeyed at once, ends that turn there: the word comes before any
+   other work on the Dropships, as it already did at a turn's start.
+   A word counts from the look that showed its line, not from when the
+   bot got round to it: the 25 s after "gone east" and the 150 s after
+   which a word lapses are both counted from when it was written (a
+   line older than that when the bot gets to it is said in the log and
+   not obeyed).
+
+Who may give orders is as it was: brown, teal and purple, or a name
+seen in one of them before.
+
+**Checked on the recordings.**
+
+- The watcher replayed over trial 73's pictures (each recorder picture
+  one grab, half a second apart; a stand-in for the reader that names
+  each line's row and calls every name orange, as the reader did):
+  both orders are asked about at the first picture that shows them
+  (240.7 s and 340.5 s), logged as "chat [brown; read as orange]", and
+  set the word to go, each once. Over the whole game nothing else sets
+  it.
+- Questions to the reader, the same replay over four games: 37, 49,
+  136 and 148, where the old test at one look every second and a half
+  would have asked 209, 215, 484 and 589 times: about a quarter.
+- The eye over 14 games: no row called an ally's colour where no ally's
+  line stood (docs/eyes-notes.md).
+
+**What this does not show, and what is not done.**
+
+- How long the reader takes to answer is not known here (no key was
+  used): the question leaves within half a second of the line's
+  appearing; the answer's time comes on top.
+- The reader has not been tried on the lettered picture. If it gives
+  wrong letters the eye overrules nothing and the colours are the
+  reader's own, as before; the log's "read as" lines will show how
+  often the eye had its say.
+- During the mines' turn, the Finland attack and the Oslo jobs there
+  is no cut point, so a word read then is taken in when that turn
+  ends (the mines' turn was 7.2 s in trial 73). An order is then
+  obeyed late by that much; "gone east" loses nothing, since its 25 s
+  count from when it was written.
+- Two looks a second more are taken of the screen (the chat area
+  only). Trial 69's black pictures came in the game with the most
+  looks; whether these add to them is not known. The watcher's count
+  of black pictures is in its summary.
+- Teal and purple names have not been seen in any recording: their
+  colours are proposals (docs/eyes-notes.md).
+
+Tests: `tests/test_chat.py` (the eye), `tests/test_team.py` (the
+lettered picture, the settling of colours, what is new, the queue, the
+failures, the watcher and its thread), `tests/test_norway.py`
+(`test_an_order_is_obeyed_by_the_colour_on_the_screen_not_the_reader_s_word`,
+`test_what_the_reader_read_is_collected_without_a_picture`,
+`test_a_word_counts_from_when_it_was_written`,
+`test_a_word_is_taken_in_at_the_cut_points_of_the_work_at_home`). The
+pins did not move.
