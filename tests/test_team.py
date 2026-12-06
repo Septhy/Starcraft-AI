@@ -1,13 +1,20 @@
 """Talking with the team: announcing hits and doing what the allies say."""
+import base64
 import glob
+import io as _io
 import json
 import os
+import threading
+import time
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
 from bot import team, trial
-from eyes import clock
+from eyes import chat, clock
+from tests.test_chat import (BROWN, GAME, GREEN, NOTHING, RED, SEASON, TEAL,
+                             WHITE, Reader, chat_rows)
 from tests.test_trial import FakeGame
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
@@ -173,12 +180,348 @@ def chat_picture(lines):
     return s.resize((1920, 1080))
 
 
-def test_chat_signature_sees_new_text_only():
-    empty = team.chat_signature(Image.new("RGB", (1920, 1080), (40, 70, 40)))
-    one = team.chat_signature(chat_picture(["Norway: no wait"] * 1))
-    two = team.chat_signature(chat_picture(["Norway: no wait",
-                                            "UK: go balks in 2"]))
-    assert len(empty) == 0 and len(one) >= 3 and len(two ^ one) >= 3
+def letter(k):
+    return team.ROW_LETTERS[k]
+
+
+def test_the_reader_s_picture_has_a_letter_beside_every_row():
+    area = chat_rows({7: BROWN})
+    shown = team.lettered(area)
+    assert shown.size == (team.MARGIN + 1300 - team.AREA_CUT, 300)
+    # the chat itself is as it was, from the cut on, and the rows of the
+    # picture can still be read by the eye where they stand
+    assert shown.crop((team.MARGIN, 0) + shown.size).tobytes() == \
+        area.crop((team.AREA_CUT, 0, 1300, 300)).tobytes()
+    # a light box with dark dots in the margin beside every row, and
+    # nothing between two rows
+    margin = np.asarray(shown.crop((0, 0, team.MARGIN, 300)).convert("L"))
+    for k in range(chat.ROWS):
+        top = chat.row_top(k)
+        assert (margin[top:top + 16] > 200).any() and (margin[top:top + 16] < 30).any()
+        assert not margin[top + 24:top + 30].any()
+    # each letter once, each drawn, and in no order
+    assert len(set(team.ROW_LETTERS)) == chat.ROWS == len(team.ROW_LETTERS)
+    assert set(team.ROW_LETTERS) == set(team.LETTER_DOTS)
+    assert list(team.ROW_LETTERS) != sorted(team.ROW_LETTERS)
+    for part in ("lines", "orders"):
+        item = team.ORDER_SCHEMA["properties"][part]["items"]
+        assert item["properties"]["row"]["enum"] == \
+            sorted(team.ROW_LETTERS) + [team.ROW_UNSURE]
+        assert "row" in item["required"]
+    assert "boxed" in team.CHAT_SYSTEM and '"row"' in team.CHAT_SYSTEM
+
+
+def test_a_line_s_colour_is_the_one_seen_on_the_screen():
+    """Trial 73: the reader called the brown name orange, and the order
+    was dropped. The colour of a name is read off the row's pixels; the
+    reader's own word is kept beside it for the log."""
+    rows = chat.read(chat_rows({5: TEAL, 6: BROWN, 7: RED}))
+    lines, _ = team.settled(rows, {"orders": [], "lines": [
+        {"row": letter(5), "colour": "teal", "text": "Tappe: heat the path"},
+        {"row": letter(6), "colour": "orange", "text": "Pattaka:  take the hat"},
+        {"row": letter(7), "colour": "brown", "text": "Hekta: up at the hut"}]})
+    assert lines == [("teal", "Tappe: heat the path"),
+                     ("brown", "Pattaka: take the hat"),
+                     ("red", "Hekta: up at the hut")]
+    assert [c.read for c, _ in lines] == [None, "orange", "brown"]
+    assert [team.colour_said(c) for c, _ in lines] == \
+        ["teal", "brown; read as orange", "red; read as brown"]
+    assert team.colour_said("green") == "green"
+
+
+def test_the_reader_s_word_for_a_colour_stands_where_the_eye_has_no_say():
+    rows = chat.read(chat_rows({3: SEASON, 4: (None, None, "PAT AT THE HUT", WHITE),
+                                6: BROWN, 7: RED}))
+    def colours(*lines):
+        got, _ = team.settled(rows, {"orders": [], "lines": [
+            {"row": r, "colour": c, "text": "x"} if r is not None else
+            {"colour": c, "text": "x"} for r, c in lines]})
+        return [(str(c), c.read) for c, _ in got]
+    # no row given (an answer of the old kind), the reader unsure of the
+    # row, a letter that is no row's, a row with no line in it
+    assert colours((None, "orange")) == [("orange", None)]
+    assert colours((team.ROW_UNSURE, "orange")) == [("orange", None)]
+    assert colours(("Q", "orange"), ("", "teal")) == [("orange", None), ("teal", None)]
+    assert colours((letter(0), "orange")) == [("orange", None)]
+    # two lines said to stand in one row: neither is tied to it
+    assert colours((letter(6), "orange"), (letter(6), "teal")) == \
+        [("orange", None), ("teal", None)]
+    # a row whose name the eye is not sure of, or that has none
+    assert colours((letter(3), "teal"), (letter(4), "white")) == \
+        [("teal", None), ("white", None)]
+    # the eye cannot be asked (no rows): as before
+    got, _ = team.settled(None, {"orders": [], "lines": [
+        {"row": letter(6), "colour": "orange", "text": "x"}]})
+    assert got == [("orange", "x")]
+    # and where it has: an ally's colour only for the row that shows it
+    assert colours((letter(7), "teal"), (letter(6), "red")) == \
+        [("red", "teal"), ("brown", "red")]
+    assert colours((letter(4), "white"), (letter(7), "teal"), (letter(6), "red"),
+                   (letter(3), "green")) == \
+        [("white", None), ("red", "teal"), ("brown", "red"), ("green", None)]
+
+
+def test_an_answer_that_does_not_fit_the_picture_is_overruled_nowhere():
+    """A reader that puts every line a row too high would give the
+    enemy's line the ally's row. Such an answer leaves a row in which
+    the eye sees a player's name unnamed; then no colour in it is the
+    eye's, and the reader's own words stand as before."""
+    rows = chat.read(chat_rows({6: BROWN, 7: RED}))
+    def colours(*lines):
+        got, _ = team.settled(rows, {"orders": [], "lines": [
+            {"row": r, "colour": c, "text": "x"} for r, c in lines]})
+        return [(str(c), c.read) for c, _ in got]
+    # each line a row too high: the enemy's line is not made brown
+    assert colours((letter(5), "brown"), (letter(6), "red")) == \
+        [("brown", None), ("red", None)]
+    # a row too low (the last one beside no letter)
+    assert colours((letter(7), "brown"), (team.ROW_UNSURE, "red")) == \
+        [("brown", None), ("red", None)]
+    # one of the two lines left out of the answer
+    assert colours((letter(6), "orange")) == [("orange", None)]
+    # the answer that fits: both are the screen's
+    assert colours((letter(6), "orange"), (letter(7), "brown")) == \
+        [("brown", "orange"), ("red", "brown")]
+
+
+def test_an_order_takes_the_colour_of_the_line_it_stands_in():
+    rows = chat.read(chat_rows({5: TEAL, 6: BROWN, 7: RED}))
+    def order(row, colour, said):
+        return {"row": row, "colour": colour, "kind": "stop", "front": "none",
+                "wait_seconds": -1, "until_clock": "", "place": "", "said": said}
+    lines = [{"row": letter(5), "colour": "purple", "text": "Tappe: @R wait"},
+             {"row": letter(6), "colour": "orange", "text": "Pattaka: @R  stop"},
+             {"row": letter(7), "colour": "orange", "text": "Hekta: @R halt"}]
+    def colours(*orders):
+        _, got = team.settled(rows, {"lines": lines, "orders": list(orders)})
+        return [str(o["colour"]) for o in got]
+    # teal's order is teal's, whatever the reader called it; Russia's own
+    # line and the enemy's are theirs
+    assert colours(order(letter(5), "purple", "@R wait"),
+                   order(letter(6), "orange", "@R stop"),
+                   order(letter(7), "orange", "@r HALT")) == ["teal", "brown", "red"]
+    # an order whose words are not in its row's line, or with no row,
+    # keeps the reader's word, as before
+    assert colours(order(letter(6), "orange", "@R go"),
+                   order("?", "orange", "@R stop"),
+                   order(letter(0), "purple", "@R wait")) == \
+        ["orange", "orange", "purple"]
+    # through the ears: only the ally's is taken
+    reader = Reader({"lines": lines, "orders": [
+        order(letter(5), "purple", "@R wait"), order(letter(6), "orange", "@R stop"),
+        order(letter(7), "orange", "@R halt")]})
+    ears = team.ChatEars(reader, clock=lambda: 0.0, background=False)
+    assert ears.listen(chat_rows({5: TEAL, 6: BROWN, 7: RED}), 100)
+    assert [(o.colour, o.said) for o in ears.orders(100)] == [("teal", "@R wait")]
+    assert [(c, t) for _, c, t in ears.lines(100)] == [
+        ("teal", "Tappe: @R wait"), ("brown", "Pattaka: @R stop"),
+        ("red", "Hekta: @R halt")]
+
+
+def test_the_reader_is_asked_when_a_line_is_new_and_not_for_the_scene():
+    now = [0.0]
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, clock=lambda: now[0], background=False)
+
+    def look(rows, after=0.5, **more):
+        now[0] += after
+        return ears.listen(chat_rows(rows, **more), now[0])
+    assert not look({})                             # an empty chat
+    assert look({7: BROWN})                         # a line: asked at once
+    assert not look({7: BROWN})                     # still there
+    assert not look({7: BROWN}, ground=(90, 60, 30))    # the scene moved behind it
+    assert not look({7: BROWN}, whole=True)         # (a picture of the whole screen)
+    assert look({6: BROWN, 7: RED})                 # a second line under it
+    assert not look({5: BROWN, 6: RED})             # both a row higher, nothing new
+    assert not look({5: BROWN, 6: RED})
+    assert len(reader.sent) == 2
+    # the same words said again are a new line
+    assert look({4: BROWN, 5: RED, 7: BROWN})
+    assert not look({4: BROWN, 5: RED, 7: BROWN})
+    # a line gone, then written again: new
+    assert not look({})
+    assert look({7: BROWN})
+    assert len(reader.sent) == 4
+    # the picture the reader was shown is the lettered one, as a PNG
+    sent = reader.sent[-1]["messages"][0]["content"][0]["source"]
+    assert sent["media_type"] == "image/png"
+    shown = Image.open(_io.BytesIO(base64.standard_b64decode(sent["data"])))
+    assert shown.size == team.lettered(chat_rows({})).size
+
+
+def test_two_orders_a_letter_apart_are_two_lines():
+    """The eye calls words a letter apart the same; they are told apart
+    by each being one line on the screen."""
+    now = [0.0]
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, clock=lambda: now[0], background=False)
+    one = ("PATTAKA", GAME["brown"], "TAKE THE HAT UP", WHITE)
+    other = ("PATTAKA", GAME["brown"], "TAKE THE HUT UP", WHITE)
+    assert ears.listen(chat_rows({7: one}), 1)
+    now[0] += 0.5
+    assert ears.listen(chat_rows({6: one, 7: other}), 2)    # both on the screen
+    now[0] += 0.5
+    assert not ears.listen(chat_rows({6: one, 7: other}), 2)
+    now[0] += 0.5
+    assert not ears.listen(chat_rows({}), 3)
+    now[0] += 0.5
+    assert ears.listen(chat_rows({7: other}), 4)            # the first one gone
+
+
+def test_marks_that_may_be_the_scene_wait_their_turn():
+    now = [100.0]
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, clock=lambda: now[0], background=False)
+    assert ears.listen(chat_rows({7: BROWN}), 1)
+    # words with nothing sure before them (the scene's own marks look so)
+    # so soon after a question: not yet; a line with a name: at once
+    now[0] += 0.5
+    assert not ears.listen(chat_rows({6: BROWN, 7: SEASON}), 2)
+    now[0] += 0.5
+    assert ears.listen(chat_rows({5: BROWN, 6: SEASON, 7: RED}), 3)
+    assert len(reader.sent) == 2
+    # and on their own they are asked about once the time is up
+    ears2 = team.ChatEars(reader, clock=lambda: now[0], background=False)
+    assert ears2.listen(chat_rows({7: BROWN}), 1)
+    now[0] += 0.5
+    assert not ears2.listen(chat_rows({6: BROWN, 7: SEASON}), 2)
+    now[0] += team.LISTEN_EVERY
+    assert ears2.listen(chat_rows({6: BROWN, 7: SEASON}), 3)
+    assert not ears2.listen(chat_rows({6: BROWN, 7: SEASON}), 3)
+
+
+def test_a_line_whose_call_failed_is_asked_about_again_and_the_log_is_told():
+    now = [0.0]
+    answer = {"orders": [], "lines": [
+        {"row": letter(7), "colour": "orange", "text": "Pattaka: take the hat"}]}
+    reader = Reader(RuntimeError("no answer"), "max_tokens", answer)
+    ears = team.ChatEars(reader, clock=lambda: now[0], background=False)
+    assert ears.trouble() is None
+    assert ears.listen(chat_rows({7: BROWN}), 10)
+    assert ears.lines(10) == [] and ears.failures == 1
+    # the first failure is told at once, with its kind
+    assert ears.trouble() == \
+        "chat reader: 1 call has failed, the last with RuntimeError"
+    assert ears.trouble() is None
+    # the line still stands: the next look asks again, once
+    now[0] += 0.5
+    assert ears.listen(chat_rows({7: BROWN}), 10)   # (the answer is cut short)
+    now[0] += 0.5
+    assert not ears.listen(chat_rows({7: BROWN}), 11)
+    assert len(reader.sent) == 2 and ears.failures == 1 and ears.failed == 2
+    # the failures after the first: one line a minute at most
+    assert ears.trouble() is None
+    now[0] += team.TROUBLE_EVERY
+    assert ears.trouble() == \
+        "chat reader: 2 calls have failed, the last with stopped: max_tokens"
+    assert ears.trouble() is None
+    assert "2 failed" in ears.summary()
+    # the line written again is read as ever
+    assert not ears.listen(chat_rows({}), 80)
+    assert ears.listen(chat_rows({7: BROWN}), 80)
+    assert [(c, t) for _, c, t in ears.lines(80)] == \
+        [("brown", "Pattaka: take the hat")]
+
+
+def test_looks_waiting_for_the_reader_lose_no_line():
+    """A slow answer: the looks taken meanwhile wait. A newer look takes
+    the place of a waiting one only if it still shows the lines that one
+    was to be asked about."""
+    now = [0.0]
+    ears = team.ChatEars(Reader(NOTHING), clock=lambda: now[0], background=False)
+    ears._busy = True                               # (the reader is out on a call)
+
+    def look(rows):
+        now[0] += 0.5
+        return ears.listen(chat_rows(rows), now[0])
+    assert look({7: BROWN})
+    assert look({6: BROWN, 7: RED})                 # shows both: one look waits
+    assert len(ears._queue) == 1 and len(ears._queue[0].fresh) == 2
+    assert not look({})
+    assert look({7: TEAL})                          # the two have gone: a second look
+    assert [len(waiting.fresh) for waiting in ears._queue] == [2, 1]
+    for k in range(team.QUEUE + 2):                 # never more than a few wait
+        look({})
+        look({7: (BROWN, RED, TEAL)[k % 3]})
+    assert len(ears._queue) == team.QUEUE
+
+
+def test_the_watcher_offers_the_chat_and_passes_over_black_pictures():
+    answer = {"orders": [], "lines": [
+        {"row": letter(7), "colour": "orange", "text": "Pattaka: take the hat"}]}
+    reader = Reader(NOTHING, answer)
+    ears = team.ChatEars(reader, clock=lambda: 0.0, background=False)
+    watch = team.ChatWatch(ears, None, lambda: 42.0)
+    assert not watch.look(lambda: Image.new("RGB", (1300, 300)))    # black
+    assert not watch.look(lambda: None)
+
+    def broken():
+        raise OSError("no picture")
+    assert not watch.look(broken)
+    assert reader.sent == []
+    # white letters over a scene that is black: not a black capture
+    dark = chat_rows({7: (None, None, "UP THE PEAK", WHITE)}, ground=(0, 0, 0))
+    assert watch.look(lambda: dark) and len(reader.sent) == 1
+    assert watch.look(lambda: chat_rows({7: BROWN})) and len(reader.sent) == 2
+    assert (watch.looks, watch.black, watch.failed) == (2, 2, 1)
+    # a line carries the game clock of the look that showed it
+    assert [(when, str(c)) for when, c, _ in ears.lines(50)] == [(42.0, "brown")]
+    assert "2 looks, 2 black and 1 failed passed over" in watch.summary()
+
+
+def test_the_watcher_s_thread_stops_cleanly_and_never_raises():
+    from contextlib import contextmanager
+    made, grabs = [], []
+
+    @contextmanager
+    def make_grab():
+        made.append(threading.current_thread().name)
+
+        def grab():
+            grabs.append(1)
+            if len(grabs) == 2:
+                raise OSError("no picture")
+            return chat_rows({7: BROWN})
+        yield grab
+        made.append("closed")
+
+    def until(test, seconds=5.0):
+        end = time.time() + seconds
+        while not test() and time.time() < end:
+            time.sleep(0.005)
+        return test()
+    reader = Reader(NOTHING)
+    ears = team.ChatEars(reader, background=False)
+    assert not ears.watch(lambda: 7.0) and not ears.watching()  # no grabber: no thread
+    ears.grabber, ears.watch_every = make_grab, 0.005
+    assert ears.watch(lambda: 7.0) and ears.watching()
+    assert until(lambda: len(grabs) >= 4) and len(reader.sent) == 1
+    # while the watcher looks, the bot's own pictures are not taken
+    assert not ears.listen(chat_rows({6: BROWN, 7: RED}), 8.0)
+    assert len(reader.sent) == 1
+    watcher = ears.unwatch()
+    assert not ears.watching() and not watcher.alive()
+    assert made == ["chat-watch", "closed"]         # the grabber is the thread's own
+    assert watcher.failed == 1 and "the chat watched by itself" in ears.summary()
+    assert ears.listen(chat_rows({6: BROWN, 7: RED}), 8.0)      # the bot's again
+
+    # a grabber that cannot be made, a clock that fails: the thread ends
+    # by itself and nothing comes out of it
+    @contextmanager
+    def no_screen():
+        raise OSError("no screen")
+        yield
+    ears.grabber = no_screen
+    assert ears.watch(lambda: 7.0)
+    assert until(lambda: not ears.watching())
+    assert "stopped by OSError" in ears.summary()
+    ears.grabber = make_grab
+    assert ears.watch(lambda: 1 / 0)
+    assert until(lambda: ears.watcher.failed >= 2)
+    assert ears.watching() and ears.unwatch().problem is None
+    # a reader that has given up is not watched for
+    ears.failures = 99
+    assert not ears.watch(lambda: 7.0)
 
 
 anthropic = pytest.importorskip("anthropic")  # (tests below use the API client)

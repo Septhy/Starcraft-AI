@@ -160,9 +160,19 @@ def main(keys_version=False, rel_version=False, back_version=False):
                     if country.get() == "Norway":
                         from bot import norway as play
                     io.log(f"playing {country.get()}")
-                    result = play.run(io, general=advisor,
-                                       save_lessons=memory.save,
-                                       ears=team.make_ears(key))
+                    ears = team.make_ears(key)
+                    if ears is not None:
+                        # the chat is looked at by a thread of the ears'
+                        # own, with its own grabber of the chat area
+                        # (started and stopped by the country's run)
+                        ears.grabber = screen_rec.windows_area_grab(
+                            team.CHAT_AREA)
+                    try:
+                        result = play.run(io, general=advisor,
+                                           save_lessons=memory.save, ears=ears)
+                    finally:
+                        if ears is not None:
+                            ears.unwatch()
                     io.log(f"finished: {result}")
                 except trial.Stopped as e:
                     io.log(f"stopped: {e}")
@@ -245,7 +255,13 @@ def selftest(path):
     from recorder import recorder as rec_mod
     assert screen_rec.ScreenRecording and rec_mod.setup_info
     general.General(anthropic.Anthropic(api_key="not-a-real-key"))
-    team.ChatEars(anthropic.Anthropic(api_key="not-a-real-key"))
+    ears = team.ChatEars(anthropic.Anthropic(api_key="not-a-real-key"))
+    # the chat's own watcher and its eye (no picture: nothing is asked)
+    ears.grabber = screen_rec.windows_area_grab(team.CHAT_AREA)
+    assert team.ChatWatch and not ears.listen(None, 0)
+    from eyes import chat
+    from PIL import Image
+    assert len(chat.read(Image.new("RGB", (1300, 300)))) == chat.ROWS
     trial.load_map()
     from bot import schedule
     assert schedule.load(), "data/schedule.json is not packed in"

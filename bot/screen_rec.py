@@ -94,3 +94,31 @@ def windows_grab():
                                        "BGRX")
             yield grab, mon
     return make
+
+
+def windows_area_grab(box):
+    """A grabber for one part of the main monitor: `box` is (left, top,
+    right, bottom) in screen pixels. Like `windows_grab`, it is made in
+    the thread that uses it, and never grabs while another capture
+    runs. Used by the chat's own watcher (bot/team.ChatWatch), which
+    looks at the chat area alone."""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def make():
+        import mss
+        from PIL import Image
+        l, t, r, b = box
+        with mss.mss() as sct:
+            mon = sct.monitors[1]
+            part = {"left": mon["left"] + l, "top": mon["top"] + t,
+                    "width": r - l, "height": b - t}
+
+            def grab():
+                from hands.grab import LOCK
+                with LOCK:              # (never while the bot itself looks)
+                    shot = sct.grab(part)
+                return Image.frombytes("RGB", shot.size, shot.bgra, "raw",
+                                       "BGRX")
+            yield grab
+    return make

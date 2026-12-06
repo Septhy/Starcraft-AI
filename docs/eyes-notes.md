@@ -19,6 +19,7 @@ recorder's (minutes:seconds into the game).
 | Germany's tanks | a patch of paint on a pale hull, the yellow grille beside it | fitted: 12 of 23, none of 200 other red things. Held out: 9 read, all tanks | the board; Norway's drop zone |
 | Italy's tanks | the same in blue | fitted: 33 of 45, none of 36 other blue things. Held out: 30 read, 28 tanks and two a building with blue panels | the board; Norway's drop zone (as his tanks) |
 | Minerals, supply, the game clock | the digits (`eyes/numbers.py`, `eyes/clock.py`) | in use since the first trials | everything |
+| The chat: which row holds a line, and the colour of its speaker's name | the letters' black shadow, the row's place, the name's colour in the middles of its strokes (`eyes/chat.py`) | 14 recordings, 20,533 pictures: see "The chat's rows and the names' colours" below | whose order a chat line is (both countries' readers) |
 
 "Fitted" is every fourth picture of five games' recordings (1,921
 pictures; trials 43 to 46 of Russia and trial 70 of Norway), with every
@@ -272,6 +273,118 @@ was made surer.
   beside two of his ships, and the faintest ship. Both boards and the
   fleet are tested on the wreck (no ship read on it), and the boards on
   the ships over Berlin.
+
+## The chat's rows and the names' colours (5 December 2026)
+
+Norway's trial 73: an ally wrote "@N drop Berlin"; the reader (the
+model that reads the chat) called his brown name orange, and only
+allies' colours may give orders. In earlier games it had called the
+same brown name red, green and brown in turn. `eyes/chat.py` reads the
+colour off the pixels instead. What it reads, for each of the chat's
+eight rows (`chat.read`):
+
+- whether a line stands there;
+- the colour of its speaker's name: one of brown, orange, teal, purple,
+  red, blue, yellow; "none" when the line surely has no name (the
+  scenario's lines, a whisper); or not sure (None);
+- where its words' marks are (`words`), by which the same line is
+  known again a look later or a row higher (`chat.same`).
+
+What the game draws, measured on the recordings held (1920 x 1080):
+
+- Eight fixed rows low on the left of the game view: the capital
+  letters' tops at y = 367 + 36 k (k = 0 to 7), the text from x = 21 to
+  26, the letters 16 to 20 pixels high. The newest line is the lowest;
+  a line stands about six seconds.
+- A player's line is "Name: words", the name and colon in the player's
+  colour, the words white (to everyone) or green (to allies). The
+  scenario's lines are one colour (white; the season's green, and it
+  starts at x = 292; the game's own warnings yellow) and have no name.
+  A whisper from outside the game is yellow from end to end.
+- Every letter has a black shadow two pixels down and two right. A lit
+  pixel with a black one at (+2, +2) is a "mark".
+- Colours. On one lossless picture the scenario's white is exactly
+  (222, 222, 255) and the shadow (8, 6, 4). On the recorder's pictures
+  (JPEG, which washes the colour out of thin strokes): white about
+  (215, 210, 225); green about (70, 220, 80); the whisper's yellow
+  about (236, 244, 142); Norway's orange name about (215, 165, 82),
+  hue 36 to 44 (the game's orange is 248, 140, 20); Russia's brown name
+  about (100, 64, 45), hue 8 to 31, never brighter than 111 (the game's
+  brown is 112, 48, 20).
+
+How a name is told from the scene. The scene behind the chat is full
+of marks too, in every colour: Norway's orange shoulder pads, the brown
+ground, the edges of buildings. So:
+
+- a line is only a run of white, green or yellow marks close together
+  in the row's band (four cells of four pixels at the least, 25 marks),
+  with few of the kind in the empty gaps just above and below the band;
+- a name is only what stands between the left edge and those words: in
+  the brightest two fifths of its marks (the strokes' middles) seven in
+  ten of one player's colour and no more than one in ten of another's;
+  starting within 8 pixels of the text's left edge; reaching to within
+  30 pixels of the words with no break wider than 20; and again few
+  marks in the gaps above and below;
+- brown shares its hue with red and with orange, and is told from both
+  by brightness (brown never above 150, they never below 160). The dim
+  edge of an orange stroke is "brown" by its colour, which is why only
+  the strokes' middles are asked.
+
+Where any of this does not hold, the eye is not sure and the reader's
+own word for the colour is used, as before.
+
+Measured (the eye run over every recorder picture of 14 games, five of
+Norway and nine of Russia, 20,533 pictures; `chat.read` takes about
+10 ms a look):
+
+| Read as | Rows | What they were |
+|---|---|---|
+| brown, Norway's games | 105 | the ally's lines (nine lines in three games), each for its six seconds, in the bottom row or the one above |
+| orange, Norway's games | 106 | Norway's own lines |
+| brown, Russia's games | 803 | Russia's own lines |
+| yellow | 2 | one of the game's own warnings, yellow from end to end, in two pictures (see below) |
+| teal, purple, red, blue | 0 | none was written in any game held |
+
+- Trial 73's two orders: brown in 13 of the 13 pictures that show the
+  first (bottom row, then a row higher) and in 12 of the 12 that show
+  the second. Norway's own line in trial 72 at 0:30: orange in 12 of
+  12.
+- No row was called an ally's colour where no ally's line stood: none
+  of brown, teal or purple outside the ally's nine lines in Norway's
+  games, none of teal, purple or orange in Russia's. For trials 72 and
+  73 and two of Russia's games a picture of each run of named rows was
+  looked at; for the others the rows were checked by where they stand
+  (the bottom row, the words starting where that name ends, six
+  seconds) and against the lines in the games' logs.
+- The one miss: a warning of the game's, all yellow, was called a
+  yellow name in two pictures, because marks of the scene to its right
+  were taken for its words. Yellow is no ally's colour for either
+  country. A scenario line that began in an ally's colour and went on
+  in white would be read as that ally's name; no such line is in any
+  game held.
+- Marks of the scene taken for a line without a name (not for a name):
+  in about one picture in ten somewhere in the eight rows. They cost a
+  question to the reader and nothing else.
+
+What this does not show:
+
+- **Not played live.** The bot's own grabs are lossless, where the
+  colours are the game's own; the boxes hold both those and the
+  recorder's, but only the recorder's were measured.
+- **Teal, purple, red and blue are proposals** from the game's player
+  colours (44, 180, 148; 136, 64, 156; 244, 4, 4; 12, 72, 204): no name
+  in them is in any recording. A recording with the UK or France
+  writing a line would settle teal and purple, the allies' colours that
+  matter.
+- A line of one or two letters is not seen as a line (too few marks to
+  tell from the scene), and a name under a busy scene is "not sure".
+- The scenario's lines are known as white, green and yellow only; one
+  in another colour would not be seen as a line by the eye (the reader
+  still reads it when it is asked about the chat for another reason).
+
+Tests: `tests/test_chat.py`, on lines the test draws itself (letters
+of dots in the measured colours, with the shadow): no recording, no
+name and no chat of a game is in them.
 
 ## Seen in the recordings, not yet read
 
