@@ -42,6 +42,7 @@ import re
 import types
 
 from eyes import foes, live, numbers
+from hands.edge import OffEdge
 from bot import board as situation
 from bot import reflexes as reflex_rules
 from bot import trade as trades
@@ -8029,6 +8030,13 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         return {"trained": 0, "gathered": 0, "hits": []}
     t0, st = io.now(), State()
     st.general, st.t0 = general, t0
+    # the cursor is never left in the screen's edge zone, where the game
+    # scrolls the view away under the boxes that follow (Norway's trial
+    # 72; in the recordings held some 320 of Russia's boxes ended two or
+    # three pixels from the right edge, and the view moved wherever two
+    # pictures can show it): a click or a box aimed there is given at the
+    # nearest point out of it, and the log says so (hands/edge.py)
+    io = OffEdge(io)
     io = AirCounting(io, st)            # every order to the fleet counted
     air_stats(io, st)
     raw = io

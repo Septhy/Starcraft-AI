@@ -31,6 +31,7 @@ Russia bot's (bot/trial.py); nothing of Russia's play is changed.
 import types
 
 from eyes import foes, live
+from hands.edge import OffEdge, on_minimap
 from bot import board as situation
 from bot import jobs as job_rules
 from bot import reflexes as reflex_rules
@@ -6335,6 +6336,11 @@ AGAIN_LOOK_EVERY = 20          # seconds between two counts of the men at the
                                # gathering places (a proposal: a count is a look
                                # at each place, about 0.4 s each; the Barracks
                                # makes five marines in that time at the most)
+MINES_PICK_MOST = 60           # seconds a gathering waits at the most for the
+                               # mines' job to pick its Vultures and clear the
+                               # camp (a proposal: 19.8 s in one turn in trial
+                               # 72; in steps, with the other jobs' turns in
+                               # between, about 30 s; never for ever)
 AGAIN_LOOKS = 3                # looks at one gathering place in a gathering,
                                # at the most: the second and third take those
                                # still standing where a box came back full (a
@@ -6686,6 +6692,14 @@ def _again_due(c):
     if regroup is not None and regroup.on and not regroup.ended():
         # (the regroup of the failure first: it calls back the keys of the
         # attack that failed, and must not find a new army on them)
+        return False
+    if st.extras and st.mine_stage in ("vultures", "camp") and \
+            io.now() < st.spawn_began + MINES_PICK_MOST:
+        # (the mines' five are being picked and the camp's men sent off, a
+        # box a turn now, with the other jobs' turns in between: a gathering
+        # begun between two of those turns would box the men the camp's
+        # clearing has still to send, and that clearing would then send
+        # men of the new army's keys back to Kiruna)
         return False
     if st.extras and st.mine_stage == "mines" and st.mine_round == 0 and \
             io.now() < st.mine_next + AGAIN_LOOK_EVERY:
@@ -7366,57 +7380,6 @@ def guarded(st, now):
 ANSWERED = 0.7                 # seconds after a box, a number key or a click
                                # by which the screen is taken to show what it
                                # selected (the game answered 0.55 s late in play)
-
-
-def on_minimap(x, y):
-    """A screen point on the minimap (inside the panel, bottom left)."""
-    return live.MM_X0 - 1 <= x <= live.MM_X0 + 128 * live.MM_SX + 1 and \
-        live.MM_Y0 - 1 <= y <= live.MM_Y0 + 96 * live.MM_SY + 1
-
-
-class OffEdge:
-    """The game's io with the cursor never left in the screen's edge zone
-    (live.EDGE_ZONE: there the game scrolls the view for as long as the
-    cursor stays, and it stays where a click or a box ended until the
-    next one; trial 72). Whoever aims is to keep out of the zone itself
-    (box_round, box_within, in_free_area); this is the last guard, under
-    every job and every faction's play: a click, a box or a hover with a
-    point in the zone is given at the nearest point out of it, and the
-    log says so, so that whoever aimed there is found. A point on the
-    minimap is left where it is: moved, it would be another place on the
-    map, and the minimap begins 13 pixels from the screen's left edge,
-    where the cursor at rest did not move the view (trial 69, at 12
-    pixels, twice). Nothing else is changed: every other input goes
-    through as it came."""
-
-    # the inputs that take screen points: where the first x is among
-    # their arguments, and how many points follow one another
-    POINTS = {"click": (0, 1), "hover": (0, 1), "click_with": (1, 1),
-              "drag": (0, 2), "drag_with": (1, 2)}
-
-    def __init__(self, io):
-        object.__setattr__(self, "io", io)
-
-    def __setattr__(self, name, value):
-        setattr(self.io, name, value)   # (it is the game's io, but for the edge)
-
-    def __getattr__(self, name):
-        real = getattr(self.io, name)   # (an io without it has none here either)
-        if name not in self.POINTS:
-            return real
-        first, points = self.POINTS[name]
-
-        def give(*a, **kw):
-            a = list(a)
-            for i in range(first, min(first + 2 * points, len(a) - 1), 2):
-                x, y = a[i], a[i + 1]
-                if live.in_edge_zone(x, y) and not on_minimap(x, y):
-                    a[i], a[i + 1] = live.off_edge(x, y)
-                    self.io.log(f"edge: a {name} at {int(x)}, {int(y)} would leave "
-                                f"the cursor in the screen's edge zone: given at "
-                                f"{int(a[i])}, {int(a[i + 1])}")
-            return real(*a, **kw)
-        return give
 
 
 class NoCancel:
