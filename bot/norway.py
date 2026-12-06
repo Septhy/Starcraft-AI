@@ -257,6 +257,13 @@ class State:
         # the signs' memory
         self.barracks_home, self.camp_home = False, None
         self.again_at, self.finland_again_at, self.again_px = 1e9, None, 0
+        self.again_look = -1e9          # when the gathering places were last counted
+        self.again_seen = None          # the count last written in the log
+        self.again_goes = 0             # attacks on Finland after the first
+        self.again_started = 0          # the go of the job "Finland" a retake started
+        self.again_empty = False        # a retake's army keys read: no men on them
+        self.again_loose = 0            # men of a retake ordered by their box (on no key)
+        self.army_tanks = set()         # army keys a retake put Light Tanks on
         self.finland_lost = situation.Fact(False)
         self.finland_seen_at, self.finland_words = -1e9, None
         self.no_building = {}           # reads in a row that showed no building
@@ -2473,9 +2480,9 @@ def box_round(points):
     return (x0, y0, x1, y1)
 
 
-def boxes_for(points, per=BOX_MEN, reach=BOX_REACH):
-    """Boxes round the men seen, and only there: neighbours together, ten
-    to a box at most."""
+def bodies_for(points, per=BOX_MEN, reach=BOX_REACH):
+    """The men seen (screen points) as bodies of neighbours, `per` to a
+    body at most."""
     left = sorted(points)
     out = []
     while left:
@@ -2485,8 +2492,14 @@ def boxes_for(points, per=BOX_MEN, reach=BOX_REACH):
                       key=lambda p: (p[0] - seed[0]) ** 2 + (p[1] - seed[1]) ** 2)[:per]
         for p in near:
             left.remove(p)
-        out.append(box_round(near))
+        out.append(near)
     return out
+
+
+def boxes_for(points, per=BOX_MEN, reach=BOX_REACH):
+    """Boxes round the men seen, and only there: neighbours together, ten
+    to a box at most."""
+    return [box_round(body) for body in bodies_for(points, per, reach)]
 
 
 def overlap(a, b):
@@ -2523,7 +2536,7 @@ def group_for(ship, free, used, per=BOX_MEN, want=None):
     return best
 
 
-def take_boarders(io, alone=True, pic=None, room=None):
+def take_boarders(io, alone=True, pic=None, room=None, also=()):
     """What a box took, cut down to those who can go aboard a Dropship:
     every small picture is named, and fighters, Dropships, SCVs, Vultures
     and anything unknown are dropped (one or two by Shift+click each;
@@ -2531,7 +2544,9 @@ def take_boarders(io, alone=True, pic=None, room=None):
     kind). With `room` (the seats left in the Dropship), a kind that
     needs more seats than that is dropped too: a tank takes four (trial
     71). How many are left selected, and what the box held. `pic`: the
-    screen after the box, once it has settled."""
+    screen after the box, once it has settled. `also`: kinds kept besides
+    the boarders (an attack on foot takes the Light Tanks, whose picture
+    is the Vulture's, as well)."""
     if pic is None:
         pic = io.shot("box", keep=False)
     n = live.frames_shown(pic)
@@ -2545,7 +2560,7 @@ def take_boarders(io, alone=True, pic=None, room=None):
             return 0, "an SCV"
         return (1 if alone else 0), "one unit"
     kinds = live.frame_kinds(pic, n)
-    good = [i for i, k in enumerate(kinds) if k in BOARDERS and
+    good = [i for i, k in enumerate(kinds) if (k in BOARDERS or k in also) and
             (room is None or live.SEATS.get(k, 1) <= room)]
     bad = [i for i in range(n) if i not in good]
     held = ", ".join(f"{sum(k == name for k in kinds)} {name or 'unknown'}"
@@ -4770,6 +4785,10 @@ def army_into_finland(io, watch, mapdata, st, picture):
     now = io.now()
     if st.stage < len(ARMY_STAGES):
         xy, attack, wait = ARMY_STAGES[st.stage]
+        if st.finland_again_at is not None:
+            attack = True               # (a retake: Germany's men are out in the
+                                        # open from 1:07, and a plain move walks
+                                        # past them under their fire; trial 72)
         if now - st.stage_at < wait:
             return 0
         # (trial 42: waiting for most of the army at Kiruna held the
@@ -4805,6 +4824,8 @@ def army_into_finland(io, watch, mapdata, st, picture):
     red = finland_red(watch, picture)
     if not red:
         return 0
+    if st.finland_again_at is not None and not keys_with_men(io, st):
+        return 0                        # (a retake: nobody is left on the keys)
     body = max(live.clusters(red, 4, 4), key=len)
     xy = live.from_drawn(sum(p[0] for p in body) / len(body),
                          sum(p[1] for p in body) / len(body))
@@ -4901,6 +4922,11 @@ def clear_buildings(io, watch, mapdata, st, picture):
     if st.chain and st.chain[0] == chain[0] and \
             io.now() - st.chain_at < CHAIN_REFRESH:
         return 0                        # still on its way along the chain
+    if st.finland_again_at is not None and not keys_with_men(io, st):
+        return 0                        # (a retake: only keys that show men are
+                                        # ordered, and none does; trial 72: for
+                                        # 100 s the chain went to keys that held
+                                        # nobody)
     st.chain, st.chain_at = chain, io.now()
     # with the bunkers down nothing there shoots back at men on foot: the
     # keys share the turrets out, each starting on a different one, so they
@@ -5160,7 +5186,8 @@ def norway_jobs(io, st):
                       "it did not lift (given up)")),
         J("Command Center landing", _cc_land, applies=_cc_land_due, whole=True,
           done=flag(lambda s: "Command Center" in s.landed, "down by Kiruna")),
-        J("Finland again", _again, applies=_again_due, once=True, whole=True, on=False),
+        J("Finland again", _again, applies=_again_due, done=_again_done,
+          whole=True, on=False),
         J("Finland", _finland, applies=_finland_due, whole=True,
           done=flag(lambda s: s.finland_clear, "Finland cleared"),
           failed=finland_not_taken),
@@ -5575,7 +5602,6 @@ AGAIN_MEN = 8                  # infantry a schedule entry must give to count
 AGAIN_FEW_AFTER = 40           # clock seconds after a second attack sets off
                                # before "few of ours" counts
 AGAIN_MOST = 150               # clock seconds a second attack is given
-AGAIN_BOXES = 8                # boxes of men keyed for it at most
 PORT_TRIES_MOST = 20           # attacks on Russia's Starport before Murmansk fails
 LOST_READS = 3                 # reads in a row that showed no building where
                                # it should be (its key, or a click on its place):
@@ -5627,6 +5653,17 @@ def ours_in_finland(c):
     return ours_at(c, FINLAND, (KIRUNA, CAMP))
 
 
+def ours_in_fight(c):
+    """Our men in the fight of a retake, by the minimap: those in
+    Finland's box south of FIGHT_NORTH, less our buildings. Whoever waits
+    at Kiruna, at the camp or at the forming point is not in the fight,
+    however wide the crowd stands (trial 72: 68 men at Kiruna were 93 to
+    151 pixels "in Finland", three and a half tiles round Kiruna's middle
+    left out, and a retake that had nobody left was given its 150 s)."""
+    l, t, r, b = FINLAND
+    return ours_at(c, (l, max(t, FIGHT_NORTH), r, b))
+
+
 # -- signs (named in the table)
 def finland_not_taken(c):
     """Finland is not taken: past the map's deadline for Helsinki and a
@@ -5634,19 +5671,28 @@ def finland_not_taken(c):
     there (or past 2:30, whatever is left); two looks that agree. Read
     off the pass's picture once (the job's test and the table's sign
     ask the same). Ours are the men in the fight (ours_in_finland). A
-    second attack: from 40 s after it set off, and failed on time 150 s
-    after."""
+    retake: from 40 s after it set off, and failed on time 150 s after;
+    ours are then those south of the gathering places only
+    (ours_in_fight), and with its army keys read and found to hold
+    nobody (st.again_empty), and nobody ordered by his box, the 40 s are
+    not waited for."""
     st = c.st
     if st.finland_clear or st.clock is None or c.picture is None or c.watch is None:
         return None
     clock = st.clock.time()
     again = st.finland_again_at
-    if clock < (FINLAND_DEADLINE + FINLAND_GRACE if again is None else again + AGAIN_FEW_AFTER):
+    if again is None:
+        start = FINLAND_DEADLINE + FINLAND_GRACE
+    else:
+        # (men ordered by their box are given the time to walk in)
+        start = again + (0 if st.again_empty and not st.again_loose
+                         else AGAIN_FEW_AFTER)
+    if clock < start:
         return None
     if st.finland_seen_at != st.picture_at:
         st.finland_seen_at = st.picture_at
         red = finland_red(c.watch, c.picture)
-        ours = ours_in_finland(c)
+        ours = ours_in_finland(c) if again is None else ours_in_fight(c)
         base = st.army_px if again is None else st.again_px
         few = ours <= FINLAND_FEW * max(base, 1)
         last = FINLAND_LAST if again is None else again + AGAIN_MOST
@@ -5654,10 +5700,20 @@ def finland_not_taken(c):
         if red and (few or clock >= last):
             words = (f"{len(red)} of Germany's pixels in Finland at {_clock_words(clock)}, "
                      f"{ours} of ours there" +
-                     (f" ({base} at the start)" if few else f", past {_clock_words(last)}"))
+                     (f" ({base} at the start)" if few else f", past {_clock_words(last)}") +
+                     (", no men on the army keys" if again is not None and st.again_empty
+                      else ""))
             st.finland_words = words
         st.finland_lost.offer(bool(words), c.io.now())
     return st.finland_words if st.finland_lost.value else None
+
+
+def finland_retake_failed(c):
+    """An attack on Finland after the first has failed (the sign of
+    "Finland not taken", with a retake under way)."""
+    if c.st.finland_again_at is None:
+        return None
+    return finland_not_taken(c)
 
 
 def finland_taken_late(c):
@@ -5747,6 +5803,7 @@ def home_attacked(c):
 
 
 SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
+         "finland_retake_failed": finland_retake_failed,
          "starport_lost": starport_lost, "barracks_lost": barracks_lost,
          "cc_lost": cc_lost,
          "dropships_not_back": dropships_not_back, "home_attacked": home_attacked}
@@ -5800,23 +5857,24 @@ def next_reinforcements(st):
 
 
 # -- jobs only an answer starts
-def men_selected(pic):
+def men_selected(pic, also=()):
     """How many men a picture shows selected: one unit alone if it has
     Attack and is not an SCV; several by their pictures, those who can
     board (marines, Rifle and Elite Soldiers, tanks), with Attack shown
     (one Dropship alone shows its passengers' pictures, and has no
     Attack). SCVs, Dropships, fighters, Vultures and pictures not known
-    are not men."""
+    are not men; `also`: kinds that count besides (the Light Tanks, the
+    Vulture's picture, on a key of a retake they were put on)."""
     n = live.frames_shown(pic)
     if n < 2:
         return 1 if live.move_shown(pic) and live.attack_shown(pic) and \
             not live.scv_selected(pic) else 0
     if not live.attack_shown(pic):
         return 0
-    return sum(1 for k in live.frame_kinds(pic, n) if k in BOARDERS)
+    return sum(1 for k in live.frame_kinds(pic, n) if k in BOARDERS or k in also)
 
 
-def men_on_key(io, key, ordered=None):
+def men_on_key(io, key, ordered=None, also=()):
     """An army key pressed, and the screen read once it shows the new
     selection: how many men it shows (0: none), and the panel. A key
     whose men are all dead holds nothing, and the game then leaves the
@@ -5830,7 +5888,13 @@ def men_on_key(io, key, ordered=None):
     panel = panel_of(pic)
     if ordered is not None and not panel_differs(ordered, panel):
         return 0, panel
-    return men_selected(pic), panel
+    return men_selected(pic, also), panel
+
+
+def key_also(st, key):
+    """The kinds that count as men on an army key besides those who can
+    board: the Light Tanks, on a key a retake put some on."""
+    return ("vulture",) if key in st.army_tanks else ()
 
 
 def _regroup(c):
@@ -5838,12 +5902,13 @@ def _regroup(c):
     Kiruna (only keys that still show men are ordered), and the
     Barracks, if still in the air, back out of reach by the camp."""
     io, st = c.io, c.st
+    st.again_look = io.now()            # (a retake's count waits for them to be back)
     clear_modes(io)
     xy = live.minimap_point(KIRUNA[0] * T, KIRUNA[1] * T)
     men = keys = 0
     ordered = None
     for key in st.army_keys:
-        n, panel = men_on_key(io, key, ordered)
+        n, panel = men_on_key(io, key, ordered, key_also(st, key))
         if not n:
             continue
         io.click(*xy, button="right")
@@ -5866,68 +5931,464 @@ def _regroup(c):
            f"{len(st.army_keys)} army keys walk back to Kiruna" + barracks)
 
 
-def _again_due(c):
-    return game_seconds(c.io, c.st, c.t0) >= c.st.again_at
+# ------------------------------------------ the retake of Finland (trial 72)
+# Trial 72 (build 7ece6df), and what the owner said of it: Norway failed
+# to take Finland, did not commit all of its units to retake it, and then
+# stood idle. Found in the recording:
+# - the second gathering had eight boxes for the camp and Kiruna together
+#   and spent them all at the camp; three of them ended in the screen's
+#   edge zone, the view ran off east (live.EDGE_ZONE), and three of the
+#   four keys were set from boxes drawn over other ground. The 68 men the
+#   mines' turn had sent from the camp to Kiruna were never looked at;
+# - the fail test counted the men waiting at Kiruna as "ours in Finland"
+#   (93 to 151 pixels), so the attack was given its whole 150 s: for 100 s
+#   "the army attacks Germany's buildings in turn" went to keys that held
+#   nobody;
+# - "Finland again" was a job for once: after the second failure nothing
+#   gathered anybody, and to the end the crowd at Kiruna, five Light Tanks
+#   at the camp and the marines made since stood where they were.
+# Now a retake takes every man. The bot looks at each place where men
+# gather, as often as men still stand there, and boxes them where it sees
+# them. A box goes on an army key while one has room, and walks to the
+# forming point on the way to Finland, out of the crowd, so that the next
+# look shows who is still to be taken. When no key has room the keys are
+# sent off, and every box from then on is ordered by itself, its whole way
+# queued. After a failure the men at the gathering places are counted by
+# eye every so often, and they go again when there are enough.
+AGAIN_ENOUGH = 24              # men seen at the gathering places: with so many
+                               # or more Finland is tried again (a proposal: as
+                               # many as the 24 elite marines the map gives
+                               # Germany there at 1:07; fighters and the mines'
+                               # Vultures at the camp are seen as men too, a
+                               # handful at most)
+AGAIN_LOOK_EVERY = 20          # seconds between two counts of the men at the
+                               # gathering places (a proposal: a count is a look
+                               # at each place, about 0.4 s each; the Barracks
+                               # makes five marines in that time at the most)
+AGAIN_LOOKS = 3                # looks at one gathering place in a gathering,
+                               # at the most: the second and third take those
+                               # still standing where a box came back full (a
+                               # box takes twelve, and a crowd hides men)
+GATHER_BOXES = 12              # boxes in one look at the most (a dozen men a
+                               # box: more than a look can show standing apart)
+KEY_HOLDS = 12                 # units a number key holds, and a box takes (the
+                               # game's own limit)
+PEEL_TIME = 2.5                # seconds men ordered away are given to walk out
+                               # of a look before the place is looked at again
+                               # (a marine walks three tiles a second; a look
+                               # is five tiles from its middle to its foot)
+AGAIN_FORM = 8.0               # tiles from Kiruna toward the Finland spot: where
+                               # the men put on a key form up (below what a
+                               # look at Kiruna shows, and 6 tiles short of
+                               # the Finland spot)
+FORM_REACH = 3.5               # tiles round the forming point: men seen there
+                               # are of the army already
+SAME_LOOK = (6.0, 3.0)         # tiles: a place this near one looked at already
+                               # is seen in that look (a look shows 26 by 10)
+WAY_LONGEST = 6                # points of the way given to a box ordered by
+                               # itself: the Finland spot and five of Germany's
+                               # buildings (a point takes a quarter of a second
+                               # to give)
+FIGHT_VIEW = (137.0, 40.5)     # tiles: Helsinki, between Germany's bunkers and
+                               # turrets: men ordered by their box end their
+                               # way there, on no key, and are looked for
+LOOK_HALF = (13.0, 5.0)        # tiles from a look's middle to its sides
+FIGHT_NORTH = 28               # tile row: of ours in Finland's box only those
+                               # south of it are in the fight (Kiruna is at row
+                               # 16, the camp at 19, the forming point at 24,
+                               # the Finland spot at 30)
 
 
-def key_men_at(io, st, places):
-    """The men seen at these places (tiles) put on the army keys afresh,
-    box after box as at the start: the first box of a key with Ctrl, the
-    rest added with Shift up to a dozen. Of each box only the men are
-    kept, as for a Dropship (take_boarders): the Vultures stay for the
-    mines, and fighters, SCVs and Dropships stay where they are. How
-    many keys hold men."""
-    keys, held, boxes = [], {}, 0
-    for tx, ty in places:
-        clear_modes(io)
-        view = look(io, tx, ty)
-        pic = io.shot("men", keep=False)
+def forming_point():
+    """Where the men put on a key walk to while the rest are gathered:
+    AGAIN_FORM tiles from Kiruna on the line to the Finland spot (a tile
+    point)."""
+    (kx, ky), (fx, fy) = KIRUNA, ARMY_STAGES[1][0]
+    d = _math.hypot(fx - kx, fy - ky)
+    return (kx + (fx - kx) * AGAIN_FORM / d, ky + (fy - ky) * AGAIN_FORM / d)
+
+
+def gathering_places(st, game_now):
+    """Where men are looked for before a retake, the crowd first: Kiruna
+    (whoever is left walks back there, and the new marines gather there),
+    wherever the camp's men were sent (st.camp_home), the camp, the field
+    in Finland and Helsinki (who was ordered by his box and lives stands
+    there, on no key); then the places where the map has given Norway men
+    by now (data/schedule.json: the partisans at 1:32, the reserve at
+    7:17, some 13 tiles west of the camp). A place that an earlier look
+    shows is left out. Tile points."""
+    out = []
+
+    def add(p):
+        if p is not None and not any(abs(p[0] - q[0]) <= SAME_LOOK[0] and
+                                     abs(p[1] - q[1]) <= SAME_LOOK[1] for q in out):
+            out.append((float(p[0]), float(p[1])))
+    for p in (KIRUNA, st.camp_home, CAMP, LOAD_VIEW, FIGHT_VIEW):
+        add(p)
+    try:
+        entries = timetable.load()
+    except (OSError, ValueError):
+        entries = []
+    for e in sorted((e for e in entries
+                     if e.get("side") == int(SLOT) and e.get("at") is not None and
+                     not e.get("rounds") and e["at"] <= game_now and e.get("xy")),
+                    key=lambda e: e["at"]):
+        add((e["xy"][0] / T, e["xy"][1] / T))
+    return out
+
+
+def minimap_shows_ours(c, place):
+    """Whether the minimap shows any of ours where a look at this place
+    (a tile point) would show them. Kiruna and the camp are looked at
+    whatever it shows (a few men beside a building are hidden by it on
+    the minimap); the other places only then, so that a count costs two
+    looks and not six while nobody stands there."""
+    if c.watch is None or c.picture is None:
+        return True
+    (x, y), (w, h) = place, LOOK_HALF
+    return ours_at(c, (x - w, y - h, x + w, y + h)) > 0
+
+
+def light_tanks_free(st):
+    """Whether the Light Tanks seen at a gathering place (the Vulture's
+    picture) may go with the army: not while the five for the mines are
+    still to be picked at the camp, or are picked and have not set off
+    (they stand among the others, and a picture does not say which is
+    which). Once the mines' five have gone, whoever is left is the
+    army's."""
+    return not st.extras or st.mine_stage == "done" or \
+        (st.mine_stage == "mines" and st.mine_round >= 1)
+
+
+def army_keys_free(st):
+    """The number keys a new army may be put on: the army's own, less any
+    that something else is on (the Vultures of the mines, the Dropships,
+    those in flight), and less the first spare one while the Vultures or
+    the Dropships have still to be given a key."""
+    taken = {st.drop_key, st.vulture_key, st.flight_key, st.spare_flight}
+    if (st.vulture_key is None and st.extras and st.mine_stage != "done") or \
+            (st.drop_key is None and st.extras and st.drop_stage == "wait"):
+        taken.add(SPARE_KEYS[0])
+    return [k for k in ARMY_KEYS if k not in taken]
+
+
+def men_standing(io, st, places):
+    """The men seen standing at each of these places (tile points), by
+    one look at each: counted by eye. A man two looks show is counted
+    once. Fighters and Vultures show as men here (their pictures are
+    read only once they are boxed)."""
+    out, known = {}, []
+    for place in places:
+        view = look(io, *place)
+        pic = io.shot("count", keep=False)
         if window_closed(io, pic, st):
-            pic = io.shot("men", keep=False)
-        for box in boxes_for(our_men(st, pic, view)):
-            if boxes >= AGAIN_BOXES:
-                break
-            boxes += 1
-            n, _ = take_boarders(io, pic=boxed(io, box))
-            if not n:
+            pic = io.shot("count", keep=False)
+        n = 0
+        for x, y in our_men(st, pic, view):
+            tx, ty = tile_at(x, y, view)
+            if any(abs(tx - a) < 0.2 and abs(ty - b) < 0.2 for a, b in known):
                 continue
-            key = next((k for k in keys if held[k] + n <= 12), None)
-            if key is None:
-                if len(keys) >= len(ARMY_KEYS):
-                    break
-                key = ARMY_KEYS[len(keys)]
-                keys.append(key)
-                held[key] = 0
-                io.combo("ctrl", key)
-            else:
-                io.combo("shift", key)
-            io.sleep(0.04)
-            held[key] += n
-    if keys:
-        st.army_keys, st.army_held = keys, held
+            known.append((tx, ty))
+            n += 1
+        out[place] = n
+    return out
+
+
+def retake_way(watch, mapdata, picture):
+    """The whole way of a retake, for men ordered once and never again
+    (map points): the Finland spot, then Germany's bunkers that still
+    stand, its turrets, and the rest of its buildings, each the nearest
+    from the one before, WAY_LONGEST points at the most. If the minimap
+    cannot be read: the Finland spot and the stages' own attacks after it
+    (the bunkers' places)."""
+    spot = ARMY_STAGES[1][0]
+    way = [(spot[0] * T, spot[1] * T)]
+    try:
+        red = watch.others(picture, RED)
+        left = [b for b in german_buildings(mapdata)
+                if trial.near(red, (b[1], b[2]), GONE_REACH)]
+    except Exception:
+        return way + [(x * T, y * T) for (x, y), attack, wait in ARMY_STAGES[2:] if attack]
+    for kinds in (("Bunker",), ("Missile Turret",), None):
+        todo = [b for b in left if (b[0] in kinds if kinds else b[0] not in FIRST_KINDS)]
+        while todo and len(way) < WAY_LONGEST:
+            hx, hy = way[-1]
+            nxt = min(todo, key=lambda b: (b[1] - hx) ** 2 + (b[2] - hy) ** 2)
+            todo.remove(nxt)
+            way.append((nxt[1], nxt[2]))
+    return way
+
+
+def send_way(io, way):
+    """Whoever is selected attack-moves along a way of map points: to the
+    first, and from there (Shift: queued) to each of the others in turn."""
+    for i, (x, y) in enumerate(way):
+        point = live.minimap_point(x, y)
+        if i == 0:
+            io.key("a")
+            io.sleep(0.03)
+            io.click(*point)
+        else:
+            io.combo("shift", "a")
+            io.sleep(0.03)
+            io.click_with("shift", *point)
+        io.sleep(0.03)
+
+
+def keys_set_off(io, st, mapdata):
+    """The army keys' first order of a retake: an attack-move to the
+    Finland spot (the gathering, the first stage, is done). The stages
+    after it follow in their own time (army_into_finland)."""
+    xy = ARMY_STAGES[1][0]
+    order_army(io, st, (xy[0] * T, xy[1] * T), True)
+    st.stage, st.stage_at = 2, io.now()
+    io.log(f"norway: the army attacks at "
+           f"{trial.place_name(mapdata or trial.load_map(), xy[0] * T, xy[1] * T)} "
+           f"({xy[0]}, {xy[1]})")
+
+
+def gather_bodies(men):
+    """The men seen at a gathering place (screen points) as the bodies to
+    box: neighbours together, a dozen to a body (what a key holds, and
+    the most a box takes). A man who would be boxed alone is put with the
+    nearest body in a box's reach that has room: a unit selected alone
+    shows no small picture, and cannot be named."""
+    bodies = bodies_for(men, per=KEY_HOLDS)
+    for lone in [b for b in bodies if len(b) == 1]:
+        if len(lone) != 1:
+            continue                    # (another man alone has joined it)
+        x, y = lone[0]
+        near = [(min((q[0] - x) ** 2 + (q[1] - y) ** 2 for q in b), i)
+                for i, b in enumerate(bodies)
+                if b is not lone and len(b) < KEY_HOLDS and
+                any(abs(q[0] - x) <= BOX_REACH and abs(q[1] - y) <= BOX_REACH for q in b)]
+        if near:
+            bodies[min(near)[1]].append((x, y))
+            bodies = [b for b in bodies if b is not lone]
+    return bodies
+
+
+def gather_army(io, st, places, way, mapdata=None):
+    """Every man seen at these places (tile points) taken for an attack
+    on Finland. Each place is looked at, and its men boxed where they are
+    seen. Of each box only those who fight on the ground are kept: the
+    men who can board, and the Light Tanks once the mines' five have gone
+    (light_tanks_free); fighters, SCVs and Dropships stay where they are.
+    While an army key has room the box goes on it (the first box of a key
+    with Ctrl, the rest added with Shift, a dozen a key) and attack-moves
+    to the forming point, out of the crowd. When no key has room, the box
+    is ordered by itself, the whole `way` queued, the keys are sent off
+    (keys_set_off), and every box after that is ordered by itself too:
+    nobody is left standing because no key was free. A box takes a dozen
+    at the most, and a crowd hides men: where a box came back full, where
+    one of mixed kinds kept only some of those who fight, and where no
+    box was drawn yet, the place is looked at again once those ordered
+    have walked off (AGAIN_LOOKS looks at the most), and whoever is seen
+    there still is taken. Returns (the men on keys, the men ordered by
+    their box, whether the keys were sent off)."""
+    free = army_keys_free(st)
+    keys, held = [], {}
+    st.army_tanks = set()
+    form = forming_point()
+    also = ("vulture",) if light_tanks_free(st) else ()
+    loose, off = 0, False
+    left = []                           # tile boxes that held nobody who fights
+    for place in places:
+        # (a place south of the forming point is in Finland already: its
+        # men are not walked back north, so one look is all it gets)
+        peel = place[1] < form[1]
+        still, last = None, -1e9        # tile boxes where men may stand yet
+        for again in range(AGAIN_LOOKS if peel else 1):
+            if again:
+                # (those ordered walk out of the look first: seen again,
+                # they would be boxed a second time)
+                io.sleep(max(0.0, last + PEEL_TIME - io.now()))
+            clear_modes(io)
+            view = look(io, *place)
+            pic = io.shot("men", keep=False)
+            if window_closed(io, pic, st):
+                pic = io.shot("men", keep=False)
+
+            def far(p):
+                tx, ty = tile_at(p[0], p[1], view)
+                return _math.hypot(tx - form[0], ty - form[1])
+
+            def tiles(b):
+                return tile_at(b[0], b[1], view) + tile_at(b[2], b[3], view)
+
+            def inside(p, rects):
+                tx, ty = tile_at(p[0], p[1], view)
+                return any(l <= tx <= r and t <= ty <= b for l, t, r, b in rects)
+            men = [p for p in our_men(st, pic, view)
+                   if far(p) > FORM_REACH and not inside(p, left)
+                   and (still is None or inside(p, still))]
+            # (a box the panel's corner has cut off the men it was for is not
+            # drawn: it would be a box where none is seen; they are taken
+            # from another look. The boxes nearest the forming point first:
+            # those sent there do not walk through a box still to be drawn)
+            boxes = [b for b, body in ((box_round(body), body)
+                                       for body in gather_bodies(men))
+                     if any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for x, y in body)]
+            boxes.sort(key=lambda b: far(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)))
+            more = [tiles(b) for b in boxes[GATHER_BOXES:]]
+            for box in boxes[:GATHER_BOXES]:
+                shown = boxed(io, box)
+                raw = live.frames_shown(shown)
+                fit = sum(1 for k in (live.frame_kinds(shown, raw) if raw >= 2 else ())
+                          if k in BOARDERS or k in also)
+                # (a unit a box took alone shows its large picture, which is
+                # not named: it goes along unless one of the mines' Vultures
+                # could be standing there)
+                n, what = take_boarders(io, alone=bool(also), pic=shown, also=also)
+                if not n:
+                    # (fighters, the mines' Vultures, an SCV, a building's
+                    # lamp: not boxed again in this gathering)
+                    left.append(tiles(box))
+                    if what == "nothing that moves":
+                        st.not_men.append(tile_at((box[0] + box[2]) / 2,
+                                                  (box[1] + box[3]) / 2, view))
+                    continue
+                if raw >= KEY_HOLDS or n < fit:
+                    more.append(tiles(box))
+                last = io.now()
+                key = None if off else next((k for k in keys
+                                             if held[k] + n <= KEY_HOLDS), None)
+                if key is not None:
+                    io.combo("shift", key)
+                elif not off and len(keys) < len(free):
+                    key = free[len(keys)]
+                    keys.append(key)
+                    held[key] = 0
+                    io.combo("ctrl", key)
+                if key is not None:
+                    held[key] += n
+                    if "vulture" in also and "vulture" in what:
+                        st.army_tanks.add(key)
+                    io.sleep(0.04)
+                    if peel:
+                        trial.attack_move(io, form[0] * T, form[1] * T)
+                    continue
+                send_way(io, way)       # (no key has room: by its box, at once)
+                loose += n
+                if not off:
+                    # the keys go now, so that the boxes after this one
+                    # follow the army and do not walk ahead of it
+                    off = True
+                    st.army_keys, st.army_held = list(keys), dict(held)
+                    if keys:
+                        keys_set_off(io, st, mapdata)
+            if not more:
+                break
+            still = more
+    st.army_keys, st.army_held = list(keys), dict(held)
     clear_modes(io)
-    return len(keys)
+    return sum(held.values()), loose, off
+
+
+def keys_with_men(io, st):
+    """The army keys of a retake read by eye: those that show no men any
+    more are taken off the army (the game leaves the old selection shown
+    for a key that holds nothing, and an order would go to whatever that
+    is). The keys left; with none, st.again_empty says so to the fail
+    test, and the retake ends at once."""
+    alive, ordered = [], None
+    for key in st.army_keys:
+        n, panel = men_on_key(io, key, ordered, key_also(st, key))
+        if n:
+            alive.append(key)
+            ordered = panel
+    if len(alive) < len(st.army_keys):
+        io.log(f"norway: {len(st.army_keys) - len(alive)} of the {len(st.army_keys)} "
+               f"army keys show no men any more" +
+               ("" if alive else ": nobody is left on the keys"))
+    st.army_keys = alive
+    st.again_empty = not alive
+    return alive
+
+
+def _again_due(c):
+    """A count of the gathering places is due: the time the table set has
+    come (the first retake: the next reinforcements), the regroup of the
+    last failure has been ordered, and the last count (or that regroup)
+    is AGAIN_LOOK_EVERY old."""
+    io, st = c.io, c.st
+    regroup = st.jobs.by_name.get("regroup at Kiruna") if st.jobs is not None else None
+    if regroup is not None and regroup.on and not regroup.ended():
+        # (the regroup of the failure first: it calls back the keys of the
+        # attack that failed, and must not find a new army on them)
+        return False
+    if st.extras and st.mine_stage == "mines" and st.mine_round == 0 and \
+            io.now() < st.mine_next + AGAIN_LOOK_EVERY:
+        # (the mines' five are picked and have not left the camp yet, which
+        # they do CAMP_CLEAR_WAIT after the camp's men were sent off: until
+        # then the Light Tanks they stand among cannot be told from them,
+        # and the camp's men are still on the road to Kiruna)
+        return False
+    return game_seconds(io, st, c.t0) >= st.again_at and \
+        io.now() - st.again_look >= AGAIN_LOOK_EVERY
+
+
+def _again_done(c):
+    """The job "Finland again" is done once the attack it started is under
+    way; the next failure starts it afresh (the table)."""
+    st = c.st
+    job = st.jobs.by_name.get("Finland") if st.jobs is not None else None
+    if job is not None and not job.ended() and st.again_started == job.attempt:
+        return "the army has set off"
+    return None
 
 
 def _again(c):
-    """The next reinforcements have come: the men at the camp and at
-    Kiruna are keyed, and the army goes at Finland again from the
-    Finland spot (the stages from the second)."""
+    """A retake of Finland: the first when the next reinforcements have
+    come, and one after every failure. The men standing at the gathering
+    places are counted by eye; with AGAIN_ENOUGH or more every one of
+    them is gathered (gather_army) and the army goes at Finland again:
+    the keys by the stages from the second (all attack-moves now), the
+    men beyond the keys by their box along the whole way. With fewer it
+    waits, and counts again AGAIN_LOOK_EVERY later."""
     io, st = c.io, c.st
-    n = key_men_at(io, st, (CAMP, KIRUNA))
-    if not n:
-        io.log("norway: no men seen at the camp or at Kiruna: Finland is "
-               "not tried again")
+    st.again_look = io.now()
+    sure = [(float(p[0]), float(p[1])) for p in (KIRUNA, st.camp_home, CAMP) if p]
+    places = [p for p in gathering_places(st, game_seconds(io, st, c.t0))
+              if p in sure or minimap_shows_ours(c, p)]
+    seen = men_standing(io, st, places)
+    total = sum(seen.values())
+    if total < AGAIN_ENOUGH:
+        if total != st.again_seen:
+            st.again_seen = total
+            io.log(f"norway: {total} men seen at the gathering places: Finland "
+                   f"is tried again with {AGAIN_ENOUGH} or more")
         return
-    st.stage, st.stage_at = 1, io.now() - ARMY_STAGES[1][2]
-    st.clear_looks, st.targets, st.chain = 0, None, []
-    st.finland_again_at = st.clock.time() if st.clock is not None else io.now()
-    st.again_px = ours_at(c, AGAIN_AREA) \
+    st.again_seen = None
+    base = ours_at(c, AGAIN_AREA) \
         if c.watch is not None and c.picture is not None else 0
+    way = retake_way(c.watch, c.mapdata, c.picture)
+    men, loose, off = gather_army(io, st, [p for p in places if seen[p]], way, c.mapdata)
+    if not men and not loose:
+        io.log(f"norway: {total} seen at the gathering places, and none of "
+               f"them who can fight on the ground: Finland is not tried again yet")
+        return
+    if st.army_keys and not off:
+        keys_set_off(io, st, c.mapdata)
+    elif not st.army_keys:
+        st.stage, st.stage_at = len(ARMY_STAGES), io.now()
+    st.finland_again_at = st.clock.time() if st.clock is not None else io.now()
+    st.clear_looks, st.targets, st.chain = 0, None, []
+    st.last_clean = io.now()
+    st.again_px, st.again_loose, st.again_empty = base, loose, False
+    st.again_goes += 1
     st.finland_lost, st.finland_words = situation.Fact(False), None
-    io.log(f"norway: Finland again, with the next reinforcements ({n} army keys, "
-           f"{st.again_px} of our pixels at the camp and Kiruna)")
-    st.jobs.start(st.jobs.by_name["Finland"], "the next reinforcements")
+    io.log(f"norway: Finland again ({men} men on {len(st.army_keys)} army keys"
+           + (f", {loose} more ordered by their box along the whole way" if loose else "")
+           + f"; {total} seen at the gathering places, {st.again_px} of our "
+           f"pixels at the camp and Kiruna)")
+    if st.again_goes > 1:
+        line = f"Norway: we go at Finland again with {men + loose} men."
+        if not any(l.startswith("Norway: we go at Finland again") for l in st.to_say):
+            st.to_say.append(line)
+    job = st.jobs.by_name["Finland"]
+    st.jobs.start(job, "the men at the gathering places")
+    st.again_started = job.attempt
 
 
 def _tell_due(c):

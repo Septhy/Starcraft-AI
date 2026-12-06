@@ -62,6 +62,22 @@
       ]
     },
     {
+      "name": "Finland not taken again",
+      "proposed": true,
+      "act": true,
+      "kind": "once",
+      "sign": "finland_retake_failed",
+      "failure_of": "Finland",
+      "known_by": "An attack on Finland after the first has failed: the sign of 'Finland not taken' with a retake under way (few of ours left in the fight, counted south of the gathering places only; or its army keys read and showing no men; or 150 s after it set off). The row above answers it too (the regroup, the line to the allies).",
+      "answer": [
+        {
+          "do": "start",
+          "job": "Finland again",
+          "says": "after every failure, not once only (trial 72: after the second failure nothing gathered anybody, and the men at Kiruna, the camp's Light Tanks and the new marines stood idle to the end): the men standing at Kiruna, where the camp's men were sent, the camp, the field and where the map has given Norway men are counted by eye every 20 s, and when 24 or more are seen every one of them is gathered and the army goes again; the allies are told when it goes"
+        }
+      ]
+    },
+    {
       "name": "Finland taken late",
       "proposed": false,
       "act": true,

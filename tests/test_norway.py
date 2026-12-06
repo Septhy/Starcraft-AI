@@ -202,7 +202,7 @@ def setup(monkeypatch, **kw):
     monkeypatch.setattr(norway, "red_near", lambda pic, sx, sy, reach=0:
                         20 if game.attacks < game.red_looks else 0)
 
-    def men_on_key(io, key, ordered=None):  # (the World tests the real one)
+    def men_on_key(io, key, ordered=None, also=()):     # (the World tests the real one)
         io.key(key)
         alive = io.on_key.get(key) == "units" and not io.army_lost()
         return (12 if alive else 0), key
@@ -1195,7 +1195,9 @@ class World:
         i = self._frame(x, y)
         if i is None:
             if held == "shift" and self.mode == "attack":
-                self.orders.append(("attack", tuple(self.sel), self._tile(x, y)))
+                self.orders.append(("attack", tuple(self.sel),
+                                    self._minimap_tile(x, y) if self._on_minimap(x, y)
+                                    else self._tile(x, y)))
                 self.mode = None
             elif held == "ctrl" and y < 760:
                 j = self._unit_at(x, y)     # every unit of its kind on the screen
@@ -4526,7 +4528,8 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     day). The owner confirmed the rows that day, but for the lost
     Starport and Barracks, which are rebuilt instead (step 7b.5, with
     the lost Command Center):
-    proposals still."""
+    proposals still. So is the row that sends the army at Finland again
+    after every failure (trial 72)."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4535,15 +4538,16 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
     assert {s["name"] for s in rows if s.get("proposed")} == {
-        "the Starport lost", "the Barracks lost", "the Command Center lost"}
+        "the Starport lost", "the Barracks lost", "the Command Center lost",
+        "Finland not taken again"}
     acting = {s["name"] for s in rows if s.get("act") is not False}
-    assert acting == {"Finland not taken", "Finland taken late",
+    assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "home attacked",
                       "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 3 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 4 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)
@@ -4638,7 +4642,7 @@ def test_the_signs_of_the_table_are_read_off_norway_s_state():
 
 
 # ------------------------------------------- Finland not taken (step 7.5)
-def finland_lost(monkeypatch, seconds=420, taken_late=False):
+def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_after=()):
     """The opening in the small game with Germany's red in Finland for
     good and the army lost there at 1:00: its keys then hold nothing (the
     game leaves the old selection shown) and the minimap shows none of
@@ -4646,7 +4650,11 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False):
     reinforcements stand in for themselves (the World tests the real
     keying): the marines are ordered every TRAIN_EVERY seconds once the
     Barracks is down, and the reinforcements put on keys 1 and 2 make an
-    army again. `taken_late`: Finland falls to that second army."""
+    army again. `taken_late`: Finland falls to that second army. `men`:
+    the men seen at the gathering places at each count, in turn (the
+    last for good); the gathering takes them all. `lost_after`: the
+    seconds after each gathering at which that army is lost too (None,
+    or none given: it lives)."""
     game, m, watch, st = setup(monkeypatch, red_looks=10 ** 6)
     game.lost_at = 60.0
     monkeypatch.setattr(norway, "OPENING_TIME", seconds)
@@ -4671,14 +4679,24 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False):
         return 5
     monkeypatch.setattr(norway, "train_marines", train)
 
-    def key_men(io, st_, places):
+    counts = list(men)
+    game.counted = []
+
+    def standing(io, st_, places):
+        n = counts.pop(0) if len(counts) > 1 else counts[0]
+        game.counted.append((io.now(), n, tuple(places)))
+        return {p: (n if i == 0 else 0) for i, p in enumerate(places)}
+    monkeypatch.setattr(norway, "men_standing", standing)
+
+    def gather(io, st_, places, way, mapdata=None):
         keyed.append((io.now(), tuple(places)))
-        game.lost_at = None
+        after = lost_after[len(keyed) - 1] if len(keyed) <= len(lost_after) else None
+        game.lost_at = None if after is None else io.now() + after
         if taken_late:
             game.red_looks = game.attacks + 3
-        st_.army_keys = ["1", "2"]
-        return 2
-    monkeypatch.setattr(norway, "key_men_at", key_men)
+        st_.army_keys, st_.army_held = ["1", "2"], {"1": 12, "2": 12}
+        return 24, 0, False
+    monkeypatch.setattr(norway, "gather_army", gather)
     norway.opening(game, watch, m, st, "first")
     return game, st, said, trained, keyed
 
@@ -4725,7 +4743,7 @@ def test_finland_not_taken_norway_still_does_useful_things_five_minutes_later(mo
     chat = [l for l in lines if l.startswith("chat to allies: ")]
     assert chat.count("chat to allies: Norway: Finland not taken. Regrouping at Kiruna.") == 2
     assert chat.count("chat to allies: Norway: we go again with the next reinforcements.") == 1
-    assert len(keyed) == 1 and keyed[0][1] == (norway.CAMP, norway.KIRUNA)
+    assert len(keyed) == 1 and keyed[0][1] == (norway.KIRUNA,)
     due = (225 + norway.AGAIN_AFTER) / trial.COUNTDOWN_RATE
     assert due <= again < due + 2
     assert [t for t in game.attack_at if t > again]
@@ -4821,24 +4839,430 @@ def test_the_regroup_orders_only_keys_that_show_men(monkeypatch):
     assert w.lines[-1].endswith("walk back to Kiruna")
 
 
-def test_the_next_reinforcements_are_keyed_men_only(monkeypatch):
-    """The second attack: the men seen at the camp and at Kiruna go on the
-    army keys afresh, box after box; of each box only the men are kept,
-    so the Vultures stay for the mines, and the SCV stays at work."""
+def test_a_retake_s_stages_are_attack_moves(monkeypatch):
+    """Trial 72: the second attack walked from the Finland spot to Factory
+    10 and Helsinki by plain moves, as the first does, past the 24 elite
+    marines the map had given Germany there at 1:07; 67 pixels of ours
+    were gone in 15 s. The first attack's stages stay as the owner set
+    them; in a retake every one of them is an attack-move, with the
+    owner's waits."""
+    game, st, said, trained, keyed = finland_lost(monkeypatch, seconds=230)
+    again = keyed[0][0]
+    stages = [(t, l) for t, l in said if l.startswith("norway: the army ")
+              and (" moves to " in l or " attacks at " in l)]
+    first = [l for t, l in stages if t < again]
+    assert [" attacks at " in l for l in first] == \
+        [attack for xy, attack, wait in norway.ARMY_STAGES]
+    assert [" attacks at " in l for l in first] == [False, True, False, False, True, True]
+    retake = [(t, l) for t, l in stages if t >= again]
+    assert len(retake) == len(norway.ARMY_STAGES) - 1       # (the gathering was the first)
+    assert all(" attacks at " in l for t, l in retake)
+    assert [l.split("(")[-1] for t, l in retake] == \
+        [f"{xy[0]}, {xy[1]})" for xy, attack, wait in norway.ARMY_STAGES[1:]]
+    waits = [b - a for (a, _), (b, _) in zip(retake, retake[1:])]
+    assert all(wait <= took < wait + 2.5 for took, (xy, attack, wait)
+               in zip(waits, norway.ARMY_STAGES[2:]))
+    # and no plain move is given at a stage's place after the gathering
+    T = norway.T
+    places = {live.minimap_point(xy[0] * T, xy[1] * T) for xy, a, w in norway.ARMY_STAGES[1:]}
+    assert not [c for c in game.clicked if c[0] >= again and c[3] == "right"
+                and c[1:3] in places]
+
+
+def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
+    """Trial 72: "Finland again" was a job for once; after its failure
+    nothing gathered anybody, and for the last 100 s the men at Kiruna,
+    the Light Tanks at the camp and the new marines stood idle. Now the
+    table starts the job afresh after every failure (a proposed row): the
+    men at the gathering places are counted by eye every
+    AGAIN_LOOK_EVERY seconds, and with AGAIN_ENOUGH or more they go
+    again. A retake whose army keys show no men any more ends at once:
+    its 40 s and its 150 s are not waited for, and no order goes to keys
+    that hold nobody."""
+    game, st, said, trained, keyed = finland_lost(
+        monkeypatch, seconds=520, men=(50, 10, 10, 30, 0), lost_after=(None, 25))
+    lines = [text for _, text in said]
+    fails = [t for t, l in said if l.startswith("jobs: Finland: running -> failed (")]
+    assert len(keyed) == 2 and len(fails) == 3
+    # the first retake lived and was given its 150 s
+    assert fails[1] >= keyed[0][0] + norway.AGAIN_MOST
+    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken again' "
+                                              "(a proposed answer)")]
+    assert len(acted) == 2
+    # the counts after it: 10, 10, then 30 who go
+    counts = [(t, n) for t, n, places in game.counted]
+    assert [n for t, n in counts[:5]] == [50, 10, 10, 30, 0]
+    assert all(places[0] == norway.KIRUNA for t, n, places in game.counted)
+    assert counts[1][0] >= fails[1] + norway.AGAIN_LOOK_EVERY - 1   # (after the regroup)
+    gaps = [b[0] - a[0] for a, b in zip(counts[1:4], counts[2:4])]
+    assert all(norway.AGAIN_LOOK_EVERY <= g < norway.AGAIN_LOOK_EVERY + 4 for g in gaps)
+    few = f"norway: 10 men seen at the gathering places: Finland is tried again " \
+        f"with {norway.AGAIN_ENOUGH} or more"
+    assert lines.count(few) == 1                            # (said once, counted twice)
+    assert not [t for t in game.attack_at if fails[1] < t < keyed[1][0]]
+    assert keyed[1][0] == counts[3][0]
+    # the allies are told once a go, and of the first by the table
+    chat = [l for l in lines if l.startswith("chat to allies: ")]
+    assert chat.count("chat to allies: Norway: we go again with the next reinforcements.") == 1
+    assert chat.count("chat to allies: Norway: we go at Finland again with 24 men.") == 1
+    assert len([l for l in chat if "Finland" in l]) <= 6
+    # the second retake is lost 25 s after it set off: its keys are read
+    # before the next order to them, show nobody, and it ends at once
+    lost = keyed[1][0] + 25
+    assert "norway: 2 of the 2 army keys show no men any more: nobody is left on " \
+        "the keys" in lines
+    assert lost <= fails[2] < keyed[1][0] + norway.AGAIN_FEW_AFTER
+    assert "no men on the army keys" in next(
+        l for t, l in said if t == fails[2] and l.startswith("jobs: Finland: running"))
+    assert not [t for t in game.attack_at if t > lost]
+    assert not [t for t, l in said if t > lost and l.startswith("norway: the army attacks")]
+    # and it is still counting when the game ends: nobody stands forgotten
+    assert counts[-1][0] > 520 - norway.AGAIN_LOOK_EVERY - 5
+    assert lines.count("norway: 0 men seen at the gathering places: Finland is tried "
+                       f"again with {norway.AGAIN_ENOUGH} or more") == 1
+
+
+def test_a_retake_s_fight_is_counted_south_of_the_gathering_places():
+    """Trial 72: the 68 men waiting at Kiruna stood wider than the three
+    and a half tiles left out round its middle, and were 93 to 151 of our
+    pixels "in Finland" while nobody was left in the fight: the retake
+    was given its whole 150 s. A retake's fight is counted south of
+    FIGHT_NORTH only: Kiruna's crowd, the camp and the forming point are
+    north of it, the Finland spot and Germany's buildings south."""
+    T = norway.T
+    kx, ky = norway.KIRUNA
+
+    def at(tile, n=2):
+        return blob((tile[0] * T, tile[1] * T), n)
+    waiting = set()
+    for dx in (-6, -3, 0, 3, 6):
+        for dy in (-2, 1, 4):
+            waiting |= at((kx + dx, ky + dy))
+    waiting |= at(norway.CAMP) | at(norway.forming_point())
+    fight = at((147, 30)) | at((134.5, 36.0)) | at((140.5, 39.0))
+    st = norway.State()
+    c = types.SimpleNamespace(st=st, watch=types.SimpleNamespace(
+        units=lambda pic: waiting | fight), picture="mm")
+    assert norway.ours_in_finland(c) > len(fight) + 20      # (the crowd's edges)
+    assert norway.ours_in_fight(c) == len(fight)
+    fight.clear()
+    assert norway.ours_in_fight(c) == 0 < norway.ours_in_finland(c)
+
+
+MEN = ("marine", "ghost", "kerrigan", "tank")
+
+
+def crowd(kind, at, n, wide=8, step=0.45):
+    """n units of a kind standing close together round a tile point."""
+    return [(kind, at[0] - step * wide / 2 + step * (i % wide),
+             at[1] - step * (n // wide) / 2 + step * (i // wide)) for i in range(n)]
+
+
+def retake_world(monkeypatch, kiruna=68, camp=14, world=None, extra=()):
+    """Trial 72 before its second attack: the crowd the mines' turn sent
+    to Kiruna, new men at the camp with the four fighters and the Light
+    Tanks (five of them on the mines' key), an SCV by Kiruna, and nobody
+    at the field. The mines' five have gone unless a test says not."""
     eyes_on(monkeypatch)
     cx, cy = norway.CAMP
-    kx, ky = norway.KIRUNA
-    units = [("marine", cx - 3 + 0.6 * (i % 8), cy - 1 + 0.6 * (i // 8)) for i in range(16)] + \
-        [("vulture", cx + 2.5, cy + 0.2), ("vulture", cx + 3.1, cy + 0.2)] + \
-        [("marine", kx - 1 + 0.6 * i, ky) for i in range(4)] + [("scv", kx + 2.0, ky + 0.5)]
-    w = World(units)
+    units = crowd("marine", norway.KIRUNA, kiruna, wide=12) + \
+        crowd("marine", (cx - 2, cy), camp - 2) + \
+        [("ghost", cx - 2, cy + 1.2), ("kerrigan", cx - 1.4, cy + 1.2)] + \
+        [("fighter", cx + 4 + 0.7 * i, cy - 1.5) for i in range(4)] + \
+        [("vulture", cx + 4 + 0.6 * i, cy + 1.0) for i in range(10)] + \
+        [("scv", norway.KIRUNA[0] + 5.0, norway.KIRUNA[1] + 1.5)] + list(extra)
+    w = (world or World)(units)
     st = norway.State()
-    n = norway.key_men_at(w, st, (norway.CAMP, norway.KIRUNA))
-    keyed = [i for k in st.army_keys for i in w.groups[k]]
-    assert n == len(st.army_keys) >= 2
-    assert sorted(w.units[i]["kind"] for i in set(keyed)) == ["marine"] * 20
+    st.camp_home = norway.KIRUNA
+    vultures = [i for i, u in enumerate(w.units) if u["kind"] == "vulture"]
+    st.vulture_key, st.vulture_count = "5", 5
+    w.groups["5"] = vultures[:5]
+    for i in vultures[:5]:              # (the mines' five are off to Oslo)
+        w.units[i].update(x=90.0, y=54.0)
+    st.mine_stage, st.mine_round = "mines", 1
+    return w, st
+
+
+def attacked(w, who=None):
+    """The units given an attack order, and the first place each was sent."""
+    out = {}
+    for what, sel, at in w.orders:
+        if what == "attack":
+            for i in sel:
+                if who is None or i in who:
+                    out.setdefault(i, at)
+    return out
+
+
+def test_a_retake_gathers_every_man_and_the_crowd_at_kiruna_first(monkeypatch):
+    """Trial 72: the second gathering spent its eight boxes at the camp,
+    three of them into the screen's edge, and the 68 men standing at
+    Kiruna were never looked at. Now every gathering place is looked at,
+    the crowd at Kiruna first, as often as men still stand there, and
+    every man is taken: the men on the army keys, a dozen a key, and with
+    the keys full the rest ordered by their box. The fighters, the SCV and
+    the Vultures of the mines stay where they are; the Light Tanks that
+    are not the mines' go with the army."""
+    w, st = retake_world(monkeypatch, world=EdgeWorld)
+    w.lag = 0.15                        # (the screen answers late)
+    places = norway.gathering_places(st, 0)
+    assert places[0] == norway.KIRUNA and norway.CAMP in places
+    # (the field and Helsinki last: who lives there is in Finland already)
+    assert [p for p in places if p[1] > 30] == [norway.LOAD_VIEW, norway.FIGHT_VIEW]
+    seen = norway.men_standing(w, st, places)
+    # (a look at Kiruna shows the east end of the camp as well: nobody is
+    # counted twice; the fighters and the Light Tanks are seen as men)
+    assert seen[norway.KIRUNA] >= 68 and seen[norway.CAMP] >= 14
+    assert sum(seen.values()) == 68 + 14 + 4 + 5 and seen[norway.LOAD_VIEW] == 0
+    way = norway.retake_way(None, trial.load_map(), "pic")
+    keyed, loose, off = norway.gather_army(w, st, [p for p in places if seen[p]], way)
+    assert not w.scrolled                               # (no box ended at the edge)
+    men = {i for i, u in enumerate(w.units) if u["kind"] in MEN}
+    tanks = {i for i, u in enumerate(w.units)
+             if u["kind"] == "vulture" and i not in w.groups["5"]}
+    assert len(men) == 82 and len(tanks) == 5
+    assert st.army_keys == ["1", "2", "3", "4"]         # (5 is the Vultures')
+    on_keys = {i for k in st.army_keys for i in w.groups[k]}
+    # (a box takes the dozen it was drawn round, or one or two fewer: a key
+    # is not filled by halves of boxes)
     assert all(len(w.groups[k]) <= 12 for k in st.army_keys)
-    assert sum(st.army_held.values()) == 20
+    assert len(on_keys) == keyed >= 40 and on_keys <= men | tanks
+    # the crowd first: the keys are Kiruna's men
+    kx, ky = norway.KIRUNA
+    assert all(i < 68 for i in on_keys)
+    # every man and every free Light Tank has his order; nobody else has
+    sent = attacked(w)
+    assert set(sent) == men | tanks
+    assert loose == len(men | tanks) - keyed and off
+    assert w.groups["5"] == [i for i, u in enumerate(w.units)
+                             if u["kind"] == "vulture"][:5]
+    assert not [o for o in w.orders if any(w.units[i]["kind"] in ("fighter", "scv")
+                                           for i in o[1])]
+    # no box where no men are seen, and none is empty
+    assert all(n for box, n in w.boxes)
+
+
+def test_men_beyond_the_keys_are_ordered_by_their_box_along_the_whole_way(monkeypatch):
+    """A key holds twelve and the army has four or five: with more men
+    than that, nobody is left standing because no key was free. The keys
+    full, they are sent off at the Finland spot; every box after is
+    ordered by itself, at once: an attack-move to the Finland spot and,
+    queued with Shift, to Germany's bunkers and then its other buildings
+    that still stand."""
+    m = trial.load_map()
+    w, st = retake_world(monkeypatch, kiruna=60, camp=6)
+    T = norway.T
+    standing = [b for b in norway.german_buildings(m)
+                if b[0] in ("Bunker", "Missile Turret", "Barracks")]
+    red = set()
+    for kind, x, y in standing:
+        red |= blob((x, y), 1)
+    watch = types.SimpleNamespace(others=lambda pic, slots: set(red))
+    way = norway.retake_way(watch, m, "pic")
+    spot = norway.ARMY_STAGES[1][0]
+    assert way[0] == (spot[0] * T, spot[1] * T) and len(way) == norway.WAY_LONGEST
+    kinds = [next(k for k, x, y in standing if (x, y) == p) for p in way[1:]]
+    assert kinds == ["Bunker", "Bunker", "Missile Turret", "Missile Turret",
+                     "Missile Turret"]
+    # (the nearer bunker first, from the Finland spot)
+    assert way[1] == (140.5 * T, 39.0 * T) and way[2] == (134.5 * T, 36.0 * T)
+    # with nothing read off the minimap: the spot and the stages' attacks
+    assert norway.retake_way(None, m, "pic") == \
+        [(147 * T, 30 * T), (140 * T, 39 * T), (134 * T, 36 * T)]
+    places = [norway.KIRUNA, norway.CAMP]
+    keyed, loose, off = norway.gather_army(w, st, places, way, m)
+    assert keyed >= 40 and loose == 60 + 6 + 5 - keyed and off
+    on_keys = {i for k in st.army_keys for i in w.groups[k]}
+    by_box = set(attacked(w)) - on_keys
+    assert len(by_box) == loose
+    tiles = [w._minimap_tile(*live.minimap_point(x, y)) for x, y in way]
+    for i in by_box:
+        mine = [at for what, sel, at in w.orders if what == "attack" and i in sel]
+        assert mine == tiles, (i, mine)             # the whole way, in its order
+    # the keys were sent off at the Finland spot before the boxes after
+    # the first loose one were ordered, and their stages go on from there
+    assert st.stage == 2 and any("the army attacks at" in l and "(147, 30)" in l
+                                 for l in w.lines)
+    first_loose = min(k for k, (what, sel, at) in enumerate(w.orders)
+                      if what == "attack" and set(sel) <= by_box)
+    key_orders = [k for k, (what, sel, at) in enumerate(w.orders)
+                  if what == "attack" and at == tiles[0] and set(sel) <= on_keys]
+    later = [k for k, (what, sel, at) in enumerate(w.orders)
+             if what == "attack" and set(sel) <= by_box and at == tiles[0]]
+    assert len(key_orders) == 4 and len(later) >= 2
+    assert all(k < later[1] for k in key_orders) and first_loose < min(key_orders)
+
+
+def test_the_light_tanks_wait_while_the_mines_five_stand_among_them(monkeypatch):
+    """The Light Tanks have the Vulture's picture, and so have the five
+    picked for the mines: while those still stand at the camp (trial 72:
+    they left for Oslo 16 s after the gathering began) a picture does not
+    say which is which, and none is taken; the next gathering takes those
+    left. A key something else is on is not the army's."""
+    w, st = retake_world(monkeypatch, kiruna=10, camp=6)
+    vultures = [i for i, u in enumerate(w.units) if u["kind"] == "vulture"]
+    cx, cy = norway.CAMP
+    for n, i in enumerate(vultures[:5]):          # (the mines' five still there)
+        w.units[i].update(x=cx + 4 + 0.6 * n, y=cy + 1.6)
+    st.mine_round = 0
+    assert not norway.light_tanks_free(st)
+    way = norway.retake_way(None, trial.load_map(), "pic")
+    keyed, loose, off = norway.gather_army(w, st, [norway.KIRUNA, norway.CAMP], way)
+    assert keyed == 16 and not loose and not off
+    assert not [o for o in w.orders if any(w.units[i]["kind"] == "vulture" for i in o[1])]
+    assert sorted(w.groups["5"]) == vultures[:5]
+    # the mines' five gone to Oslo: the other five are the army's
+    for i in vultures[:5]:
+        w.units[i].update(x=90.0, y=54.0)
+    st.mine_round = 1
+    assert norway.light_tanks_free(st)
+    keyed, loose, off = norway.gather_army(w, st, [norway.KIRUNA, norway.CAMP], way)
+    assert keyed == 5 and {w.units[i]["kind"] for k in st.army_keys
+                           for i in w.groups[k]} == {"vulture"}
+    assert sorted(i for k in st.army_keys for i in w.groups[k]) == vultures[5:]
+    # a key the Light Tanks were put on is a key with men: it gets the
+    # retake's orders, and the regroup calls it back
+    key = st.army_keys[0]
+    assert st.army_keys == [key] and st.army_tanks == {key}
+    assert norway.keys_with_men(w, st) == [key] and not st.again_empty
+    w.orders = []
+    norway._regroup(types.SimpleNamespace(io=w, st=st))
+    assert [sorted(o[1]) for o in w.orders if o[0] == "move"] == [vultures[5:]]
+    st.army_tanks = set()               # (on any other key Vultures are not men)
+    assert norway.keys_with_men(w, st) == [] and st.again_empty
+    assert w.lines[-1] == "norway: 1 of the 1 army keys show no men any more: " \
+        "nobody is left on the keys"
+    # the keys: the army's own, less what others are on or still want
+    st = norway.State()
+    assert norway.army_keys_free(st) == ["1", "2", "3", "4"]    # (5 kept for the others)
+    st.mine_stage = st.drop_stage = "done"
+    assert norway.army_keys_free(st) == ["1", "2", "3", "4", "5"]
+    st.vulture_key, st.drop_key = "5", "4"
+    assert norway.army_keys_free(st) == ["1", "2", "3"]
+
+
+def test_the_gathering_places_follow_the_map_s_schedule():
+    """Where men are looked for: Kiruna, where the camp's men were sent,
+    the camp, the field; and the places where the map has given Norway
+    men by then (data/schedule.json): the partisans from 1:32, the
+    reserve from 7:17, west of the camp."""
+    st = norway.State()
+    field, fight = norway.LOAD_VIEW, norway.FIGHT_VIEW
+    assert norway.gathering_places(st, 0) == [norway.KIRUNA, norway.CAMP, field, fight]
+    st.camp_home = norway.KIRUNA
+    assert norway.gathering_places(st, 100) == [norway.KIRUNA, norway.CAMP, field, fight]
+    assert norway.gathering_places(st, 137) == \
+        [norway.KIRUNA, norway.CAMP, field, fight, (116.5, 27.0)]
+    assert norway.gathering_places(st, 225) == \
+        [norway.KIRUNA, norway.CAMP, field, fight, (116.5, 27.0)]   # (2:31: the camp itself)
+    assert norway.gathering_places(st, 650) == \
+        [norway.KIRUNA, norway.CAMP, field, fight, (116.5, 27.0), (113.0, 18.5)]
+    st.camp_home = (136.0, 24.0)        # (sent somewhere else: looked at second)
+    assert norway.gathering_places(st, 0)[:2] == [norway.KIRUNA, (136.0, 24.0)]
+    # Kiruna and the camp are looked at whatever the minimap shows; the
+    # other places only where it shows some of ours
+    T = norway.T
+    shown = blob((fight[0] * T, fight[1] * T), 2)
+    c = types.SimpleNamespace(st=st, picture="mm", watch=types.SimpleNamespace(
+        units=lambda pic: set(shown)))
+    assert norway.minimap_shows_ours(c, fight) and not norway.minimap_shows_ours(c, field) \
+        and not norway.minimap_shows_ours(c, (113.0, 18.5))
+    c.watch = None                      # (no minimap to go by: every place is looked at)
+    assert norway.minimap_shows_ours(c, field)
+    # the forming point is out of every one of their looks' boxes
+    fx, fy = norway.forming_point()
+    assert abs(fx - 145.2) < 0.2 and abs(fy - 23.7) < 0.2
+    assert fy + norway.FORM_REACH < norway.FIGHT_NORTH < norway.ARMY_STAGES[1][0][1]
+
+
+def retake_jobs(monkeypatch, **kw):
+    """The World of a retake with Norway's jobs and table over it, the
+    first attack on Finland failed."""
+    m = trial.load_map()
+    w, st = retake_world(monkeypatch, **kw)
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: 999)
+    st.clock = Clock(w)
+    jobs = st.jobs = norway.norway_jobs(w, st)
+    # (the minimap: Germany's bunker by Helsinki stands; ours as the test sets)
+    w.red = blob((140.5 * norway.T, 39.0 * norway.T), 2)
+    w.ours = set()
+    watch = types.SimpleNamespace(others=lambda pic, slots: set(w.red),
+                                  units=lambda pic: set(w.ours))
+    ctx = types.SimpleNamespace(io=w, watch=watch, mapdata=m, st=st, t0=0.0,
+                                first="pic", picture="pic", port=None)
+    st.again_at = 0
+    jobs.stop(jobs.by_name["Finland"], job_rules.FAILED, "not taken", ctx, own=False)
+    jobs.start(jobs.by_name["Finland again"], "Finland not taken")
+    return m, w, st, jobs, ctx
+
+
+def test_finland_again_goes_when_enough_men_stand_at_the_gathering_places(monkeypatch):
+    """A retake is not for once. After a failure the men standing at the
+    gathering places are counted by eye, every AGAIN_LOOK_EVERY seconds:
+    with fewer than AGAIN_ENOUGH nothing is boxed and nobody is sent;
+    with enough, every one is gathered, the army goes, the job "Finland"
+    has another go and the allies are told (once a go, after the first)."""
+    m, w, st, jobs, ctx = retake_jobs(monkeypatch, kiruna=10, camp=6)
+    again = jobs.by_name["Finland again"]
+    assert norway._again_due(ctx)
+    jobs.give_turn(again, ctx)
+    # 10 at Kiruna, 6 at the camp with four fighters and five Light Tanks: 25
+    assert any("Finland again (" in l for l in w.lines) and st.again_goes == 1
+    assert again.state == "done" and jobs.by_name["Finland"].state == "waiting"
+    assert jobs.by_name["Finland"].attempt == 2 and st.stage == 2
+    assert st.to_say == []                          # (the table told them of the first)
+    assert set(attacked(w)) == {i for i, u in enumerate(w.units) if u["kind"] in MEN} | \
+        {i for i, u in enumerate(w.units) if u["kind"] == "vulture"
+         and i not in w.groups["5"]}
+    # it fails again: 40 s on Germany's bunker stands and none of ours is
+    # left in the fight (two looks); the table starts the job afresh (the
+    # proposed row)
+    for i in attacked(w):
+        w.units[i].update(x=20.0, y=150.0)          # (they are no more)
+    w.sleep(norway.AGAIN_FEW_AFTER + 1)
+    for _ in range(2):
+        st.picture_at = w.now()
+        jobs.check(ctx)
+        w.sleep(1)
+    assert jobs.by_name["Finland"].state == "failed"
+    assert again.state == "waiting" and again.attempt == 2
+    assert any("jobs: situation 'Finland not taken again' (a proposed answer)" in l
+               for l in w.lines)
+    # the regroup; the next count comes AGAIN_LOOK_EVERY after it
+    jobs.give_turn(jobs.by_name["regroup at Kiruna"], ctx)
+    assert not norway._again_due(ctx)
+    w.sleep(norway.AGAIN_LOOK_EVERY)
+    assert norway._again_due(ctx)
+    # few men there now (those sent stand in Finland; three new marines)
+    kx, ky = norway.KIRUNA
+    for i in range(3):
+        w.units.append(dict(kind="marine", x=kx + 0.5 * i, y=ky, busy=0.0, inside=False))
+    boxes, orders = len(w.boxes), len(w.orders)
+    jobs.give_turn(again, ctx)
+    assert len(w.boxes) == boxes and len(w.orders) == orders
+    assert again.state == "running" and st.again_goes == 1
+    assert w.lines[-1] == ("norway: 7 men seen at the gathering places: Finland is "
+                           f"tried again with {norway.AGAIN_ENOUGH} or more")
+    assert not norway._again_due(ctx)
+    w.sleep(norway.AGAIN_LOOK_EVERY)
+    said = len(w.lines)
+    jobs.give_turn(again, ctx)                      # (the same count is not said twice)
+    assert len(w.boxes) == boxes and not [l for l in w.lines[said:] if "men seen at" in l]
+    # the marines made since make it enough
+    for i in range(22):
+        w.units.append(dict(kind="marine", x=kx - 2 + 0.5 * (i % 8), y=ky + 1 + 0.5 * (i // 8),
+                            busy=0.0, inside=False))
+    w.sleep(norway.AGAIN_LOOK_EVERY)
+    jobs.give_turn(again, ctx)
+    assert st.again_goes == 2 and again.state == "done"
+    assert jobs.by_name["Finland"].attempt == 3
+    # (the lines before it are the table's, said at the failure: the regroup)
+    assert st.to_say[-1] == "Norway: we go at Finland again with 25 men."
+    assert len([l for l in st.to_say if "we go at Finland again" in l]) == 1
+    assert all(len(l) <= 60 for l in st.to_say) and len(st.to_say) <= 3
+    new = {i for i, u in enumerate(w.units) if u["kind"] == "marine"} - \
+        set(range(16))
+    assert len(new) == 25 and new <= set(attacked(w, new))
 
 
 def test_our_men_in_finland_leave_out_kiruna_the_camp_and_our_buildings():
@@ -6975,7 +7399,8 @@ def test_a_building_being_built_is_not_boxed_as_men(monkeypatch):
     boxes = len(w.boxes)
     norway.call_men(ctx.io, st, watch, "pic")
     norway.clear_camp(ctx.io, st)
-    norway.key_men_at(ctx.io, st, (norway.CAMP, norway.KIRUNA))
+    norway.gather_army(ctx.io, st, [norway.CAMP, norway.KIRUNA],
+                       norway.retake_way(None, m, "pic"))
     assert w.boxed_buildings == [] and len(w.boxes) == boxes
     assert st.esc_held == 0 and not st.unfinished_selected
     run_jobs(w, jobs, ctx, 60, names=REBUILD_JOBS)
