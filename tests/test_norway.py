@@ -5870,6 +5870,17 @@ def rebuild_world(monkeypatch, money=150, game=300.0, lost=()):
     return m, w, st, jobs, ctx
 
 
+def none_to_box(w):
+    """No unit of ours left to see: the men are aboard Dropships. Since
+    trial 72 a building is let go by a box round units of ours seen, on
+    the screen or where ours stand, when no key shows units: "no key
+    holds units" alone no longer leaves it selected."""
+    hidden = [u for u in w.units if u["kind"] != "scv" and not u["inside"]]
+    for u in hidden:
+        u["inside"] = True
+    return hidden
+
+
 def run_jobs(w, jobs, ctx, seconds, names=REBUILD_JOBS + ("marines",), every=0.5):
     """The jobs named, a turn each whenever they can run, and the table
     looked at after every turn, for some seconds of the World."""
@@ -6076,11 +6087,11 @@ def test_a_building_found_unfinished_is_let_go_by_a_key_never_by_esc(monkeypatch
 
 
 def test_esc_is_held_back_while_a_building_under_construction_may_be_selected(monkeypatch):
-    """By construction: when no key of ours shows units, what may be a
-    building under construction stays selected, and every Esc is held
-    back while the card shows only Cancel (the World would fail on one).
-    Once our units are selected again, Esc goes through, and the hold is
-    over."""
+    """By construction: when no key of ours shows units (and, since trial
+    72, none of ours is seen to box), what may be a building under
+    construction stays selected, and every Esc is held back while the
+    card shows only Cancel (the World would fail on one). Once our units
+    are selected again, Esc goes through, and the hold is over."""
     m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800)
     w.unfinished["Barracks"] = ((140, 30), w.t + 30)
     w.sel, w.building = [], "Barracks"
@@ -6088,7 +6099,8 @@ def test_esc_is_held_back_while_a_building_under_construction_may_be_selected(mo
         w.key("esc")                                        # (the World's trap)
     io = norway.NoCancel(w, st)
     saved = dict(w.groups)
-    w.groups = {}                                           # (no key holds units)
+    w.groups = {}                                           # (no key holds units,
+    none_to_box(w)                                          # and none is to be seen)
     assert not norway.let_go(io, st) and st.unfinished_selected
     norway.clear_modes(io)                                  # (it would fail on an Esc)
     assert st.esc_held == 2 and "esc" not in w.keys
@@ -7072,9 +7084,10 @@ def test_esc_is_held_back_while_the_new_command_center_makes_its_scvs(monkeypatc
     SCVs one after another, and an Esc with it selected meanwhile cancels
     the last (the World fails on it). After S, S it is let go by a key of
     ours (the Barracks' rebuild, whose turn comes at once, starts with
-    Esc, Esc). With no key of ours showing units it stays selected: every
-    Esc is then held back while its buttons show and the SCVs are in the
-    making, and both come out."""
+    Esc, Esc). With no key of ours showing units (and, since trial 72,
+    none of ours seen to box) it stays selected: every Esc is then held
+    back while its buttons show and the SCVs are in the making, and both
+    come out."""
     m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
                                         lost=("Barracks", "Command Center"))
     run_jobs(w, jobs, ctx, 1, names=())
@@ -7083,11 +7096,15 @@ def test_esc_is_held_back_while_the_new_command_center_makes_its_scvs(monkeypatc
         run_jobs(w, jobs, ctx, 0.5, names=REBUILD_JOBS)
         assert w.t < 150
     saved, held, real = dict(w.groups), st.esc_held, w.key
+    w.SCV_TIME = 3.5                    # (2.5 before trial 72's change: the let-go
+                                        # that finds nothing now takes 2.1 s, not
+                                        # 1.7 s, and the first SCV would be out)
 
     def key(name):
         real(name)
         if name == "s" and w.building == "Command Center":
-            w.groups = {}                                   # (no key holds units now)
+            w.groups = {}                                   # (no key holds units now,
+            none_to_box(w)                                  # and none is to be seen)
     w.key = key
     while r.stage == "building":
         run_jobs(w, jobs, ctx, 0.5, names=("Command Center rebuild",))
@@ -7465,7 +7482,8 @@ def test_a_let_go_that_found_no_key_is_tried_again_only_after_a_while(monkeypatc
     """The third review: with no key of ours showing units, the let-go
     reads every key and fails. Its job is due again for it only
     LET_GO_AGAIN later, not at every chance (each try takes seconds, and
-    the other jobs would get no turn)."""
+    the other jobs would get no turn). (Since trial 72 it fails only if
+    none of ours is seen to box either.)"""
     m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
     io, r = ctx.io, st.rebuild["Barracks"]
     job = jobs.by_name["Barracks rebuild"]
@@ -7474,14 +7492,18 @@ def test_a_let_go_that_found_no_key_is_tried_again_only_after_a_while(monkeypatc
     w.sleep(1.0)
     norway.clear_modes(io)
     assert st.unfinished_selected and jobs.can_run(job, ctx)
-    saved, w.groups = dict(w.groups), {}                    # (no key holds units)
+    saved, w.groups = dict(w.groups), {}                    # (no key holds units,
+    hidden = none_to_box(w)                                 # and none is to be seen)
     jobs.give_turn(job, ctx)
     assert st.unfinished_selected and not jobs.can_run(job, ctx)
     w.sleep(norway.LET_GO_AGAIN)
     assert jobs.can_run(job, ctx)
     w.groups = saved
-    jobs.give_turn(job, ctx)
-    assert not st.unfinished_selected and w.sel
+    for u in hidden:                                        # (the men are back; the keys
+        u["inside"] = False                                 # just seen empty are not
+    jobs.give_turn(job, ctx)                                # pressed again so soon: a
+    assert not st.unfinished_selected and w.sel             # box round the men seen)
+    assert w.boxes[-1][1] and not w.boxed_buildings
 
 
 def test_another_job_s_box_on_the_new_command_center_making_scvs_never_ends_in_esc(
@@ -8159,8 +8181,10 @@ def test_an_esc_held_back_is_followed_by_a_let_go_whatever_the_rebuild_s_stage(m
     assert not st.rebuild and jobs.can_run(jobs.by_name["let go"], ctx)
     jobs.give_turn(jobs.by_name["let go"], ctx)
     assert w.sel and not st.unfinished_selected
-    # with no key that shows units it is tried again later and later
+    # with no key that shows units (and none of ours to be seen) it is
+    # tried again later and later
     w.groups["9"], w.groups["1"], w.sel = [], [], []
+    none_to_box(w)
     st.unfinished_selected = True
     gaps = []
     for _ in range(6):

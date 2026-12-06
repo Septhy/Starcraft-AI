@@ -382,6 +382,12 @@ class State:
         # number key or click that may have selected something was given
         self.sites = []
         self.selected_at = -1e9
+        # (trial 72) a building let go by eye: when each key of ours last
+        # showed no units, pressed to let one go; the places (tiles, until
+        # when) where a box round what was seen took no unit; and when each
+        # place was last looked at for units of ours to box
+        self.key_empty, self.eye_missed, self.eye_looked = {}, [], {}
+        self.walk_at = 0                # (and the keys pressed again in turn)
         self.repair_held = False
         self.army_held = {}
         # what the Russia bot's box helpers keep count of
@@ -1840,58 +1846,309 @@ def kind_selected(io, kind, label):
 
 def leave_building(io, st):
     """Select some of our units instead of the building that is selected
-    (an Esc with a building selected cancels what it is making). A key
-    that holds nothing leaves the building selected (the army all aboard
-    the Dropships, the SCVs lost): the next is tried, the Dropships' and
-    the Vultures' last. False if none took it off the building.
-    A building whose queue is full shows an empty first button (the
-    fourth review: read as "not a building", the first key was taken to
-    have let it go whatever that key held, and right after five were
-    ordered the queue is full). So an empty first button after a key
-    says nothing: Move is waited for (the key's units, shown a little
-    late), and if it does not come, our units are selected by a key read
-    once the panel shows them (units_by_key). With none, every Esc is
-    held back while the building may be selected and making units."""
-    tried = []
-    for key in (st.army_keys[0] if st.army_keys else None, SCV_KEY,
-                st.drop_key, st.vulture_key):
-        if key is None or key in tried:
-            continue
-        tried.append(key)
-        io.key(key)
-        io.sleep(0.08)
-        card = io.card()
-        if live.placing_shown(card) or live.unreadable(card):
-            if card_until_move(io, 0.08) or units_by_key(io, st, "leave") is not None:
-                return True
-            break
-        if not live.building_card(card):
-            return True
-    io.log("norway: no key of ours took the selection off the building: every "
-           "Esc is held back while it may be selected and making units")
+    (an Esc with a building selected cancels what it is making), the
+    quickest way first (units_instead): the army's first key, read once
+    the game has answered; a box round units of ours seen on the screen;
+    our other keys. A key that holds nothing leaves the building
+    selected (the army all aboard the Dropships or dead, the SCVs lost).
+    False if nothing took the selection off the building: every Esc is
+    then held back while it may be selected and making units, and the
+    job "let go" goes on with it at its next turn (it looks where ours
+    stand).
+    Trial 72: the army's key held nothing, the keys were then read one
+    after another (seven of them, 1.3 s each), none held units, and that
+    was done again at every order for marines and by the job "let go",
+    eleven and six seconds a turn to the end of the game, with tanks,
+    fighters and marines of ours standing beside the Barracks on the
+    screen all the while."""
+    if units_instead(io, st, "leave", sure=True,
+                     first=st.army_keys[0] if st.army_keys else None):
+        return True
+    not_left(io, st)
+    return False
+
+
+def not_left(io, st):
+    """Nothing of ours could be selected in place of a building with units
+    in its queue: every Esc is held back while it may be selected and
+    making units (NoCancel), and the job "let go" goes on at its next
+    turn."""
+    io.log("norway: no key of ours took the selection off the building, and no "
+           "box round units of ours seen: every Esc is held back while it may "
+           "be selected and making units")
     st.left_until = io.now() + QUEUE_HOLD
     st.unfinished_selected = True
-    st.let_go_next = io.now() + LET_GO_AGAIN
-    return False
+    st.let_go_next = io.now()
 
 
 QUEUE_HOLD = 160               # seconds a building left selected with units in
                                # its queue may still be making them (five
                                # Dropships, 31 s each): every Esc is held back
                                # meanwhile while the card shows a building's,
-                               # until a key of ours has let it go
+                               # until something that is not a building is
+                               # selected by us, by whatever means (released)
 
 
-def card_until_move(io, waited):
-    """The first command button looked at every few hundredths of a second
-    until it shows Move (units are selected), up to ANSWERED after the
-    key or click (`waited`: the seconds waited already)."""
-    while not live.move_shown(io.card()):
-        if waited >= ANSWERED:
+KEY_FIRST = 0.08               # seconds after a key of ours before the first look
+                               # at the card (as leaving a building always had it)
+KEY_EMPTY_FOR = 60             # seconds a key that showed no units when pressed
+                               # to let a building go is not pressed for that
+                               # again (a proposal: each empty key costs
+                               # ANSWERED; trial 72 read seven of them at every
+                               # order for marines)
+EYE_BOXES = 2                  # boxes one look is given at most (a proposal: a
+                               # box that takes no unit costs the hands' 0.19 s
+                               # and ANSWERED; the largest body is boxed first)
+EYE_MISS_FOR = 30              # seconds the place of a box that took no unit (a
+EYE_MISS_REACH = 1.0           # bunker's lamp, a building's panel) is left out,
+                               # and the tiles round it (proposals)
+LEAVE_MOST = 1.5               # seconds after which letting a building go starts
+                               # no further key, box or look in the same turn
+                               # (a proposal: jobs.TURN; the rest is done at the
+                               # next turn of the job "let go")
+EYE_PLACE_AGAIN = 20           # seconds before a place looked at for units of
+                               # ours is looked at again (a proposal)
+
+
+def answered(io, st):
+    """The game given until ANSWERED after the last box, number key or
+    click that may have selected something (st.selected_at, kept by the
+    io that holds Esc back): what the screen shows after that is what is
+    selected now, not what was a moment before."""
+    left = ANSWERED - (io.now() - st.selected_at)
+    if left > 0:
+        io.sleep(left)
+
+
+def move_after(io, first=0.0, sure=True):
+    """Whether the card shows Move (units are selected) once the game has
+    answered the key or box just given: looked at `first` after it and
+    then every few hundredths of a second until it does, up to ANSWERED
+    (by the clock: the looks take time too). `sure`: the card did not
+    show Move before that key or box, so Move on it is that input's
+    answer and is taken as soon as it shows; if it did (it may have been
+    the selection of a moment before, with a click on a building not yet
+    shown), only the look at ANSWERED counts."""
+    start = io.now()
+    if first:
+        io.sleep(first)
+    while True:
+        moved = live.move_shown(io.card())
+        late = io.now() - start >= ANSWERED
+        if moved and (sure or late):
+            return True
+        if late:
             return False
         io.sleep(SETTLE_EVERY)
-        waited += SETTLE_EVERY
+
+
+def key_takes(io, st, key, sure=True):
+    """A key of ours pressed in place of whatever is selected, and whether
+    the card shows Move once the game has answered (move_after), never
+    after a fixed short wait. A key that holds nothing leaves the old
+    selection shown: it is remembered as empty, and not pressed for this
+    again for KEY_EMPTY_FOR (until something is put on it: NoCancel)."""
+    io.key(key)
+    if move_after(io, KEY_FIRST, sure):
+        st.key_empty.pop(key, None)
+        return True
+    st.key_empty[key] = io.now()
+    return False
+
+
+def units_by_eye(io, st, label="by-eye", view=None, sure=False, until=None):
+    """Units of ours selected by eye in place of whatever is selected (a
+    building, it may be): one look at the screen as it is (or at `view`,
+    just looked at), and a box round units of ours seen there (our_men:
+    any will do, a tank or a fighter too; the point is only that
+    something that is not a building is selected), the largest body
+    first, confirmed by Move on the card once the game has answered the
+    box (move_after). Boxes are drawn only round what is seen, and never
+    over the panel's corners (box_round). A box that took no unit (round
+    a bunker's lamp or a building's panel alone: it took that building,
+    or nothing) is followed by the next, EYE_BOXES at most, and its place
+    is left out for EYE_MISS_FOR. Never Esc.
+    `sure`: the caller has seen that the card shows no Move, the last
+    box, key or click answered; else the game is first given ANSWERED,
+    and if units are selected already nothing is boxed.
+    True: Move shows. None: none of ours is seen. False: boxes were drawn
+    and none took a unit, or nothing may be boxed now (a window of the
+    game's lies over the view: nothing is done through it; the picture
+    came back black; the view is not known and a rebuilt building, whose
+    panels are orange too, may be in it; no picture showed the view
+    looked at, as the minimap's view box says)."""
+    if not sure:
+        answered(io, st)
+        if live.move_shown(io.card()):
+            return True
+    pic = io.shot(label, keep=False)
+    for _ in range(DROP_LOOK_TRIES - 1 if view is not None else 0):
+        if view_is(pic, view):
+            break                       # (a view just looked at: the game moves
+        io.sleep(0.1)                   # the view a little late, and a picture of
+        pic = io.shot(label, keep=False)    # the old one is not read for the new)
+    if live.unreadable(pic) or live.window_open(pic) or \
+            (view is not None and not view_is(pic, view)):
+        return False
+    if view is None:
+        view = live.view_shown(pic)
+    now = io.now()
+    if view is None:
+        if rebuild_spots(st):
+            return False
+        points = list(live.men_seen(pic))
+    else:
+        st.eye_missed = [m for m in st.eye_missed if m[2] > now]
+        points = [p for p, (tx, ty) in ((p, tile_at(p[0], p[1], view))
+                                        for p in our_men(st, pic, view))
+                  if not any(abs(tx - a) <= EYE_MISS_REACH and
+                             abs(ty - b) <= EYE_MISS_REACH
+                             for a, b, _ in st.eye_missed)]
+    if not points:
+        return None
+
+    def held(box):
+        return [p for p in points
+                if box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3]]
+    boxes = sorted(boxes_for(points), key=lambda box: -len(held(box)))
+    for k, box in enumerate(boxes[:EYE_BOXES]):
+        if k and until is not None and io.now() >= until:
+            break
+        io.drag(*box)
+        if move_after(io):
+            io.log(f"norway: {len(held(box))} of ours seen on the screen and boxed "
+                   f"in place of what was selected (Move shows: not a building)")
+            return True
+        if view is not None:
+            st.eye_missed += [tile_at(x, y, view) + (io.now() + EYE_MISS_FOR,)
+                              for x, y in held(box)]
+    return False
+
+
+def view_is(pic, view):
+    """Whether a picture shows this view, as the minimap's view box says
+    (within VIEW_SLACK tiles; zone_look's rule)."""
+    shown = live.view_shown(pic)
+    return shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
+        abs(shown[1] - view[1]) <= VIEW_SLACK
+
+
+def our_place(st, now):
+    """A place where units of ours may stand, to look there for some to
+    box: the bodies of our men that the minimap shows (men_places, the
+    largest first), then the field, the camp and Kiruna; the first of
+    them not looked at in the last EYE_PLACE_AGAIN seconds, or None."""
+    seen = men_places(st.watch, st.picture, st) or []
+    places = [(x, y) for x, y, _ in sorted(seen, key=lambda p: -p[2])]
+    for place in places + [HOME_FIELD, CAMP, KIRUNA]:
+        k = (int(place[0] // 4), int(place[1] // 4))
+        if now - st.eye_looked.get(k, -1e9) >= EYE_PLACE_AGAIN:
+            st.eye_looked[k] = now
+            return place
+    return None
+
+
+def unit_keys(st, now, first=None):
+    """Our keys that may hold units, in three lists: those taken to hold
+    units (`first`, the caller's own, and those with units counted on
+    them: the SCVs', the Dropships', the Vultures'); the rest (the
+    army's, the flight's, the Shetland Dropship's); and those of both
+    that showed no units in the last KEY_EMPTY_FOR seconds when pressed
+    to let a building go."""
+    counted = [first]
+    counted += [SCV_KEY] if st.scv_count else []
+    counted += [st.drop_key] if st.drop_count else []
+    counted += [st.vulture_key] if st.vulture_count else []
+    others = [SCV_KEY] + list(st.army_keys) + [st.drop_key, st.vulture_key,
+                                               st.flight_key, SHIP_KEY]
+    known, rest, empty = [], [], []
+    for keys, into in ((counted, known), (others, rest)):
+        for key in keys:
+            if key is None or key in known + rest + empty:
+                continue
+            seen = now - st.key_empty.get(key, -1e9) < KEY_EMPTY_FOR
+            (empty if seen else into).append(key)
+    return known, rest, empty
+
+
+def released(st):
+    """Something that is not a building is selected by us (Move seen on
+    the card once the game had answered): whatever building was selected
+    is let go, by whatever means, and the hold on every Esc for it is
+    over (trial 72: it stood for 160 s from every order for marines).
+    Not the hold for a new Command Center making its SCVs
+    (st.making_until): that one is kept let go or not."""
+    st.unfinished_selected = False
+    st.let_go_fails, st.left_until, st.let_go_next = 0, -1e9, -1e9
     return True
+
+
+def units_instead(io, st, label="units", first=None, sure=False, already=False,
+                  places=False):
+    """Some unit of ours selected in place of whatever is selected (a
+    building, it may be), never by Esc (with a building under
+    construction selected Esc is its Cancel; with one making units it
+    cancels the last), the quickest way first:
+    1. one key of ours taken to hold units (unit_keys: `first`, else one
+       with units counted on it; none that showed no units in the last
+       KEY_EMPTY_FOR, and none at all if there is no such key), read
+       once the game has answered (key_takes);
+    2. a box round units of ours seen on the screen (units_by_eye);
+    3. with `places`, and none of ours on the screen: a look where ours
+       stand (our_place), and a box round those seen there;
+    4. our other keys, one after another (with `places`, those that
+       showed no units a moment ago as well, in turn).
+    After LEAVE_MOST no further key, box or look is begun: the turn ends,
+    and the job "let go" goes on at its next.
+    `sure`: the caller has seen a building's card, the click or key that
+    selected it answered (so Move on the card can only be the answer to
+    what is pressed now). `already`: if units are selected already, the
+    last box, key or click answered, that is enough and nothing is
+    pressed (the job "let go": another job's box or key has let the
+    building go). True once Move shows (the hold on Esc is then over:
+    released).
+    The reads rest on the game answering within ANSWERED. Where it
+    answers later, a key that holds units is taken for empty: its units
+    are selected all the same a moment after, the Esc guard waits for
+    that at every Esc, and the job "let go" then finds units selected
+    (`already`) and forgets what was thought of the keys."""
+    until = io.now() + LEAVE_MOST
+    moved = False
+    if not sure:
+        moved = live.move_shown(io.card())
+        if moved and already:
+            answered(io, st)
+            if live.move_shown(io.card()):
+                st.key_empty.clear()
+                return released(st)
+            moved = False
+    known, rest, empty = unit_keys(st, io.now(), first)
+    pressed = bool(known)
+    if known and key_takes(io, st, known.pop(0), not moved):
+        return released(st)
+    seen = units_by_eye(io, st, label, sure=sure or pressed, until=until)
+    if seen:
+        return released(st)
+    if seen is None and places and io.now() < until:
+        place = our_place(st, io.now())
+        if place is not None:
+            view = look(io, *place)
+            if units_by_eye(io, st, label, view, True, until):
+                return released(st)
+    keys = known + rest
+    if places and empty:
+        # (the last resort, the job "let go": the keys that showed no units
+        # a moment ago are pressed again too, in turn, as far as the time
+        # allows: one may hold units again)
+        k = st.walk_at % len(empty)
+        keys = keys + empty[k:] + empty[:k]
+    for key in keys:
+        if io.now() >= until:
+            break
+        st.walk_at += key in empty
+        if key_takes(io, st, key):
+            return released(st)
+    return False
 
 
 def queue_full(io, st, kind, label):
@@ -1919,14 +2176,8 @@ def queue_full(io, st, kind, label):
            f"point and Cancel shown): nothing ordered, let go by a key"
            + (" (not counted either way: a building may have stayed selected "
               "from before)" if stuck else ""))
-    if units_by_key(io, st, label) is None:
-        io.log("norway: no key of ours took the selection off the building: every "
-               "Esc is held back while it may be selected and making units")
-        st.left_until = io.now() + QUEUE_HOLD
-        st.unfinished_selected = True
-        st.let_go_next = io.now() + LET_GO_AGAIN
-    else:
-        st.unfinished_selected = False
+    if not units_instead(io, st, label, sure=True):
+        not_left(io, st)
     return True
 
 
@@ -2340,18 +2591,27 @@ def building_missed(io, st, kind, label):
     later (the third review: the Barracks then stayed selected unseen,
     and the next Esc of any job cancelled the last marine in its queue;
     the Starport and its Dropships alike), so our units are selected by a
-    key in its place, each read once the panel shows them, never by Esc.
-    The miss counts towards the building being lost (LOST_READS) unless
-    a building's buttons came up meanwhile (or the card of one with its
-    queue full): three answers that came late are not a building lost
-    (it would be rebuilt while it stands)."""
+    key in its place, each read once the panel shows them, never by Esc
+    (and with no key that shows units, by a box round units of ours seen
+    on the screen: trial 72). The miss counts towards the building being
+    lost (LOST_READS) unless a building's buttons came up meanwhile (or
+    the card of one with its queue full): three answers that came late
+    are not a building lost (it would be rebuilt while it stands). The
+    keys are read here as they always were (units_by_key: by what the
+    panel shows, whichever key gave it): an answer later than ANSWERED
+    is this step's own subject, and the quicker reads rest on ANSWERED."""
     late = []
     key = units_by_key(io, st, label, lambda pic: late.append(
         live.building_card(pic) or live.full_queue_shown(pic)))
+    if key is None and units_by_eye(io, st, label):
+        key = "none (a box round units of ours seen)"
+        released(st)
     if any(late):
         io.log(f"norway: the {kind}'s buttons showed later than they were waited "
                f"for: let go by key {key}, nothing ordered, and not counted as a "
                f"read without it")
+        if key is None:
+            not_left(io, st)            # (it is selected, and may be making units)
     else:
         # (counted whether or not a key showed our units: the fourth review:
         # with the SCVs and the army dead no key does, and a destroyed
@@ -4532,12 +4792,18 @@ def repair_dropships(io, st):
             io.log("norway: the SCVs walk to the repair spot by the Dropships")
         return
     clear_modes(io)
-    io.key(st.drop_key)
-    io.sleep(0.2)
-    if not live.move_shown(io.card()):
+    # (the Dropships' key, read once the panel shows what it gave, as every
+    # key is: read a fixed 0.2 s after it, the small pictures of whoever
+    # was selected before were looked at for damage as the Dropships'.
+    # Found with trial 72's change: a building is now left by the army's
+    # key or a box, no longer by pressing the Dropships' key as well)
+    pic, _ = key_seen(io, st.drop_key, "dropships",
+                      lambda p: dropships_counted(p) > 0)
+    if not live.move_shown(pic):
         return
-    pic = io.shot("dropships", keep=False)
     n = live.frames_shown(pic)
+    if n >= 2 and not dropships_counted(pic):
+        return                          # (not the Dropships' pictures)
     hurt = live.frames_hurt(pic, n) if n >= 2 else []
     if st.repair_ship is None:
         hurt = [i for i in hurt if i != st.field_ship]
@@ -6388,36 +6654,38 @@ def scv_alone(io, st, i, label):
     return k
 
 
-def let_go(io, st, making=False):
+def let_go(io, st, making=False, already=False):
     """What may be a building under construction (or one building its
-    tower) is let go: our units by a key in its place. Until a key has
-    shown units, every Esc is held back (NoCancel). `making`: a building
-    that stands and is making units (the new Command Center its SCVs: an
-    Esc cancels the last of them): for as long as they take every Esc is
-    held back while the card shows a building's buttons, let go or not
-    (another job's box or click may take it again). True once let go."""
+    tower) is let go: our units in its place, by a key or by a box round
+    units of ours seen, on the screen or where ours stand (units_instead:
+    the quickest way first, and no turn long). Until Move has shown,
+    every Esc is held back (NoCancel). `making`: a building that stands
+    and is making units (the new Command Center its SCVs: an Esc cancels
+    the last of them): for as long as they take every Esc is held back
+    while the card shows a building's buttons, let go or not (another
+    job's box or click may take it again). `already`: enough if units
+    are selected already (an Esc was held back a while ago, and another
+    job's box or key has let the building go since). True once let go."""
     if making:
         st.making_until = io.now() + NEW_SCVS_OUT
     else:
         st.unfinished_selected = True
-    if units_by_key(io, st, "let-go") is not None:
-        st.unfinished_selected = False
-        st.let_go_fails, st.left_until = 0, -1e9
+    if units_instead(io, st, "let-go", already=already, places=True):
         return True
     st.let_go_fails += 1
     st.let_go_next = io.now() + min(LET_GO_MOST, LET_GO_AGAIN * 2 ** (st.let_go_fails - 1))
-    io.log("norway: rebuild: no key of ours shows units; what is selected may "
-           "be a building " + ("making units" if making else "under construction")
+    io.log("norway: rebuild: no key of ours shows units, and no box round units "
+           "of ours seen; what is selected may be a building "
+           + ("making units" if making else "under construction")
            + " (every Esc is held back)")
     return False
 
 
 LET_GO_MOST = 30               # (and twice as long after each one more, up to this:
                                # with no unit of ours left it never ends)
-LET_GO_AGAIN = 2               # seconds before a let-go that found no key of
-                               # ours showing units is tried again (each try
-                               # reads every key: at every chance it would
-                               # leave the other jobs no turn)
+LET_GO_AGAIN = 2               # seconds before a let-go that found no unit of
+                               # ours to select is tried again (at every chance
+                               # it would leave the other jobs little time)
 
 
 def site_placed(st, kind, part, spot, until):
@@ -6662,6 +6930,7 @@ class NoCancel:
                     self._selects()
             self._mode_key()
             return self.io.key(name)
+        left = self.io.now() < st.left_until
         if self.io.now() < max(st.making_until, st.left_until) and \
                 self._shown(self._making):
             return self._hold("making units")
@@ -6672,12 +6941,23 @@ class NoCancel:
                     return self._hold("under construction")
             else:
                 st.unfinished_selected = st.mode_ours = False   # (something else
-        return self.io.key(name)                                # is selected now)
+                if left:                                        # is selected now)
+                    # (trial 72: neither a building's buttons nor only Cancel,
+                    # once the game had answered: the building left selected
+                    # with units in its queue is selected no longer, by
+                    # whatever means, and its hold is over)
+                    st.left_until = st.let_go_next = -1e9
+                    st.let_go_fails = 0
+        return self.io.key(name)
 
     # (every input is passed on exactly as it came)
     def combo(self, *keys):
         if not str(keys[-1]).isdigit():
             self._mode_key()
+        elif keys[0] in ("ctrl", "shift"):
+            # (units put on a key: it is no longer known to hold none)
+            st = self.st
+            st.key_empty.pop(str(keys[-1]), None)
         return self.io.combo(*keys)
 
     def _click(self, give):
@@ -7022,9 +7302,10 @@ def rebuild_turn(c, kind):
     early = io.now() < r.next           # (its turn only to let a building go
     if not early:                       # that another job's box or click took)
         r.next = io.now() + REBUILD_EVERY
-    if st.unfinished_selected and not let_go(io, st):
-        return
-    if early:
+    if st.unfinished_selected and (io.now() < st.let_go_next or
+                                   not let_go(io, st, already=True)):
+        return                          # (not before the let-go is due again:
+    if early:                           # at every turn it left the others little)
         return
     step = {"money": _rb_money, "walk": _rb_started, "building": _rb_built,
             "tower": _rb_tower, "down": _rb_down, "back": _rb_back,
@@ -7330,7 +7611,7 @@ def _rb_stands(c, kind, r):
         r.stage, r.next = "scvs", io.now() + NEW_SCVS_OUT   # held back if no key
                                                             # of ours shows units)
         return
-    units_by_key(io, st)                # (an Esc with it selected cancels a marine)
+    units_instead(io, st, "rebuilt")    # (an Esc with it selected cancels a marine)
     st.barracks_rally = False
     rebuilt(c, kind, r)
 
@@ -7642,8 +7923,10 @@ def _let_go_turn(c):
     rebuild given up its job has ended, the building stayed selected and
     every Esc was held, the one that closes a window of the game's too),
     and with no rebuild at all (a building left selected with its queue
-    full)."""
-    let_go(c.io, c.st)
+    full). Trial 72: it ends as soon as something that is not a building
+    is selected, by whatever means: if units are selected already nothing
+    is pressed, and units of ours seen on the screen are boxed."""
+    let_go(c.io, c.st, already=True)
 
 
 def _rebuild_done(kind):
