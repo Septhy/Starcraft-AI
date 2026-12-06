@@ -3199,7 +3199,11 @@ DROP_REPAIR_EVERY = 3          # seconds between two steps of the Dropships' rep
 
 
 def hear(io, mapdata, st, picture):
-    """Listen to the chat: a word to go sets st.go = (city, when, why)."""
+    """Listen to the chat: a word to go sets st.go = (city, when, why).
+    While a game is played the chat is looked at by the reader's own
+    watcher (bot/team.ChatWatch), not from here: this pass's picture is
+    offered only when no watcher runs (a simulated game), and what the
+    reader has read is collected either way."""
     ears = st.ears
     now = io.now()
     if ears is None or picture is None or now - st.heard_at < trial.HEAR_EVERY:
@@ -3211,14 +3215,32 @@ def hear(io, mapdata, st, picture):
         return
     clock = st.clock.time() if st.clock is not None else now
     ears.listen(picture, clock)
+    heard(io, mapdata, st)
+
+
+def heard(io, mapdata, st):
+    """Take in what the chat reader has read since the last time: every
+    line into the log, and a word to go from an ally into st.go. It
+    takes no picture and gives no order, so it may be called wherever
+    the bot has a moment (trial 73: the word was acted on only once the
+    loop came round to the chat's own job)."""
+    ears = st.ears
+    if ears is None:
+        return
+    now = io.now()
+    clock = st.clock.time() if st.clock is not None else now
     for when, colour, text in ears.lines(clock):
-        io.log(f"chat [{colour}] {text}")
+        io.log(f"chat [{team_rules.colour_said(colour)}] {text}")
         said = text.split(":", 1)[-1].strip() if ":" in text else text
         name = text.split(":", 1)[0].strip().lower() if ":" in text else ""
-        # (trial 69: the reader gave the same ally's name as brown in one
-        # line and red in the next, and the lines read as red were not
-        # obeyed. A name read is surer than its colour: one seen in an
-        # ally's colour once is that ally from then on.)
+        # Whose line it is: the colour of its name, read off the screen's
+        # pixels where they leave no doubt (trial 73: the reader called
+        # the brown name orange and the order was dropped), else the
+        # reader's word for it. (Trial 69: the reader gave the same
+        # ally's name as brown in one line and red in the next, and the
+        # lines read as red were not obeyed. A name read is surer than
+        # its colour: one seen in an ally's colour once is that ally
+        # from then on.)
         if colour in ALLY_COLOURS and name:
             st.ally_names.add(name)
         if colour not in ALLY_COLOURS and name not in st.ally_names:
@@ -3229,6 +3251,9 @@ def hear(io, mapdata, st, picture):
             io.log(f"norway: heard '{said[:40]}': the Dropships go to "
                    f"{word[0]}")
     ears.orders(clock)                  # (Russia's "@R" orders are not ours)
+    note = ears.trouble()
+    if note:
+        io.log(note)
 
 
 def heard_go(mapdata, said):
@@ -7985,8 +8010,18 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         **board_circles(mapdata))
     io = situation.Fed(raw, st)         # every picture is shown to the board
     try:
+        # the chat is looked at by a thread of its own from here on (the
+        # played game: the app gave the ears a grabber); what it reads is
+        # collected by `heard`
+        if ears is not None and ears.watch(st.clock.time):
+            raw.log("the chat is watched by itself, a look every "
+                    f"{ears.watch_every} s")
         opening(io, watch, mapdata, st, first)
     finally:
+        if ears is not None:
+            ears.unwatch()
+            heard(raw, mapdata, st)     # (the lines read last, into the log)
+            raw.log(ears.summary())
         if st.board is not None:
             raw.log(st.board.summary())
     for kind in ("Barracks", "Starport", "Command Center"):

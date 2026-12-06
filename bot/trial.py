@@ -7619,14 +7619,20 @@ def hear(io, st, picture):
         io.log(f"the chat reader is out: {ears.summary()}")
         st.ears = None
         return
+    # (while a game is played the chat is looked at by the reader's own
+    # watcher, bot/team.ChatWatch, and this picture is not taken; what
+    # was read is collected here either way)
     ears.listen(picture, now)
     for when, colour, text in ears.lines(now):
-        io.log(f"chat [{colour}] {text}")
+        io.log(f"chat [{team_rules.colour_said(colour)}] {text}")
         said = text.split(":", 1)[-1].strip() if ":" in text else text
         if colour in ALLY_SLOTS and COMMANDS_ASKED.match(said):
             list_commands(io, st)       # read here too: one word is enough
     for order in ears.orders(now):
         st.team.heard(order, now)
+    note = ears.trouble()
+    if note:
+        io.log(note)
 
 
 # ------------------------------------------------- the allies' new orders
@@ -8072,6 +8078,11 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
     since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}
     try:
+        # the chat is looked at by a thread of its own from here on (the
+        # played game: the app gave the ears a grabber); `hear` collects
+        if ears is not None and ears.watch(st.clock.time):
+            raw.log("the chat is watched by itself, a look every "
+                    f"{ears.watch_every} s")
         opening(raw, st)                    # name, and allied chat, first
         # infantry weapons and armor in the first seconds, as the best
         # players do in every replay (the next level follows by itself)
@@ -8148,6 +8159,8 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
                 save_lessons(lessons)
                 io.log("general's lessons for next game saved")
             io.log(general.summary())
+        if ears is not None:
+            ears.unwatch()
         if st.ears:
             io.log(st.ears.summary())
         if st.air_keys:

@@ -2495,6 +2495,9 @@ class Ears:
     def orders(self, clock):
         return []
 
+    def trouble(self):
+        return None
+
 
 class Allies:
     """Russia's troops on the minimap, and his (`foe`) if any are put there."""
@@ -2555,6 +2558,72 @@ def test_an_ally_is_known_by_name_once_seen_in_an_ally_s_colour():
     st.ears.queue = [("red", "Stranger: @N drop Berlin")]
     norway.hear(w, m, st, "pic")
     assert st.go[0] == "Warsaw 200"                     # still not an ally
+
+
+def test_an_order_is_obeyed_by_the_colour_on_the_screen_not_the_reader_s_word():
+    """Trial 73: the owner wrote "gone east" and "@N drop Berlin". The
+    reader called his brown name orange, and both were dropped. Whose
+    line it is is read off the screen: the name's own pixels."""
+    from tests.test_chat import BROWN, RED, Reader, chat_rows
+    m = trial.load_map()
+    w, st = World([]), norway.State()
+    row = norway.team_rules.ROW_LETTERS
+    reader = Reader(
+        {"orders": [], "lines": [
+            {"row": row[7], "colour": "orange", "text": "Pattaka: gone east"}]},
+        {"orders": [], "lines": [
+            {"row": row[6], "colour": "orange", "text": "Pattaka: gone east"},
+            {"row": row[7], "colour": "brown", "text": "Hekta: @N drop Warsaw"}]},
+        {"orders": [], "lines": [
+            {"row": row[7], "colour": "orange", "text": "Pattaka: @N drop Warsaw"}]})
+    st.ears = norway.team_rules.ChatEars(reader, clock=w.now, background=False)
+    norway.hear(w, m, st, chat_rows({7: BROWN}, whole=True))
+    assert st.go[0] == "Berlin 1000" and st.go[2] == "gone east"
+    assert "chat [brown; read as orange] Pattaka: gone east" in w.lines
+    # an enemy's line stays the enemy's, though the reader calls it brown
+    st.go = None
+    w.sleep(1)
+    norway.hear(w, m, st, chat_rows({6: BROWN, 7: RED}, whole=True))
+    assert st.go is None and len(reader.sent) == 2
+    assert "chat [red; read as brown] Hekta: @N drop Warsaw" in w.lines
+    assert st.ally_names == {"pattaka"}
+    # the ally's next order, written when those lines have gone
+    w.sleep(1)
+    norway.hear(w, m, st, chat_rows({}, whole=True))
+    w.sleep(1)
+    norway.hear(w, m, st, chat_rows({7: BROWN}, whole=True))
+    assert st.go[0] == "Warsaw 200" and st.go[2] == "order"
+    assert len(reader.sent) == 3
+
+
+def test_what_the_reader_read_is_collected_without_a_picture():
+    """While a game is played the chat is looked at by the reader's own
+    watcher; the bot only collects, wherever it has a moment."""
+    from tests.test_chat import BROWN, Reader, chat_rows
+    m = trial.load_map()
+    w, st = World([]), norway.State()
+    reader = Reader({"orders": [], "lines": [
+        {"row": norway.team_rules.ROW_LETTERS[7], "colour": "red",
+         "text": "Pattaka: @N drop Berlin"}]}, RuntimeError("no answer"))
+    st.ears = ears = norway.team_rules.ChatEars(reader, clock=w.now, background=False)
+    watch = norway.team_rules.ChatWatch(ears, None, w.now)
+    norway.heard(w, m, st)
+    assert st.go is None and w.lines == []
+    assert watch.look(lambda: chat_rows({7: BROWN}))    # (the watcher's own look)
+    norway.heard(w, m, st)
+    assert st.go[0] == "Berlin 1000" and st.go[2] == "order"
+    norway.heard(w, m, st)
+    assert len([line for line in w.lines if line.startswith("chat [")]) == 1
+    # a call that failed is told in the log, once
+    w.sleep(3)
+    assert watch.look(lambda: chat_rows({}))
+    assert watch.look(lambda: chat_rows({7: BROWN}))
+    norway.heard(w, m, st)
+    norway.heard(w, m, st)
+    assert [line for line in w.lines if "failed" in line] == \
+        ["chat reader: 1 call has failed, the last with RuntimeError"]
+    st.ears = None
+    norway.heard(w, m, st)                              # no reader: nothing to do
 
 
 def cycle_world(monkeypatch):
