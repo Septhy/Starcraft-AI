@@ -824,8 +824,22 @@ def on_view(tx, ty, view):
 
 
 def in_free_area(x, y, margin=30):
+    """A screen point inside the game view by `margin`, and out of the
+    screen's edge zone (the cursor left there scrolls the view)."""
     l, t, r, b = live.GAME_AREA
-    return l + margin < x < r - margin and t + margin < y < b - margin
+    return l + margin < x < r - margin and t + margin < y < b - margin and \
+        not live.in_edge_zone(x, y)
+
+
+def box_within(a, z, margin=4):
+    """The box from screen point a to screen point z, cut to the game view
+    (`margin` pixels inside it) and with both corners out of the screen's
+    edge zone: a box that begins or ends there scrolls the view (trial
+    72; live.EDGE_ZONE)."""
+    l, t, r, b = live.GAME_AREA
+    x0, y0 = live.off_edge(max(l + margin, a[0]), max(t + margin, a[1]))
+    x1, y1 = live.off_edge(min(r - margin, z[0]), min(b - margin, z[1]))
+    return (x0, y0, x1, y1)
 
 
 def pick(io, b):
@@ -864,11 +878,10 @@ def drop_on_shetland(io, mapdata):
         return False
     tx, ty = d["x"] / T, d["y"] / T
     view = look(io, tx, ty, wait=0.2)
-    l, t, r, b = live.GAME_AREA
     x0, y0, x1, y1 = LOAD_BOX
     a = on_view(tx + x0, ty + y0, view)
     z = on_view(tx + x1, ty + y1, view)
-    box = (max(l + 3, a[0]), max(t + 3, a[1]), min(r - 3, z[0]), min(b - 3, z[1]))
+    box = box_within(a, z, 3)
     ship = on_view(tx, ty, view)
     if box[2] - box[0] > 20 and box[3] - box[1] > 20:
         io.drag(*box)
@@ -930,8 +943,7 @@ def attack_on_shetland(io, mapdata):
     view = look(io, SHETLAND[0] / T, SHETLAND[1] / T)
     x0, y0, x1, y1 = SHETLAND_BOX
     a, z = on_view(x0, y0, view), on_view(x1, y1, view)
-    l, t, r, b = live.GAME_AREA
-    io.drag(max(l + 4, a[0]), max(t + 4, a[1]), min(r - 4, z[0]), min(b - 4, z[1]))
+    io.drag(*box_within(a, z))
     io.sleep(0.15)
     if not live.move_shown(io.card()):
         io.shot("shetland-nobody")
@@ -1297,8 +1309,7 @@ def take_scvs(io, st):
     x0, y0, x1, y1 = SCV_BOX
     a = on_view(CC_EXIT[0] + x0, CC_EXIT[1] + y0, view)
     z = on_view(CC_EXIT[0] + x1, CC_EXIT[1] + y1, view)
-    l, t, r, b = live.GAME_AREA
-    io.drag(max(l + 4, a[0]), max(t + 4, a[1]), min(r - 4, z[0]), min(b - 4, z[1]))
+    io.drag(*box_within(a, z))
     io.sleep(0.15)
     n = scvs_selected(io, "scvs-cc")
     if not n:
@@ -2003,8 +2014,7 @@ def gather_dropships(io, st):
     view = look(io, *DROP_RALLY)
     a = on_view(DROP_RALLY[0] - DROP_BOX, DROP_RALLY[1] - DROP_BOX, view)
     z = on_view(DROP_RALLY[0] + DROP_BOX, DROP_RALLY[1] + DROP_BOX, view)
-    l, t, r, b = live.GAME_AREA
-    io.drag(max(l + 4, a[0]), max(t + 4, a[1]), min(r - 4, z[0]), min(b - 4, z[1]))
+    io.drag(*box_within(a, z))
     io.sleep(0.15)
     pic = io.shot("dropships", keep=False)
     n = live.frames_shown(pic)
@@ -2444,7 +2454,11 @@ def rebuild_spots(st):
 def box_round(points):
     """The box to drag round men seen at these screen points. It keeps off
     the panel corners that reach into the game view (trial 69: a box
-    dragged over the Alliances button opened the Alliances window)."""
+    dragged over the Alliances button opened the Alliances window), and
+    neither of its corners lies in the screen's edge zone: the cursor
+    rests where a box ends, and there the view scrolls away under it
+    (trial 72: three boxes ended at x = 1916, and the view ran to the
+    map's east end; live.EDGE_ZONE)."""
     l, t, r, b = live.GAME_AREA
     x0 = int(max(l + 4, min(p[0] for p in points) - BOX_PAD[0]))
     y0 = int(max(t + 4, min(p[1] for p in points) - BOX_PAD[1]))
@@ -2454,6 +2468,8 @@ def box_round(points):
         if x0 < hr + 6 and x1 > hl - 6 and y1 > ht - 6:
             y1 = ht - 8                 # (the corners are at the bottom)
             y0 = min(y0, y1 - 12)
+    x0, y0 = live.off_edge(x0, y0)
+    x1, y1 = live.off_edge(x1, y1)
     return (x0, y0, x1, y1)
 
 
@@ -3557,9 +3573,7 @@ def unload_at(io, st, px, py):
         view = look(io, *FULL_SPOT)
         a = on_view(FULL_SPOT[0] - FULL_BOX, FULL_SPOT[1] - FULL_BOX, view)
         z = on_view(FULL_SPOT[0] + FULL_BOX, FULL_SPOT[1] + FULL_BOX, view)
-        l, t, r, b = live.GAME_AREA
-        pic = boxed(io, (max(l + 4, a[0]), max(t + 4, a[1]),
-                         min(r - 4, z[0]), min(b - 4, z[1])))
+        pic = boxed(io, box_within(a, z))
         k = live.frames_shown(pic)
         if k >= 2:
             n = k if live.frame_kinds(pic, k).count("dropship") == k else 0
@@ -4649,13 +4663,12 @@ def box_start_group(io, pts):
     # camera the boxes lay two tiles too high; the one for Sweden's four
     # men at 104, 66 covered rows 61.5 to 65.6 and held nobody, twice, and
     # one man at 103, 15 was missed the same way)
-    l, t, r, b = live.GAME_AREA
     xs, ys = [p[0] / T for p in pts], [p[1] / T for p in pts]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     view = look(io, cx, cy, wait=0.2)
     a = on_view(min(xs) - 2, min(ys) - 2, view)
     z = on_view(max(xs) + 2, max(ys) + 2, view)
-    box = (max(l + 4, a[0]), max(t + 4, a[1]), min(r - 4, z[0]), min(b - 4, z[1]))
+    box = box_within(a, z)
     if box[2] - box[0] < 30 or box[3] - box[1] < 30:
         return False
     io.drag(*box)
@@ -5079,6 +5092,7 @@ def opening(io, watch, mapdata, st, first):
     loop once each, then pass after pass every job of the loop in the
     order its blocks had, each with its test and its body as they were."""
     t0 = io.now()
+    io = OffEdge(io)                    # (the cursor never left at the screen's edge)
     io = NoCancel(io, st)               # (no Esc while a new building may be selected)
     ctx = types.SimpleNamespace(io=io, watch=watch, mapdata=mapdata, st=st,
                                 t0=t0, first=first, picture=first,
@@ -6508,6 +6522,51 @@ def on_minimap(x, y):
     """A screen point on the minimap (inside the panel, bottom left)."""
     return live.MM_X0 - 1 <= x <= live.MM_X0 + 128 * live.MM_SX + 1 and \
         live.MM_Y0 - 1 <= y <= live.MM_Y0 + 96 * live.MM_SY + 1
+
+
+class OffEdge:
+    """The game's io with the cursor never left in the screen's edge zone
+    (live.EDGE_ZONE: there the game scrolls the view for as long as the
+    cursor stays, and it stays where a click or a box ended until the
+    next one; trial 72). Whoever aims is to keep out of the zone itself
+    (box_round, box_within, in_free_area); this is the last guard, under
+    every job and every faction's play: a click, a box or a hover with a
+    point in the zone is given at the nearest point out of it, and the
+    log says so, so that whoever aimed there is found. A point on the
+    minimap is left where it is: moved, it would be another place on the
+    map, and the minimap begins 13 pixels from the screen's left edge,
+    where the cursor at rest did not move the view (trial 69, at 12
+    pixels, twice). Nothing else is changed: every other input goes
+    through as it came."""
+
+    # the inputs that take screen points: where the first x is among
+    # their arguments, and how many points follow one another
+    POINTS = {"click": (0, 1), "hover": (0, 1), "click_with": (1, 1),
+              "drag": (0, 2), "drag_with": (1, 2)}
+
+    def __init__(self, io):
+        object.__setattr__(self, "io", io)
+
+    def __setattr__(self, name, value):
+        setattr(self.io, name, value)   # (it is the game's io, but for the edge)
+
+    def __getattr__(self, name):
+        real = getattr(self.io, name)   # (an io without it has none here either)
+        if name not in self.POINTS:
+            return real
+        first, points = self.POINTS[name]
+
+        def give(*a, **kw):
+            a = list(a)
+            for i in range(first, min(first + 2 * points, len(a) - 1), 2):
+                x, y = a[i], a[i + 1]
+                if live.in_edge_zone(x, y) and not on_minimap(x, y):
+                    a[i], a[i + 1] = live.off_edge(x, y)
+                    self.io.log(f"edge: a {name} at {int(x)}, {int(y)} would leave "
+                                f"the cursor in the screen's edge zone: given at "
+                                f"{int(a[i])}, {int(a[i + 1])}")
+            return real(*a, **kw)
+        return give
 
 
 class NoCancel:

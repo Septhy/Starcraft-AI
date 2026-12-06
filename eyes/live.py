@@ -1069,6 +1069,47 @@ def on_hud(x, y, margin=0):
                for l, t, r, b in HUD_CORNERS)
 
 
+# The game scrolls the view for as long as the cursor is in a narrow zone
+# along an edge of the screen, about 80 tiles a second, with the mouse
+# button up or down. A box that ends there, or a click given there, leaves
+# the cursor in it until the next click or box. Trial 72: three boxes of
+# the second gathering for Finland ended at x = 1916, and in the 3.3 s the
+# cursor lay there the view ran from the camp to the map's east end (114
+# tiles); the later boxes were drawn over other ground. What the
+# recordings show (the logs' boxes and clicks, the recorder's mouse, and
+# the view read off the minimap's view box):
+# - the right side: at x = 1917 and 1916, where some 320 boxes of both
+#   countries ended, the view moved wherever two pictures can show it
+#   (trial 72, and some twenty boxes of Russia's trials 42 to 48); at 1914
+#   it moved too (Russia's trial 46, 8 tiles in 0.2 s); at 1911 it did not
+#   (Russia's trial 43, a tenth of a second), nor at 1899 (trial 67, 0.9
+#   s, twice) or at 1894 (trial 67, 21 s);
+# - the left side: a box begun at x = 3 moved it some 6 tiles while the
+#   button went down (Russia's trials 47 and 48, seven boxes); one begun
+#   at x = 4 never did (trial 68, thirteen boxes), nor at 6, 7 or 10, nor
+#   the cursor at rest at 12 (trial 69, 0.4 s, twice);
+# - the top and the bottom: the cursor never rested there with room for
+#   the view to move, so nothing is known; taken to be no wider.
+# So the zone is 4 pixels wide on the left and 6 to 8 on the right.
+EDGE_ZONE = 16                 # screen pixels from every edge of the screen in
+                               # which the cursor is never left (a proposal: twice
+                               # the widest the zone can be by what was seen)
+
+
+def in_edge_zone(x, y):
+    """True for a screen point within EDGE_ZONE of an edge of the screen:
+    the cursor left there may scroll the view."""
+    return not (EDGE_ZONE <= x <= SCREEN[0] - 1 - EDGE_ZONE and
+                EDGE_ZONE <= y <= SCREEN[1] - 1 - EDGE_ZONE)
+
+
+def off_edge(x, y):
+    """The screen point nearest (x, y) where the cursor may be left: out
+    of the screen's edge zone."""
+    return (min(max(x, EDGE_ZONE), SCREEN[0] - 1 - EDGE_ZONE),
+            min(max(y, EDGE_ZONE), SCREEN[1] - 1 - EDGE_ZONE))
+
+
 WINDOW_PATCHES = [(640, 62), (960, 62), (1285, 62), (640, 420), (1285, 420)]
 
 

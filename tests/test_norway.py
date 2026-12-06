@@ -2698,6 +2698,246 @@ def test_the_panel_corners_are_not_the_game(monkeypatch):
                        for l, t, r, b in live.HUD_CORNERS)
 
 
+class EdgeWorld(World):
+    """A World whose view scrolls as the real game's does while the cursor
+    lies at an edge of the screen (trial 72: about 80 tiles a second, for
+    as long as it stays, with the button up or down). The zone as the
+    recordings show it: 4 pixels on the left, at most 8 on the right; the
+    top and the bottom are taken to be alike. The cursor rests where a
+    click was given or a box ended."""
+    SCROLL = 80.0                       # tiles a second
+    ZONE = (4, 8)                       # pixels: left and top; right and bottom
+    MAP = (256, 192)                    # tiles
+
+    def __init__(self, units, blocked=()):
+        super().__init__(units, blocked)
+        self.rested = 0.0               # the time up to which the view has followed
+        self.scrolled = []              # (when, the view it ran to)
+
+    def _rest(self):
+        """The view moved for the time the cursor has lain where it is."""
+        dt, self.rested = self.t - self.rested, self.t
+        x, y = self.mouse
+        dx = -1 if x < self.ZONE[0] else 1 if x > 1919 - self.ZONE[1] else 0
+        dy = -1 if y < self.ZONE[0] else 1 if y > 1079 - self.ZONE[1] else 0
+        if dt <= 0 or not (dx or dy):
+            return
+        view = (min(max(self.view[0] + dx * self.SCROLL * dt, 0), self.MAP[0] - 26.6),
+                min(max(self.view[1] + dy * self.SCROLL * dt, 0), self.MAP[1] - 10.5))
+        if view != tuple(self.view):
+            self.view = view
+            self.scrolled.append((round(self.t, 2), view))
+
+    def sleep(self, s):
+        super().sleep(s)
+        self._rest()
+
+    def key(self, name):
+        super().key(name)
+        self._rest()
+
+    def combo(self, held, name):
+        super().combo(held, name)
+        self._rest()
+
+    def hover(self, x, y):
+        self._rest()
+        super().hover(x, y)
+
+    def click(self, x, y, button="left"):
+        self._rest()
+        super().click(x, y, button)
+        self.mouse = (x, y)
+
+    def click_with(self, held, x, y, button="left"):
+        self._rest()
+        super().click_with(held, x, y, button)
+        self.mouse = (x, y)
+
+    def drag(self, x0, y0, x1, y1):
+        self._rest()
+        self.mouse = (x0, y0)           # the button goes down where the box
+        self.t += 0.07                  # begins, and is held a moment
+        self._rest()
+        super().drag(x0, y0, x1, y1)    # (what the box takes: the view as it is now)
+        self.mouse, self.rested = (x1, y1), self.t
+
+
+def camp_to_the_edge(world=EdgeWorld):
+    """The new troops by the camp as trial 72 had them: a crowd in the
+    middle of the look at the camp, and two bodies of men, one above the
+    other, reaching to the right edge of the screen."""
+    cx, cy = norway.SPAWN_VIEW
+    left = cx - norway.FREE_MIDDLE[0] / 72      # (the view's left, within a tile)
+    w = world([("marine", cx - 2 + 0.6 * (i % 6), cy - 1 + 0.6 * (i // 6))
+               for i in range(18)] +
+              [("marine", left + 24.4 + 0.45 * (i % 5), cy - 4 + 0.7 * (i // 5))
+               for i in range(8)] +
+              [("marine", left + 24.4 + 0.45 * (i % 5), cy + 0.5 + 0.7 * (i // 5))
+               for i in range(7)])
+    st = norway.State()
+    st.camp_home = norway.KIRUNA
+    return w, st
+
+
+def test_the_cursor_is_never_left_in_the_screen_s_edge_zone():
+    """Trial 72: three boxes of the second gathering for Finland ended at
+    x = 1916. The cursor rested there, and in 3.3 s the view ran from the
+    camp to the map's east end; the boxes after it were drawn over other
+    ground. No box round men seen has a corner in the screen's edge zone,
+    wherever the men stand, and none reaches into a corner of the panel."""
+    assert live.in_edge_zone(1916, 441) and live.in_edge_zone(1914, 300)
+    assert live.in_edge_zone(3, 400) and live.in_edge_zone(960, 3)
+    assert live.in_edge_zone(960, 1077)
+    assert not live.in_edge_zone(1894, 441) and not live.in_edge_zone(960, 400)
+    assert not live.in_edge_zone(live.EDGE_ZONE, live.EDGE_ZONE)
+    assert live.off_edge(1916, 441) == (1919 - live.EDGE_ZONE, 441)
+    assert live.off_edge(3, 2) == (live.EDGE_ZONE, live.EDGE_ZONE)
+    assert live.off_edge(1919, 1079) == (1919 - live.EDGE_ZONE, 1079 - live.EDGE_ZONE)
+    assert live.off_edge(700, 300) == (700, 300)
+    # what was seen in the recordings lies in the zone kept free: the view
+    # moved with the cursor at x = 1914 and with a box begun at x = 3
+    assert live.EDGE_ZONE > 1919 - 1914 and live.EDGE_ZONE > 3
+    # men at the screen's right and left edges, as in trial 72's gathering
+    for men in ([(1737, 157), (1900, 401)], [(1744, 70), (1915, 188)], [(1909, 387)],
+                [(2, 300)], [(10, 60), (40, 200)], [(1919, 44)], [(0, 755)]):
+        x0, y0, x1, y1 = norway.box_round(men)
+        assert x0 < x1 and y0 < y1
+        assert not live.in_edge_zone(x0, y0) and not live.in_edge_zone(x1, y1)
+    rng = np.random.default_rng(72)
+    l, t, r, b = live.GAME_AREA
+    for _ in range(2000):
+        n = int(rng.integers(1, 11))
+        ax, ay = int(rng.integers(l, r)), int(rng.integers(t, b))
+        men = [(int(min(max(ax + dx, l), r - 1)), int(min(max(ay + dy, t), b - 1)))
+               for dx, dy in rng.integers(-170, 171, size=(n, 2))]
+        for x0, y0, x1, y1 in (norway.box_round(men), *norway.boxes_for(men)):
+            assert x0 < x1 and y0 < y1, men
+            assert not live.in_edge_zone(x0, y0) and not live.in_edge_zone(x1, y1), men
+            assert l <= x0 and x1 <= r and t <= y0 and y1 <= b, men
+            assert not any(x0 < hr and hl < x1 and y0 < hb and ht < y1
+                           for hl, ht, hr, hb in live.HUD_CORNERS), men
+    # a box set by tiles (the Dropships' gathering, the SCVs', a starting
+    # group's) is cut the same way; a spot is not free to click in the zone
+    assert norway.box_within((-200, 10), (2400, 900)) == \
+        (live.EDGE_ZONE, t + 4, 1919 - live.EDGE_ZONE, b - 4)
+    assert norway.box_within((500, 300), (700, 420)) == (500, 300, 700, 420)
+    assert norway.box_within((2, 50), (1917, 700), 3) == \
+        (live.EDGE_ZONE, 50, 1919 - live.EDGE_ZONE, 700)
+    assert not norway.in_free_area(8, 400, 5) and not norway.in_free_area(1912, 400, 4)
+    assert norway.in_free_area(live.EDGE_ZONE, 400, 5) and norway.in_free_area(960, 400)
+
+
+def test_boxes_at_the_screen_s_edge_do_not_scroll_the_view_away(monkeypatch):
+    """Trial 72 in the simulated game: the camp's new troops reach to the
+    right edge of the look at the camp. Every box is drawn with the view
+    where the look put it, and every man is sent; with the boxes ending
+    where they did in trial 72 (4 pixels from the edge of the screen) the
+    view runs off east and the boxes after it take nobody."""
+    eyes_on(monkeypatch)
+    w, st = camp_to_the_edge()
+    view = norway.look(w, *norway.SPAWN_VIEW)
+    men = norway.our_men(st, w.shot("camp"), view)
+    assert len(men) == 33 and max(x for x, y in men) > 1919 - 34
+    monkeypatch.setattr(norway, "CAMP_PASSES", 1)       # (one look, as a gathering has)
+
+    def sent(w):
+        return {i for what, who, at in w.orders if what == "move" for i in who}
+    norway.clear_camp(w, st)
+    assert not w.scrolled and tuple(w.view) == tuple(view)
+    assert all(n and not live.in_edge_zone(*box[:2]) and not live.in_edge_zone(*box[2:])
+               for box, n in w.boxes)
+    assert sent(w) == set(range(33))
+    # the same camp with the boxes as they were
+    monkeypatch.setattr(live, "off_edge", lambda x, y: (x, y))
+    w, st = camp_to_the_edge()
+    norway.clear_camp(w, st)
+    assert any(box[2] == 1916 for box, n in w.boxes)
+    assert w.scrolled and len(sent(w)) < 33 and any(not n for box, n in w.boxes)
+
+
+class Hands:
+    """Hands that only write down what they are given."""
+    def __init__(self):
+        self.given, self.lines, self.t = [], [], 0.0
+
+    def log(self, text):
+        self.lines.append(text)
+
+    def now(self):
+        return self.t
+
+    def key(self, name):
+        self.given.append(("key", name))
+
+    def click(self, x, y, button="left"):
+        self.given.append(("click", x, y, button))
+
+    def click_with(self, held, x, y, button="left"):
+        self.given.append(("click_with", held, x, y, button))
+
+    def drag(self, x0, y0, x1, y1):
+        self.given.append(("drag", x0, y0, x1, y1))
+
+
+def test_the_hands_never_leave_the_cursor_at_the_edge_whoever_aims(monkeypatch):
+    """The last guard, under every job: a click, a box or a hover with a
+    point in the screen's edge zone is given at the nearest point out of
+    it, and the log says so. Everything else goes through as it came, a
+    click on the minimap too (its left rim is nearer the screen's edge
+    than the zone is wide, and a point moved there is another place)."""
+    z = live.EDGE_ZONE
+    hands = Hands()
+    io = norway.OffEdge(hands)
+    io.drag(1707, 131, 1916, 441)               # (trial 72's box)
+    io.drag(3, 300, 200, 400)
+    io.click(1917, 500)
+    io.click(1918, 20, button="right")
+    io.click_with("shift", 2, 300)
+    io.click_with("ctrl", 900, 1078, button="right")
+    assert hands.given == [("drag", 1707, 131, 1919 - z, 441), ("drag", z, 300, 200, 400),
+                           ("click", 1919 - z, 500, "left"),
+                           ("click", 1919 - z, 20, "right"),
+                           ("click_with", "shift", z, 300, "left"),
+                           ("click_with", "ctrl", 900, 1079 - z, "right")]
+    assert len(hands.lines) == 6 and all(l.startswith("edge: ") for l in hands.lines)
+    assert "a drag at 1916, 441" in hands.lines[0] and f"{1919 - z}, 441" in hands.lines[0]
+    del hands.given[:], hands.lines[:]
+    west = live.mm_point(0, 96)                 # the map's west end on the minimap
+    assert live.in_edge_zone(*west) and norway.on_minimap(*west)
+    io.click(*west)
+    io.click(*west, button="right")
+    io.click_with("shift", *west)
+    io.drag(500, 300, 700, 420)
+    io.click(960, 400)
+    io.key("a")
+    assert hands.given == [("click", *west, "left"), ("click", *west, "right"),
+                           ("click_with", "shift", *west, "left"),
+                           ("drag", 500, 300, 700, 420), ("click", 960, 400, "left"),
+                           ("key", "a")]
+    assert hands.lines == []
+    # it is the game's io in everything else: what the hands lack it lacks
+    # (no eyes, no hover), and what is set on it is set on the hands
+    assert getattr(io, "hover", None) is None and io.now() == 0.0
+    io.t = 5.0
+    assert hands.t == 5.0 and io.now() == 5.0
+    hands.hover = lambda x, y: hands.given.append(("hover", x, y))
+    io.hover(1919, 1079)
+    assert hands.given[-1] == ("hover", 1919 - z, 1079 - z)
+    # and it is under the whole opening: every job's hands are these
+    game, m, watch, st = setup(monkeypatch)
+    monkeypatch.setattr(norway, "OPENING_TIME", 1)
+    real, seen = norway.norway_jobs, []
+    monkeypatch.setattr(norway, "norway_jobs",
+                        lambda io, st_: seen.append(io) or real(io, st_))
+    norway.opening(game, watch, m, st, "first")
+    assert not [l for l in game.lines if l.startswith("edge: ")]
+    clicks = len(game.clicks)
+    seen[0].click(1916, 441, button="right")
+    assert game.clicks[clicks:] == [(1919 - z, 441, "right")]
+    assert game.lines[-1].startswith("edge: a click at 1916, 441")
+
+
 def test_marines_are_made_as_money_allows_with_dropships_budgeted_for(monkeypatch):
     """The owner: as many marines as the money allows; lost Dropships
     are budgeted for."""
