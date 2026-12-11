@@ -1031,6 +1031,191 @@ the city, the men aboard again").
 - Done when: the longest stretch without an order to the fleet in a
   fight is under five seconds, and a hit is sent no slower than now.
 
+### Step 8: the order of the work
+
+Written 11 December 2026, on the code as it stood at 9b8a391. Of the
+owner's rule on air and ground taking turns, one half is changed: his
+aircraft over our army are fought by the fleet when the trade is ours,
+though the ground gets no order meanwhile ("yes the bot should control
+the fighters to fight them"); when the trade is not ours the fleet
+waits behind the army ("they should wait behind the army", as built).
+The other half, no air steering while a hit is sent, still stands;
+stage 8.7 needs the owner's word on it (the questions, below).
+
+**Russia's script as it is** (`run` in `bot/trial.py`): eight steps
+once; the first massing (`wait_for_mass`, a loop); the first hit; then
+for the rest of the game the massing (`build_big_mass`, a loop of some
+twenty steps a pass), a hit, the buildings flown after it. The chat and the board are read inside every picture
+taken (`Listening`), so an ally's order is carried out in the middle of
+whatever step took the picture. The fleet is worked in four places:
+its upkeep and the steering once a pass of the massing, a move off
+troops about to be boxed, and the dogfight, a block of up to 60 s
+inside the hit, during which nothing else is done.
+
+**The jobs**, named from what the code does, in the script's order.
+"Sign" is how the bot can tell; a sign the log has already is named.
+
+| Job (the step now) | Done | Failed, and the sign |
+|---|---|---|
+| opening chat (`opening`) | "set to allies" | the Messaging window still open on the next picture |
+| upgrades (`upgrade_step`), all game | "all upgrades completed" | "given up after" (exists); no money for a round |
+| the gun's keys, fleet keys (`key_moscow_ha`, `build_fleet`) | "N Scouts and 1 Heavy Artillery on key 9" | a key that holds no Scout at its first count |
+| scout (`send_scout`) | the board's "the map gives" for the Middle East, or the money's jump | no such line by 1:00 |
+| marines (`train_everywhere`, `spread_at_mass`), all game | never | "marines started at" fewer than half the barracks, twice running; supply full is not a failure |
+| first orders (`first_orders`) | "starting army: N groups ordered" | fewer than half the starting army's pixels at the mass 30 s later |
+| first mass (`wait_for_mass`) | the gate says go | none (it goes at its time) |
+| new Scouts, air upkeep (`collect_new_scouts`, `air_upkeep`) | never | "no Scouts to be seen near" three upkeeps running; a key's count at 0 |
+| ally's air (`follow_ally_air`; "@R bring air") | "@R return air", or the pinged place clear | "can't find ping"; the ally's air not found for a stated time |
+| idle groups, front, choke, Balkans (`gather_idle`, `advance_front`, `clear_choke`, `sweep_balkans`) | never | "a body has not moved after 3 orders" |
+| the mass counted, the gate (`build_big_mass`'s own lines, `team_gate`) | the gate says go | "no money", or the count not growing for two rounds with supply not full |
+| recall, defend home (`recall`, `defend_home`) | the enemy gone from the mass or from Russia on two looks | his pixels there growing while ours fall |
+| the battle judged, fight (`Battle`, `fight`) | "reached" | "is being lost": the hit's own verdict; the board's "our losses by" sooner |
+| tax (`tax_rounds`, `tax_with_hit`, `flights_after`) | the ledger's "more than Russia's own cities" | a building not landed (`check_landed`); "did not start an SCV"; "the command centre ... was not found" |
+| the allies' tax and upgrade orders (`tax_order_step`, `upgrade_order`) | said in chat already | said in chat already ("couldn't tax") |
+| the general (`consult`) | never | "refused", the spending cap (exist) |
+| hit (`hit`: the keys, the fleet staged, the boxes view by view) | "the ground and the fleet sent" | fewer than `MIN_HIT` men sent; the views found empty |
+| air (`steer_fleet`, `fleet_guard`, `fleet_aside`, `park_fleet`) | never | "half the Scouts lost"; "the trade by ... is not ours" on every look of a hit |
+| dogfight, strike (`dogfight`) | "no enemy left near the fleet" | "out of sight"; "dogfight lost"; "without cover" |
+| the allies' orders (`hear`, the `Team`'s callbacks) | each said in chat | "I can't find that place" and the like (exist) |
+
+**The first situations** for `data/answers_russia.json`, each a
+proposal until the owner confirms it, written down only at first. The
+first four are phase 0's and are named in the log since phase 1; the
+others are what the trials showed (docs/air-overhaul-plan.md).
+
+| Situation | Known by | Proposed answer |
+|---|---|---|
+| two hits lost in a row at one front | `lost_hits` (exists) | the next hit to the other front; if that too is lost, wait for `BIG_HIT` |
+| the enemy at the massing place | the board (exists); `recall` acts on it already | as built; a hit being sent is finished first unless the mass is being lost |
+| no money for a round | the board (exists) | tax first: a building to every clear city; no upgrades, no Scouts meanwhile |
+| the fleet down to a few | the keys' count (exists) | it stays parked until the factories have refilled it to a stated least (proposed: 8) |
+| the hit is lost early (trial 48: the board named hit 1's losses 21 s after the first box; the play gave it up two minutes later) | the board's "our losses by" at the hit's front, with the battle's verdict not yet "losing" | the rest of the mass is not sent after it; the fleet waits behind |
+| his fighters gather where the army is going (trial 48: 23 of 43 Scouts lost at Munich; the schedule said so 28 s before, the board saw 25) | the schedule's line for the place, or the board's fighters in view there | the fleet is not steered there: it waits behind the army until the trade there is ours |
+| his aircraft over our army, the trade ours (the owner, 11 December 2026) | the steering's picture and trade (`steer_trade`) | the dogfight starts; the ground gets no order meanwhile |
+| a dogfight has ended (trial 48: 34 s with no order) | the job's end | the plain move to its waiting spot behind the front |
+| the tax's SCV not started on three tries | the log's sign | no more tries this game; buildings only; the allies told |
+| nothing listed fits | a job failed and no row covers it | hold, keep making men, tell the allies |
+
+**How the air gets its turns.** The air becomes one job, "air", whose
+turn is one look at the fleet and one to three orders (a plain move
+over the army or behind it, a Hold, a target), about a second, and
+which says itself when it is next due: every `AIR_FOLLOW_EVERY` while
+the fleet is out and nothing is near, every 2 to 3 s while his units
+are near it. When it is due it is raised, and cuts into the ground's
+job at that job's next cut point: between two bodies fetched, between
+two groups sent on at the front, between two buildings of the tax, and
+(stage 8.7) between two boxes of a hit. After a cut the ground's job
+takes its view again and plans its boxes on a new picture, as it does
+for every view now. A dogfight is the same job with the hands kept
+(the owner's ruling): it is started by the situation above, lasts
+while the trade is ours and his aircraft are there, and ends by its
+own tests.
+
+**`bot/jobs.py`: what is used as it is.** The job (applies, done,
+failed, once, whole), the passes in the script's order, the prologue,
+a raised job cutting in at `cut(st)`, the table of answers with its
+actions (stop, hold, raise, start, say, set), written down only or
+acting, a table that does not fit refused whole, the log's "jobs:"
+lines and the summary.
+
+**What Russia needs that Norway did not.**
+- A script in parts (opening, first mass, hit, mass, hit, ...), not
+  one loop: the jobs of a part apply by the part the game is in, and
+  the hit is a job the gate starts. `applies` carries it; nothing new.
+- Steps that keep their place between turns. Norway's long steps
+  could be left at a cut point and entered again; `hit` and `dogfight`
+  hold theirs in local variables (the views left, the sweep, the hops
+  and counts). They are turned into steps that are resumed, each
+  resume one turn. A small addition to `bot/jobs.py` or Russia's own.
+- A job that raises itself. In `bot/jobs.py` only an answer raises a
+  job; the air is due by the clock and by what is near the fleet. An
+  urgency a job gives itself is added (the plan's phase 3 had it; it
+  was not needed for Norway).
+- The massing's own state (`need`, the readings, what was tried) is
+  local to `build_big_mass` and moves into `State`.
+- The allies' orders are carried out inside whichever step took the
+  picture. Moving them to a job's turn changes the play, so it is a
+  stage of its own, not part of the move.
+- Russia's jobs go in a module of their own (as `bot/norway_air.py`),
+  not into `bot/trial.py`'s 8,000 lines; `bot/trial.py` keeps the steps.
+
+**The stages.** Each with its tests, the pins and the bench; Russia's
+play is the same until the stage that says otherwise.
+1. **8.1 The play pinned.** Done: `tests/test_russia_pins.py`, below.
+2. **8.2 The script on the jobs, a pure move.** `run`'s steps and the
+   two massing loops become jobs under `jobs.Jobs`, every turn the
+   step as it is; the hit, the flights and the dogfight run whole.
+   Checked: the pins the same event for event, "jobs:" lines apart;
+   the bench 0 changed.
+3. **8.3 Done, failed and the signs, in the log only.** The tests of
+   the table above and `data/answers_russia.json` with every row
+   written down only. Checked: the pins the same; each sign forced in
+   a simulated game says its line; the signs run over the recordings
+   of the trials held, where each should speak (hit 1 of trial 48 lost
+   early; Munich) and nowhere else.
+4. **8.4 The hit and the dogfight in turns, nobody cutting in.** The
+   resumed steps, a cut point between views and between boxes. Still
+   a pure move: the pins the same.
+5. **8.5 Air turns outside the sending of a hit** (the air plan's
+   phase 3, stage 1; the rule as the owner has it now). The job "air"
+   with its own urgency; the dogfight started by his aircraft over the
+   army with the trade ours; the move to the waiting spot when a
+   dogfight ends. The first change of play: the pins written again,
+   and read: the ground's inputs are the same in the same order, only
+   later by the air's turns. Done when, in the simulated game and in
+   the air report of a live game: the fleet gets an order at least
+   every 5 s while his units are near it outside a hit's sending, and
+   a pass of the massing is no more than a stated margin longer
+   (proposed: a fifth).
+6. **8.6 The faster look and following our own units.** The fleet
+   found by the selected Scouts' life bars on the screen (as Norway
+   finds its Dropships; `bot/air.py`), Ctrl+C only when they have
+   left the view; with nothing near, the Scouts follow one of our own
+   units by a right-click on it. Makes a turn cheap (a find is 0.78 s
+   now) before turns are taken from a hit's boxes. Needs real pictures
+   of selected Scouts from the recordings.
+7. **8.7 Air turns while a hit is sent** (phase 3, stage 2). Needs the
+   owner's word. Done when: phase 4's (under 5 s without an order to
+   the fleet in a fight; a hit sent no slower than now, within a
+   stated margin).
+8. **8.8 The answers act**, a row at a time, each with its failure
+   forced in the simulated game and the play the script's key for key
+   until the situation is known (as Norway's 7.5 and 7.6). The allies'
+   orders moved to a job's turn belongs here.
+
+**Stage 8.1 as built.** `tests/test_russia_pins.py` plays seven setups
+and holds every key, click, box, picture taken and log line with its
+time (`tests/data/russia_pins/`, one file a setup; `python3 -m
+tests.test_russia_pins --write` writes them again).
+- Five whole games by `run` in the pretend game of
+  `tests/test_trial.py`: the game as it is (480 s: the opening, the
+  fleet's keys, two hits with the fleet staged and the dogfight
+  looked for, the army sent on to Paris and Madrid, the buildings
+  flown, the massing's passes); the first-minute hit (150 s); the
+  dogfight switched off and the screen off the other way (200 s); a
+  scripted general saying hit Romania (300 s: the Balkan road, its
+  group orders and chat); and one of each of the allies' orders
+  handed over at set times (330 s: commands, status, wait, upgrade,
+  hit balks, tax, mass at a city, bring air, return air, hit a city,
+  reset).
+- Two dogfights on the scripted looks of `tests/test_fleet.py`: hops
+  with Holds and a target picked; the strike on Battlecruisers.
+- **Pins that look at the steering.** The two dogfights are nothing
+  else. Every whole game has the fleet's orders in it (staged beside
+  the mass, steered over the army, moved off troops, parked, and the
+  dogfight's search for a fleet the pretend game never shows). A
+  change to the steering or the dogfight moves these and they are
+  written again; the files moved say which.
+- **What the pins cannot show.** The pretend game draws squares: no
+  Scout, enemy, money or supply is ever seen in it, so the fleet is
+  never found, counted or fought with in a whole game, the tax's SCV
+  never starts, no hit is judged lost and no enemy comes to the mass.
+  The screen answers at once, so nothing of the timing against a real
+  screen is held. A pin says the bot gives the same inputs to the same
+  pretend game, no more; the bench and a live game say the rest.
+- The first hit's times are held too, with 1.5 s of slack, for pins
+  written again after a meant change.
+
 ## Phase 4b: teamwork
 
 What exists: Russia takes twelve orders from the allies, each starting
@@ -1307,7 +1492,9 @@ Each step ends with a test game.
    With it: the faster look at the fleet (the selected Scouts' life
    bars, as Norway finds its Dropships) and the Scouts following our
    own units. Needs the owner's rule on air and ground taking turns
-   changed.
+   changed. *The owner changed half of it on 11 December 2026; the
+   stages are in phase 4, "Step 8: the order of the work", and the
+   first (Russia's play pinned) is built.*
 9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
