@@ -369,6 +369,7 @@ class State:
         self.drop_from, self.drop_sent_at, self.drop_arrive = None, -1e9, -1e9
         self.drop_origin = None         # where the drop set off from home
         self.flight_key = self.spare_flight = None
+        self.air = None                 # the fighters' own state (bot/norway_air.py)
         self.drop_counted = self.drop_key_at = -1e9
         self.drop_shown = None          # the Dropships the flight's key showed then
         self.zone_bad = self.zone_good = 0
@@ -1862,8 +1863,9 @@ def game_seconds(io, st, t0):
 def spare_key(st, taken=()):
     """A number key nothing of ours is on."""
     held = {KEYS[b]: b for b in KEYS}
+    air = getattr(getattr(st, "air", None), "key", None)   # (the fighters' key)
     for k in SPARE_KEYS:
-        if k in st.army_keys or k in taken:
+        if k in st.army_keys or k in taken or k == air:
             continue
         if k in held and held[k] not in st.landed:
             continue                    # still needed to land it
@@ -3714,6 +3716,8 @@ def heard(io, mapdata, st):
                    f"{word[0]}"
                    + (f" (written {age:.0f} s ago)" if age >= 2 else ""))
             owe_answer(st, ("go", word[0], word[1]), name, said, clock)
+        elif air_word(io, mapdata, st, said, name, clock):
+            pass                        # (a word for the fighters: bot/norway_air.py)
         elif STATUS_ASKED.search(said):
             owe_answer(st, ("status",), name, said, clock)
         elif DROP_ORDER.search(said):
@@ -3737,6 +3741,13 @@ SAME_LINE = 30                 # seconds within which the same words from the sa
 ANSWER_GAP = 3                 # seconds after a chat line of ours before an answer
                                # is typed (other lines wait trial.CHAT_EVERY)
 CHAT_LONGEST = 60              # letters a chat line of ours may have (trial.say)
+
+
+def air_word(io, mapdata, st, said, name, clock):
+    """Whether a chat line was a word for Norway's fighters ("@N bring
+    air", "@N air <city>", "@N air back"), taken in if so."""
+    from bot import norway_air
+    return norway_air.heard_word(io, mapdata, st, said, name, clock)
 
 
 def owe_answer(st, what, name, said, clock):
@@ -3802,6 +3813,9 @@ def answer_line(st, what):
                    f"Norway: {full}/{n} full. {plan}.")
     if what[0] == "where":
         return "Norway: drop where? I do not know that city."
+    if what[0] == "air":
+        from bot import norway_air
+        return norway_air.answer(st, what)
     city, why = places.plain(what[1]), what[2]
     if st.cycle != "home":
         return fit(f"Norway: {city} heard. The Dropships are away now.",
@@ -6213,6 +6227,7 @@ def norway_jobs(io, st):
         J("drop reflexes", _reflexes, applies=_extras, whole=True),
         J("drop cycle", _cycle, applies=_extras, whole=True),
         J("marines", _marines, applies=_extras, failed=barracks_lost),
+        J("air", _air, applies=_air_due),
         J("tell the allies", _tell, applies=_tell_due),
     ]
     names = [j.name for j in prologue + loop]
@@ -7794,6 +7809,17 @@ def _follow(c):
     io.log(f"norway: {total} men seen at the gathering places while the retake runs: "
            f"{sent} follow the army, ordered by their boxes along the whole way "
            f"({st.followed} have followed this retake)")
+
+
+def _air_due(c):
+    """The fighters' own job (bot/norway_air.py): its own test."""
+    from bot import norway_air
+    return norway_air.due(c)
+
+
+def _air(c):
+    from bot import norway_air
+    norway_air.turn(c)
 
 
 def _tell_due(c):
