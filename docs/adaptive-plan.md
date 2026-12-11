@@ -935,7 +935,9 @@ short:
    or left there full when the others flew, were taken for a drop that
    had not unloaded, and flew back to the last city.
 7. With the enemy at Murmansk the new Starport is built at home with
-   its own tower: yes. Not built yet.
+   its own tower: yes. Built: by the camp, west of the Barracks'
+   places there; not lifted; its own Control Tower (C, 500) by the
+   steps the rebuild had for a Starport that finds no tower.
 8. A lost Factory is rebuilt, and a new Barracks repaired: yes. The
    Factory: built. Its loss is known only by the game refusing the
    Starport's button when a Starport is to be rebuilt (it floats over

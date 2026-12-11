@@ -7366,19 +7366,98 @@ def test_the_rebuilds_take_turns_for_the_money_in_the_owner_s_order():
     assert "Starport" not in st.landed and st.starport_lost and st.drop_queued == 0
 
 
-def test_the_starport_waits_while_the_enemy_holds_where_it_stood(monkeypatch):
-    """The board sees the enemy where the Starport stood (by Murmansk's
-    tower, the only place it can take one): nothing is placed, it is
-    looked at again every ENEMY_WAIT seconds, and built once he has gone."""
-    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+def enemy_at_murmansk(m, st, more=()):
+    """The board sees the enemy where the Starport stood, and at `more`."""
     port = norway.russia_starport(m)
-    st.board.enemy = [(port["x"] / norway.T, port["y"] / norway.T)] * norway.ENEMY_THERE
+    there = [(port["x"] / norway.T, port["y"] / norway.T)] + list(more)
+    st.board.enemy = [p for p in there for _ in range(norway.ENEMY_THERE)]
+    return there[0]
+
+
+def near(a, b, by=2.0):
+    return abs(a[0] - b[0]) <= by and abs(a[1] - b[1]) <= by
+
+
+def test_with_the_enemy_at_murmansk_the_starport_is_built_at_home_with_its_own_tower(monkeypatch):
+    """The owner, 5 December 2026: "With the enemy at Murmansk the new
+    Starport waits. Should it be built at home with its own tower (500
+    more)?" "Yes." The board sees the enemy where the Starport stood: an
+    SCV builds the new one by the camp (V, S), west of the Barracks'
+    places there. Once it stands it goes on key 7 and is not lifted (it
+    does not go for Murmansk's tower); it is let go by a key and builds
+    its own Control Tower (C, 500), let go at once again. With the tower
+    standing it is ours again, said, and Dropships are ordered from it."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    io = norway.NoCancel(w, st)
+    murmansk = enemy_at_murmansk(m, st)
+    old_tower = w.tower_at
+    run_jobs(w, jobs, ctx, 150)
+    placed, = w.when("placed", "Starport")
+    stands, = w.when("stands", "Starport")
+    spot = w.buildings["Starport"]
+    assert near(spot, norway.STARPORT_HOME[0]) and not near(spot, murmansk, 20)
+    assert st.at["Starport"] == spot and "Starport" in st.landed
+    assert w.landings == [] and w.lift_clicks == [] and "l" not in w.keys   # never lifted
+    c_at, = [t for k, t in w.key_times if k == "c"]
+    assert c_at > stands
+    assert [k for k, t in w.key_times if t > c_at][0].isdigit()     # let go at once
+    assert w.port_tower and w.tower_at == norway.footprint_tile(spot, (4, 3)) != old_tower
+    assert any("the new one is built at home, and builds its own Control Tower" in l
+               for l in w.lines)
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt." and not st.starport_lost
+    assert norway.order_dropships(io, st, 2) == 2 and len(w.queue) == 2
+    assert st.esc_held == 0 and w.touched == []
+    # (the places by the camp leave the Barracks' places there free, and
+    # the two tiles on the right of each for the tower)
+    taken = set()
+    for mid in norway.STARPORT_HOME:
+        l, t = norway.footprint_tile(mid, (4, 3))
+        mine = {(x, y) for x in range(l, l + 6) for y in range(t, t + 3)}
+        assert not mine & taken
+        taken |= mine
+    for x, y in norway.BARRACKS_HOME:
+        l, t = norway.footprint_tile((x / norway.T, y / norway.T), (4, 3))
+        assert not {(i, j) for i in range(l, l + 4) for j in range(t, t + 3)} & taken
+
+
+def test_the_starport_waits_only_while_the_enemy_is_at_murmansk_and_at_home(monkeypatch):
+    """The enemy at Murmansk and at every place by the camp: nothing is
+    placed, said once, looked at again every ENEMY_WAIT seconds. One place
+    at home free of him: built there."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    enemy_at_murmansk(m, st, norway.STARPORT_HOME)
     run_jobs(w, jobs, ctx, 30)
     assert not w.when("placed", "Starport") and "v" not in w.keys
-    assert sum("the enemy holds where the Starport stood" in l for l in w.lines) == 1
-    st.board.enemy = []
-    run_jobs(w, jobs, ctx, norway.ENEMY_WAIT + 3)
+    assert sum("the enemy holds where the Starport stood, and the places at home: it waits"
+               in l for l in w.lines) == 1
+    enemy_at_murmansk(m, st, norway.STARPORT_HOME[:1])
+    run_jobs(w, jobs, ctx, norway.ENEMY_WAIT + 12)
     assert w.when("placed", "Starport")
+    tile = [o for o in w.orders if o[0] == "build"][-1][2]
+    mid = (tile[0] + 2.0, tile[1] + 1.5)
+    # (not the first place, where he is; the second is within his reach of it)
+    assert any(near(mid, p) for p in norway.STARPORT_HOME[1:])
+    assert not norway.enemy_at(st, mid)
+
+
+def test_a_starport_built_at_home_and_lost_is_built_there_again(monkeypatch):
+    """Lost again, a Starport that stood at home is built where it stood
+    (the rule for every building), with its own tower, whether or not
+    the enemy is still at Murmansk."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    enemy_at_murmansk(m, st)
+    run_jobs(w, jobs, ctx, 150)
+    home = w.buildings["Starport"]
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    st.board.enemy = []
+    w.money = 2800
+    w.destroy("Starport")
+    w.tower_at = None                   # (its tower went with it)
+    run_jobs(w, jobs, ctx, 170)
+    assert len(w.when("placed", "Starport")) == 2 and w.buildings["Starport"] == home
+    assert w.port_tower and w.landings == [] and w.keys.count("c") == 2
+    assert st.to_say[-2:] == ["Norway: rebuilding our Starport.",
+                              "Norway: our Starport is rebuilt."]
 
 
 def test_at_the_tax_the_rebuild_is_paid_before_marines(monkeypatch):

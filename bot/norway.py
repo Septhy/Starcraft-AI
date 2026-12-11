@@ -7181,6 +7181,21 @@ NOT_ALLOWED_READS = 2          # the building's key giving neither a footprint n
 ENEMY_THERE = 3                # of the enemy's minimap pixels by a spot: he holds it
 ENEMY_REACH = 5                # minimap pixels round the spot looked at (4 tiles)
 ENEMY_WAIT = 10                # seconds before a spot he holds is looked at again
+STARPORT_HOME = [(116.0, 23.5), (116.0, 27.0), (109.0, 23.5)]
+                               # middles (tiles) by the camp where a new Starport is
+                               # built when the enemy holds Murmansk (the owner, 5
+                               # December 2026: "Should it be built at home with
+                               # its own tower (500 more)?" "Yes."). West of the
+                               # three places the Barracks takes by the camp
+                               # (BARRACKS_HOME: tiles 120 to 131 across), each with
+                               # the two tiles on its right left free for the
+                               # Control Tower, and all three within one view. A
+                               # proposal, chosen off the map's numbers, not off a
+                               # picture of the ground: a spot the game shows red
+                               # is passed over, and it is untried live
+PORT_HOME_FAR = 12             # tiles from Murmansk's Starport place: one built
+                               # farther off than this was built at home (it does
+                               # not lift to take Murmansk's tower: it builds one)
 FACTORY_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] - 4.0),
                    (SCV_WAIT[0] - 4.0, SCV_WAIT[1] - 4.0)]
                                # middles (tiles) where a new Factory is built: on
@@ -7244,6 +7259,7 @@ class Rebuild:
         self.finishes = self.finish_asks = 0    # SCVs sent to finish it; times asked
         self.finish_until = None        # the SCV sent has until then to finish it
         self.finish_due = False         # an SCV is to be sent at its next turn
+        self.home = False               # the Starport: built at home, not by Murmansk
         self.men = False                # a click on the new building took a unit
         self.late = False               # taken as not started by the minerals: its
                                         # SCV may only be later than reckoned
@@ -7914,8 +7930,9 @@ def enemy_at(st, tile):
 def rebuild_places(c, kind, r):
     """Where to build (middles, in tiles): where it stood, unless the
     board sees the enemy there; then the Barracks by the camp, the
-    Command Center beside the SCVs, the Starport nowhere (it waits: only
-    by Murmansk's tower can it take one)."""
+    Command Center beside the SCVs, the Starport by the camp too (the
+    owner, 5 December 2026: there it builds its own Control Tower). At
+    none of them while he is at all of them: it waits."""
     where = rebuild_where(c, kind, r)
     if kind == "Factory":               # (either spot by the SCVs he is not at;
         out = [where] + [p for p in FACTORY_BY_SCVS if p != where]  # else it waits)
@@ -7927,8 +7944,14 @@ def rebuild_places(c, kind, r):
     elif kind == "Command Center":
         out = list(CC_BY_SCVS)
     else:
-        out = []
+        out = list(STARPORT_HOME)
     return [p for p in out if not enemy_at(c.st, p)]
+
+
+def port_at_home(c, spot):
+    """Whether a Starport's spot is away from Murmansk (built at home)."""
+    port = russia_starport(c.mapdata or trial.load_map())
+    return max(abs(spot[0] - port["x"] / T), abs(spot[1] - port["y"] / T)) > PORT_HOME_FAR
 
 
 def footprint_tile(mid, size):
@@ -8261,6 +8284,7 @@ def _rb_money(c, kind, r):
         r.due_at, r.next = None, io.now() + ENEMY_WAIT
         say_once(io, r, "enemy", f"norway: rebuild: the enemy holds where the "
                  f"{kind} " + ("is to be built" if kind == "Factory" else "stood")
+                 + (", and the places at home" if kind == "Starport" else "")
                  + ": it waits")
         return
     walk = START_SLACK + (walk_time(places[0]) if places else 0.0)
@@ -8289,6 +8313,11 @@ def _rb_money(c, kind, r):
     if result == "placed":
         r.late = False
         r.stage, r.spot, r.scv = "walk", spot, i
+        r.home = kind == "Starport" and port_at_home(c, spot)
+        if r.home:
+            say_once(io, r, ("home", spot), "norway: rebuild: the enemy holds "
+                     "Murmansk, or the last Starport stood at home: the new one is "
+                     "built at home, and builds its own Control Tower")
         r.money_before, r.placed_at = money, io.now()
         r.walk_until = io.now() + walk_time(spot) + START_SLACK
         st.scv_busy[i] = r.walk_until + REBUILD[kind]["build"]
@@ -8587,6 +8616,17 @@ def _rb_stands(c, kind, r):
     io, st = c.io, c.st
     io.log(f"norway: rebuild: the new {kind} stands by {r.spot[0]:.0f}, {r.spot[1]:.0f}")
     site_stands(st, kind, "build")
+    if kind == "Starport" and r.home:
+        # (built at home: it does not lift for Murmansk's tower. On its key,
+        # let go by a key of ours, and its own tower next: C, 500, as the
+        # one that finds no tower at Murmansk builds its own)
+        io.combo("ctrl", KEYS["Starport"])
+        io.sleep(0.05)
+        units_instead(io, st, "rebuilt")
+        r.back = True
+        io.log(f"norway: rebuild: the new Starport stands at home, on key "
+               f"{KEYS['Starport']}; a Control Tower next")
+        return _rb_tower_next(io, st, r)
     if kind == "Starport":
         st.at["Starport"] = r.spot
         io.combo("ctrl", KEYS["Starport"])  # (nothing else is ever on its key)

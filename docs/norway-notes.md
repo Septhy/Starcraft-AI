@@ -2262,7 +2262,9 @@ review, below).
   (looked at again every 10 s), the Barracks is built at the camp's
   spots (where it lands when Finland is not taken), the Command Center
   beside where the SCVs wait, and the Starport waits: only by
-  Murmansk's tower can it take one. Our men standing where the Barracks
+  Murmansk's tower can it take one. (Since the owner's answers of 5
+  December 2026 it is built at home and builds its own tower: answer 7
+  below.) Our men standing where the Barracks
   goes step aside first, as for its landing; never within 10 tiles of a
   building being built, where a box could take its SCV, or the building
   alone (a box with no unit in it selects a building: trials 24 and
@@ -3877,7 +3879,62 @@ reason.
 "With the enemy at Murmansk the new Starport waits. Should it be built
 at home with its own tower (500 more)?" The owner: "Yes."
 
-Not built yet.
+**Built.**
+
+- **Where** (`rebuild_places`, `STARPORT_HOME`). While the board sees
+  the enemy where the Starport stood by Murmansk, the new one is built
+  by the camp: three places west of the three the Barracks takes there
+  when Finland is not taken (`BARRACKS_HOME`), each with the two tiles
+  on its right left free for the Control Tower, all within one view.
+  Only with the enemy at those places too does it wait, as before.
+- **Its own tower** (`_rb_stands`, `port_at_home`). A Starport built
+  away from Murmansk is put on key 7 when it stands and is not lifted:
+  it does not go for Murmansk's tower. It is let go by a key of ours
+  and builds a Control Tower where it stands (C, 500 minerals, when the
+  money allows), by the steps the rebuild already had for a Starport
+  that finds no tower at Murmansk (`_rb_tower_next`, `_rb_tower_order`,
+  `_rb_tower_built`): its key read once the panel shows what it holds,
+  C, let go at once by a key (an Esc would cancel the tower), the price
+  seen taken, and its key read again when the tower's time is past
+  (the Starport's own buttons, not only Cancel: the tower stands).
+  Then it is ours again, said, and Dropships are ordered from it; its
+  rally point is the loading field, as the first one's.
+- **Lost again**, it is built where it stood, at home, as every
+  building is, and builds its tower again.
+- The money is as for the other rebuilds: the Starport's 800 at once or
+  from the next tax, and the tower's 500 again when it is there (the
+  marines may have spent it meanwhile: then from the next tax, with
+  the first call).
+
+Tests (the simulated game): the enemy at Murmansk, the Starport built
+by the camp, never lifted, C once after it stands and let go at once by
+a number key, the tower standing, said, two Dropships ordered; the
+places by the camp clear of the Barracks' places and of each other with
+their towers; the enemy at Murmansk and at every place at home (it
+waits, said once), then one place free (built there); a Starport built
+at home and lost, built there again with its tower.
+
+Untried live, and not sure:
+
+- No picture held shows the SCV's V menu, the Starport's own card or
+  its Control Tower button. All of it is read by what the code could
+  already tell: the V menu as "a building's card, neither Move nor
+  empty nor the B menu"; the Starport on key 7 as "a building's
+  buttons" (down), "Move" (in the air) or "only Cancel" (building its
+  tower); the tower's start by the 500 gone from the minerals. C is
+  the game's key for the Control Tower.
+- Whether the places by the camp are free ground, with room for the
+  tower, is not known: chosen off the map's numbers. A red footprint
+  is passed over for the next spot. If the Starport stands where the
+  tower has no room, the 500 is never taken, the tower is tried three
+  times and the Starport given up and said ("never started"); it is
+  not lifted to another place.
+- A new Starport already built by Murmansk and lifted when the enemy
+  comes there still waits in the air for him to go (as before); it
+  does not come home.
+- This is the rebuilt Starport only. The first Starport, when Finland
+  is not taken, is not landed or built at home (the owner, 11 December
+  2026, answer D: "nothing").
 
 ### 8. A lost Factory is rebuilt, and a new Barracks repaired
 
