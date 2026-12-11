@@ -4990,6 +4990,14 @@ takes (the 110 s is not measured); whether the three depot spots show
 green with ruins and mines about; the men's walk back and their
 loading at the field.
 
+The tests: 889 pass (874 before this work: fifteen new ones; three of
+the mines' tests and the test of the table's rows were changed with
+what they test). No pin of the opening moved
+(`tests/test_norway_pins.py`). The test bench over the 35 recordings
+held, against the code before this work: 0 changed (it runs the board
+and the eyes it uses; the mines' number and the beacon are not looked
+at by the board, they have their own tests on pictures).
+
 ### G. Questions for the owner
 
 1. The men at Oslo walk back to the field in Finland to be loaded.
