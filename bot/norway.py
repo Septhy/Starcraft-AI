@@ -5992,9 +5992,14 @@ def _depots(c):
 # the map's line "Factory 10 --> Soldiers" came every round; trial 72:
 # Germany's red to the end of the game, and no such line).
 HI_REACH = 2                   # minimap pixels round its middle that are looked at
-HI_LEAST = 6                   # of those 25 in a colour: that side holds it (trial
-                               # 72: 7 to 15 red while Germany's; trial 74: 8 to 21
-                               # ours; 0 to 4 with men or the view's rectangle over it)
+HI_LEAST = 6                   # of those 25 in our colour, and none red: ours
+                               # (trials 73 and 74, the recorder's frames: 11 to 21
+                               # while ours, 2 to 5 with the view's rectangle over it)
+HI_RED = 3                     # of those 25 red, and none in our colour: Germany's
+                               # (trial 72, the recorder's frames, which blur a
+                               # block this small: 15 at the start, then 3 to 9 at
+                               # two looks in three and 0 to 2 at the others; a look
+                               # that tells nothing is made again HI_EVERY later)
 HI_DEPOT_SPOTS = [(138, 31), (141, 31)]   # top-left tiles, inside Factory 10: where
                                # Germany's depot and its Barracks stand at the
                                # start, so ground that takes a building
@@ -6034,7 +6039,7 @@ def heavy_industry_holder(watch, picture, mapdata):
         ours = len(trial.near(watch.units(picture), spot, HI_REACH))
     except Exception:
         return None
-    if red >= HI_LEAST and red > ours:
+    if red >= HI_RED and not ours:
         return "Germany"
     if ours >= HI_LEAST and not red:
         return "ours"
