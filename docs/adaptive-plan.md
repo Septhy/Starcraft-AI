@@ -936,8 +936,12 @@ short:
    had not unloaded, and flew back to the last city.
 7. With the enemy at Murmansk the new Starport is built at home with
    its own tower: yes. Not built yet.
-8. A lost Factory is rebuilt, and a new Barracks repaired: yes. Not
-   built yet.
+8. A lost Factory is rebuilt, and a new Barracks repaired: yes. The
+   Factory: built. Its loss is known only by the game refusing the
+   Starport's button when a Starport is to be rebuilt (it floats over
+   Shetland on no key); the Starport then waits, a new row "the
+   Factory lost" has an SCV build one beside the SCVs, and the
+   Starport follows. The Barracks repaired: not built yet.
 9. At a tax the rebuild takes the money before marines and Dropships,
    also while the enemy is at home: confirmed as built.
 10. A building left half-built is finished by another SCV: yes. Not

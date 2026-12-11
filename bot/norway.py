@@ -6224,6 +6224,18 @@ def barracks_lost(c):
     return _lost(c, "Barracks", "the Barracks is gone")
 
 
+def factory_lost(c):
+    """Our Factory gone. The first one floats over Shetland, on no key and
+    with our men under it: the one sign of its loss is the game refusing
+    the Starport's button when a Starport is to be rebuilt (what a
+    Starport needs is a Factory). A Factory rebuilt and lost again is
+    known the same way, when the next Starport is to be built. Stands
+    until a new one does."""
+    if c.st.factory_lost:
+        return "the game refuses the Starport's button, which needs a Factory"
+    return None
+
+
 def cc_lost(c):
     """The Command Center, once down by Kiruna, gone: nothing clicks or
     keys it after it lands, so the board's minimap test is the only sign."""
@@ -6286,7 +6298,7 @@ def home_attacked(c):
 SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
          "finland_retake_failed": finland_retake_failed,
          "starport_lost": starport_lost, "barracks_lost": barracks_lost,
-         "cc_lost": cc_lost,
+         "cc_lost": cc_lost, "factory_lost": factory_lost,
          "dropships_not_back": dropships_not_back, "home_attacked": home_attacked}
 
 
@@ -6995,9 +7007,26 @@ def _defend(c):
 # 12 s and three looks before a building is named gone. The other numbers
 # here are proposals, and none of it has been played (the notes of 5
 # December 2026 say what must be seen live first).
-REBUILD_ORDER = ("Barracks", "Starport", "Command Center")   # (marines are the army)
+#
+# The Factory (the owner, 5 December 2026: "Should a lost Factory be
+# rebuilt?" "Yes."). Norway's Factory floats over Shetland from the
+# opening on, on no key, and our men stand under it: neither a key nor
+# the minimap can tell that it is gone. The one sign held is the game's:
+# with no Factory the Starport's button on the SCV's V menu is grey, and
+# its key gives neither a footprint nor the error line. So a lost Factory
+# is noticed only when a Starport is to be rebuilt, which is also the only
+# time Norway needs one: the Starport's rebuild then waits, the row "the
+# Factory lost" starts the Factory's (V, then F: 800 minerals, 94.5 s, and
+# it needs a Barracks), and the Starport is placed once the Factory
+# stands. The new Factory stays on the ground where it is built (beside
+# the SCVs). Lost again, it is known the same way, at the next Starport,
+# and built where it stood.
+REBUILD_ORDER = ("Barracks", "Factory", "Starport", "Command Center")
+                               # (marines are the army; the Factory before the
+                               # Starport that needs it)
 REBUILD = {
     "Barracks": dict(menu="b", key="b", price=500, build=37.8, needs="Command Center"),
+    "Factory": dict(menu="v", key="f", price=800, build=94.5, needs="Barracks"),
     "Starport": dict(menu="v", key="s", price=800, build=78.8, needs="Factory"),
     "Command Center": dict(menu="b", key="c", price=700, build=63.0, needs=None),
 }
@@ -7006,7 +7035,16 @@ REBUILT_JOB = {"Barracks": "marines", "Starport": "Murmansk",
                "Command Center": "Command Center landing"}
                                # the job whose failure each row names: started again
                                # once a new one stands, which arms the row for a
-                               # second loss (a once-row is keyed by that job's go)
+                               # second loss (a once-row is keyed by that job's go).
+                               # (The Factory's row is a standing one: it comes
+                               # again by itself at a second loss)
+REVIVES = {"Command Center": ("Barracks", "no Command Center"),
+           "Barracks": ("Factory", "no Barracks"),
+           "Factory": ("Starport", "no Factory")}
+                               # a building rebuilt: the rebuild given up for want
+                               # of it (and why it was) is begun again
+NO_NEED = {"Starport": "no Factory", "Barracks": "no Command Center",
+           "Factory": "no Barracks"}    # its button refused: what is missing
 STANDING = ("scvs", "done")    # a rebuild's stages once the new building stands
 REBUILD_TRIES = 3              # tries a building (a placement, and the check that
                                # it started), then it is given up and said
@@ -7049,6 +7087,15 @@ NOT_ALLOWED_READS = 2          # the building's key giving neither a footprint n
 ENEMY_THERE = 3                # of the enemy's minimap pixels by a spot: he holds it
 ENEMY_REACH = 5                # minimap pixels round the spot looked at (4 tiles)
 ENEMY_WAIT = 10                # seconds before a spot he holds is looked at again
+FACTORY_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] - 4.0),
+                   (SCV_WAIT[0] - 4.0, SCV_WAIT[1] - 4.0)]
+                               # middles (tiles) where a new Factory is built: on
+                               # the other side of the SCVs from the Command
+                               # Center's spots below, the Dropships' repair spot
+                               # between the two left free. A proposal, chosen off
+                               # the map's numbers, not off a picture of the ground:
+                               # a spot the game shows red is passed over (the
+                               # footprint is read), and it is untried live
 CC_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] + 1.5),
               (SCV_WAIT[0] - 4.0, SCV_WAIT[1] + 1.5)]
                                # middles (tiles) beside where the SCVs wait: the
@@ -7099,6 +7146,7 @@ class Rebuild:
         self.tries = self.not_allowed = self.no_scv = self.no_menu = 0
         self.looks = self.misses = self.lands = self.scv_looks = 0
         self.gone_reads = 0             # the Starport's key read empty, running
+        self.asked_factory = False      # the Starport: a new Factory was asked for
         self.men = False                # a click on the new building took a unit
         self.late = False               # taken as not started by the minerals: its
                                         # SCV may only be later than reckoned
@@ -7122,6 +7170,8 @@ def building_lost(st, kind):
     st.landed.discard(kind)
     st.no_building[kind] = 0
     st.rebuild[kind] = Rebuild(kind, st.at.get(kind))
+    if kind == "Factory":
+        st.factory_lost = True          # (a Starport's rebuild waits for it)
     if kind == "Starport":
         st.starport_lost = True         # (no Dropships ordered until it stands)
         st.drop_queued = 0              # (its queue went with it)
@@ -7132,6 +7182,17 @@ def next_tax(game):
     if game <= TAX_AT:
         return TAX_AT
     return TAX_AT + -(-(game - TAX_AT) // TAX_EVERY) * TAX_EVERY
+
+
+def factory_row(st):
+    """Whether the table of answers has a row that rebuilds a lost Factory
+    and acts (without one the Starport is given up for want of a Factory,
+    as before the owner's answer)."""
+    jobs = st.jobs
+    answers = jobs.answers if jobs is not None else None
+    return answers is not None and "Factory rebuild" in jobs.by_name and any(
+        s.get("sign") == "factory_lost" and answers.acts(jobs, s)
+        for s in answers.situations)
 
 
 def rebuild_needs(st, r):
@@ -7146,15 +7207,27 @@ def rebuild_needs(st, r):
             return "no Command Center"
         if cc is not None and cc.stage not in STANDING:
             return "wait"
-    if need == "Factory" and st.factory_lost:
-        return "no Factory"
+    if need == "Factory":
+        f = st.rebuild.get("Factory")
+        if f is not None and f.stage == "given up":
+            return "no Factory"
+        if st.factory_lost or (f is not None and f.stage not in STANDING):
+            return "wait"               # (the Factory's rebuild; the row "the
+                                        # Factory lost" begins it)
+    if need == "Barracks":
+        b = st.rebuild.get("Barracks")
+        if b is not None and b.stage == "given up":
+            return "no Barracks"
+        if b is not None and b.stage not in STANDING:
+            return "wait"
     return None
 
 
 def next_rebuild(st):
     """The rebuild whose turn it is for the money and an SCV, or None.
     One is placed at a time (its start is told by the minerals), in the
-    order of the work: the Barracks, the Starport, the Command Center;
+    order of the work: the Barracks, the Factory (only ever wanted for a
+    Starport that waits for it), the Starport, the Command Center;
     the Command Center first when the Barracks waits for it, or when
     fewer than two SCVs are left."""
     if any(r.stage == "walk" for r in st.rebuild.values()):
@@ -7725,6 +7798,8 @@ def rebuild_where(c, kind, r):
         return port["x"] / T, port["y"] / T
     if kind == "Barracks":
         return BARRACKS_SPOT[0] / T, BARRACKS_SPOT[1] / T
+    if kind == "Factory":               # (the first one was in the air over
+        return FACTORY_BY_SCVS[0]       # Shetland: a new one stands by the SCVs)
     return KIRUNA_LAND[0][0] + 2.0, KIRUNA_LAND[0][1] + 1.5
 
 
@@ -7743,6 +7818,9 @@ def rebuild_places(c, kind, r):
     Command Center beside the SCVs, the Starport nowhere (it waits: only
     by Murmansk's tower can it take one)."""
     where = rebuild_where(c, kind, r)
+    if kind == "Factory":               # (either spot by the SCVs he is not at;
+        out = [where] + [p for p in FACTORY_BY_SCVS if p != where]  # else it waits)
+        return [p for p in out if not enemy_at(c.st, p)]
     if not enemy_at(c.st, where):
         return [where]
     if kind == "Barracks":
@@ -7991,13 +8069,15 @@ def rebuilt(c, kind, r):
             st.drop_next = io.now()
     st.to_say.append(f"Norway: our {kind} is rebuilt.")
     io.log(f"norway: rebuild: our {kind} is rebuilt")
-    jobs, name = st.jobs, REBUILT_JOB[kind]
+    if kind == "Factory":
+        st.factory_lost = False         # (the Starport's rebuild goes on)
+    jobs, name = st.jobs, REBUILT_JOB.get(kind)
     if jobs is not None and name in jobs.by_name:
         jobs.start(jobs.by_name[name], f"the {kind} rebuilt")
-    b = st.rebuild.get("Barracks")
-    if kind == "Command Center" and b is not None and b.stage == "given up" and \
-            b.why == "no Command Center":
-        revive(c, "Barracks", b, "the Command Center rebuilt")
+    other, why = REVIVES.get(kind, (None, None))
+    b = st.rebuild.get(other)
+    if b is not None and b.stage == "given up" and b.why == why:
+        revive(c, other, b, f"the {kind} rebuilt")
 
 
 def revive(c, kind, r, why):
@@ -8005,6 +8085,7 @@ def revive(c, kind, r, why):
     stands: the allies told, its job given another go."""
     io, st = c.io, c.st
     st.rebuild[kind] = Rebuild(kind, r.where)
+    st.rebuild[kind].asked_factory = r.asked_factory or "Factory" in why
     st.to_say.append(f"Norway: rebuilding our {kind}.")
     io.log(f"norway: rebuild: the {kind} is tried again ({why})")
     jobs = st.jobs
@@ -8072,7 +8153,8 @@ def _rb_money(c, kind, r):
     if r.part != "tower" and not places:
         r.due_at, r.next = None, io.now() + ENEMY_WAIT
         say_once(io, r, "enemy", f"norway: rebuild: the enemy holds where the "
-                 f"{kind} stood: it waits")
+                 f"{kind} " + ("is to be built" if kind == "Factory" else "stood")
+                 + ": it waits")
         return
     walk = START_SLACK + (walk_time(places[0]) if places else 0.0)
     tax = next_tax(game)
@@ -8141,10 +8223,20 @@ def _rb_money(c, kind, r):
         io.log(f"norway: rebuild: the {kind} cannot be picked from the menu "
                f"({r.not_allowed} of {NOT_ALLOWED_READS})")
         if r.not_allowed >= NOT_ALLOWED_READS:
-            if kind == "Starport":
+            if kind == "Starport" and not r.asked_factory and factory_row(st):
+                # (the owner, 5 December 2026: a lost Factory is rebuilt.
+                # The Starport waits for it; asked once for each Starport,
+                # so that a button still refused with a new Factory
+                # standing does not buy Factory after Factory)
+                r.asked_factory, r.not_allowed = True, 0
                 st.factory_lost = True
-            give_up(c, kind, r, {"Starport": "no Factory",
-                                 "Barracks": "no Command Center"}.get(kind, "not allowed"))
+                io.log("norway: rebuild: the Starport's button is refused: our Factory "
+                       "is gone. The Starport waits for a new one")
+                return
+            if kind == "Starport" and not r.asked_factory:
+                st.factory_lost = True  # (no row rebuilds it: as it was before)
+            give_up(c, kind, r, "its button refused with a new Factory standing"
+                    if r.asked_factory else NO_NEED.get(kind, "not allowed"))
         else:
             r.next = io.now() + 5
     else:
@@ -8332,7 +8424,8 @@ def _rb_stands(c, kind, r):
                                                             # of ours shows units)
         return
     units_instead(io, st, "rebuilt")    # (an Esc with it selected cancels a marine)
-    st.barracks_rally = False
+    if kind == "Barracks":
+        st.barracks_rally = False
     rebuilt(c, kind, r)
 
 

@@ -4736,7 +4736,8 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     answers of 5 December 2026 to the questions put after that step (the
     rebuild's money first at a tax, also while the enemy is at home:
     "Yes"; the 12 s and three looks before a building is named gone:
-    "Acceptable"). One row is a proposal still: the one that sends the
+    "Acceptable"), and with them the row for a lost Factory ("Should a
+    lost Factory be rebuilt?" "Yes."). One row is a proposal still: the one that sends the
     army at Finland again after every failure (trial 72)."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
@@ -4749,8 +4750,8 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
-                      "the Barracks lost", "the Command Center lost", "home attacked",
-                      "nothing listed fits",
+                      "the Barracks lost", "the Command Center lost", "the Factory lost",
+                      "home attacked", "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
     assert any("situations in the table of answers, 1 of them proposed" in l for l in w.lines)
@@ -6677,7 +6678,8 @@ class RebuildBoard:
         return n
 
 
-REBUILD_JOBS = ("Barracks rebuild", "Starport rebuild", "Command Center rebuild")
+REBUILD_JOBS = ("Barracks rebuild", "Factory rebuild", "Starport rebuild",
+                "Command Center rebuild")
 
 
 def rebuild_world(monkeypatch, money=150, game=300.0, lost=()):
@@ -7052,15 +7054,125 @@ def test_the_starport_with_no_tower_lands_back_and_builds_one(monkeypatch):
     assert st.esc_held == 0
 
 
-def test_with_the_factory_lost_the_starport_is_not_rebuilt_and_that_is_said(monkeypatch):
-    """No Factory: the game greys the Starport's button (V, S shows
-    neither a footprint nor the error line), twice: given up, and said."""
+def test_with_the_factory_lost_and_no_row_for_it_the_starport_is_given_up_and_said(monkeypatch):
+    """No Factory, and the table has no row that rebuilds one (as before
+    the owner's answer of 5 December 2026): the game greys the Starport's
+    button (V, S shows neither a footprint nor the error line), twice:
+    given up, and said."""
     m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False)
+    jobs.answers.situations[:] = [s for s in jobs.answers.situations
+                                  if s["name"] != "the Factory lost"]
     run_jobs(w, jobs, ctx, 40)
     assert st.to_say[-1] == "Norway: cannot rebuild our Starport: no Factory."
     assert st.factory_lost and not w.when("placed", "Starport")
     assert w.keys.count("v") == 2 and "f" not in w.keys
     assert jobs.by_name["Starport rebuild"].state == "failed"
+
+
+def spot_of(w, kind):
+    """The middle (tiles) of a building of the World's."""
+    return w.buildings[kind]
+
+
+def test_a_lost_factory_is_rebuilt_and_then_the_starport(monkeypatch):
+    """The owner, 5 December 2026: "Should a lost Factory be rebuilt?"
+    "Yes." The Starport and the Factory are gone. The Factory floated over
+    Shetland on no key, so nothing told of it; the Starport's rebuild finds
+    it out: V, S gives neither a footprint nor the game's error line,
+    twice. The Starport then waits (it is not given up), the row "the
+    Factory lost" starts the Factory's rebuild and tells the allies, an SCV
+    builds one beside the SCVs (V, F), and once it stands the Starport is
+    placed, built, and lands on Murmansk's tower. No building being built
+    is touched and no Esc is held back."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=1700)
+    run_jobs(w, jobs, ctx, 300)
+    assert any("the Starport's button is refused: our Factory is gone" in l for l in w.lines)
+    said = [l for l in st.to_say if "Factory" in l or "Starport" in l]
+    assert said == ["Norway: rebuilding our Starport.", "Norway: rebuilding our Factory.",
+                    "Norway: our Factory is rebuilt.", "Norway: our Starport is rebuilt."]
+    factory, = w.when("placed", "Factory")
+    stands, = w.when("stands", "Factory")
+    port, = w.when("placed", "Starport")
+    assert factory < stands < port
+    fx, fy = spot_of(w, "Factory")
+    assert any(abs(fx - x) <= 2 and abs(fy - y) <= 2 for x, y in norway.FACTORY_BY_SCVS)
+    assert "Factory" in st.landed and st.at["Factory"] == (fx, fy) and not st.factory_lost
+    assert not st.starport_lost and "Starport" in st.landed
+    assert w.landings == [("Starport", w.tower_at)] and w.port_tower
+    assert w.touched == [] and st.esc_held == 0
+    assert jobs.by_name["Factory rebuild"].state == "done"
+    assert "the Factory lost" not in jobs.answers.standing     # (over: it stands)
+
+
+def test_the_factory_waits_for_a_barracks_that_is_being_rebuilt(monkeypatch):
+    """A Factory needs a Barracks. The Barracks, the Starport and the
+    Factory gone: the Barracks is built first, then the Factory, then the
+    Starport, each said."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
+                                        lost=("Starport", "Barracks"))
+    w.have.discard("Factory")
+    st.drop_key, st.drop_count, st.drop_stage = "5", 3, "done"
+    run_jobs(w, jobs, ctx, 400)
+    barracks, = w.when("stands", "Barracks")
+    factory, = w.when("placed", "Factory")
+    stands, = w.when("stands", "Factory")
+    port, = w.when("placed", "Starport")
+    assert barracks < factory < stands < port
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    assert not any(l.startswith("Norway: cannot rebuild") for l in st.to_say)
+    assert w.touched == [] and st.esc_held == 0
+
+
+def test_a_rebuilt_factory_lost_again_is_rebuilt_where_it_stood_at_the_next_starport(monkeypatch):
+    """A Factory rebuilt and lost again, and the new Starport with it: the
+    Starport's rebuild finds it out as the first time (its button
+    refused), the row comes again, and the Factory is built where the
+    last one stood; then the Starport."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=1700)
+    run_jobs(w, jobs, ctx, 300)
+    first = spot_of(w, "Factory")
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    w.money = 1700
+    w.destroy("Factory")
+    w.destroy("Starport")
+    run_jobs(w, jobs, ctx, 300)
+    assert len(w.when("placed", "Factory")) == 2 and spot_of(w, "Factory") == first
+    assert len(w.when("placed", "Starport")) == 2
+    assert st.to_say[-4:] == ["Norway: rebuilding our Starport.",
+                              "Norway: rebuilding our Factory.",
+                              "Norway: our Factory is rebuilt.",
+                              "Norway: our Starport is rebuilt."]
+    assert jobs.by_name["Factory rebuild"].attempt == 2
+    assert w.touched == [] and st.esc_held == 0
+
+
+def test_a_starport_still_refused_with_a_new_factory_buys_no_second_factory(monkeypatch):
+    """The Starport's button refused again although a new Factory stands
+    (a read that is wrong for another reason, or something else missing):
+    the Starport is given up and said; a second Factory is not bought."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=2800)
+    monkeypatch.setitem(w.NEEDS, "Starport", "something the World never has")
+    run_jobs(w, jobs, ctx, 300)
+    assert len(w.when("placed", "Factory")) == 1 and not w.when("placed", "Starport")
+    assert st.to_say[-1] == ("Norway: cannot rebuild our Starport: its button refused "
+                             "with a new Factory standing.")
+    assert jobs.by_name["Starport rebuild"].state == "failed"
+
+
+def test_the_factory_is_built_at_the_spot_the_enemy_is_not_at_or_waits(monkeypatch):
+    """The board sees the enemy at the first spot by the SCVs: the Factory
+    is built at the other. At both: it waits, and that is written once."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=2800)
+    a, b = norway.FACTORY_BY_SCVS
+    st.board.enemy = [a] * norway.ENEMY_THERE + [b] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 60)
+    assert not w.when("placed", "Factory")
+    assert sum("the enemy holds where the Factory is to be built: it waits" in l
+               for l in w.lines) == 1
+    st.board.enemy = [a] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 150)
+    fx, fy = spot_of(w, "Factory")
+    assert abs(fx - b[0]) <= 2 and abs(fy - b[1]) <= 2
 
 
 def test_the_command_center_and_the_barracks_lost_the_command_center_comes_first(monkeypatch):

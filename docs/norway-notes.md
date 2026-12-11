@@ -2239,7 +2239,9 @@ review, below).
   a lost Command Center is being rebuilt, and one given up for want of
   a Command Center is tried again once a new one stands. A lost Factory
   is not rebuilt (the owner named three buildings), so the Starport is
-  then given up, and that is said.
+  then given up, and that is said. (Since the owner's answers of 5
+  December 2026 it is rebuilt, and the Starport waits for it: answer 8
+  in "The owner's answers, 5 December 2026" below.)
 - **One at a time, in the owner's order.** One building is placed at a
   time (its start is told by the minerals): the Barracks, the Starport,
   then the Command Center; the Command Center first when the Barracks
@@ -3882,6 +3884,90 @@ Not built yet.
 "Should a lost Factory be rebuilt, and a new Barracks repaired?" The
 owner: "Yes."
 
+#### The Factory rebuilt
+
+**Built.** What it rests on:
+
+- **How its loss is known.** Norway's Factory is lifted in the opening
+  and floats over Shetland for the rest of the game, on no key, with
+  our men under it. A key cannot be read for it, and the minimap's
+  "none of our colour where it stood" cannot be either (our men are
+  there). The one sign held is the game's own: with no Factory the
+  Starport's button on the SCV's V menu is grey, and V, S gives neither
+  a footprint nor the error line (`place_building`'s "not-allowed"),
+  two reads running (`NOT_ALLOWED_READS`). So the loss is noticed only
+  when a Starport is to be rebuilt, which is also the only time Norway
+  wants a Factory. Before this answer the Starport was given up there
+  ("no Factory").
+- **What happens now.** The Starport's rebuild waits (`rebuild_needs`
+  answers "wait"), `st.factory_lost` is set, and the sign
+  `factory_lost` brings the new row "the Factory lost" (standing,
+  confirmed): it sets the Factory lost (`building_lost`), starts the
+  job "Factory rebuild" and tells the allies ("Norway: rebuilding our
+  Factory."). The Factory is in `REBUILD` (V, then F; the map's 800
+  minerals and 94.5 s; it needs a Barracks) and in `REBUILD_ORDER`
+  before the Starport, and goes through the same stages as the others
+  (money at once or from the next tax, an SCV, the price seen taken,
+  looked at only when its build time is past, never selected while it
+  is built). Once it stands (`rebuilt`: "Norway: our Factory is
+  rebuilt.") the Starport is placed.
+- **Where.** The first one cannot be "where it stood" (it was in the
+  air over an island). The new one is built beside where the SCVs wait
+  (`FACTORY_BY_SCVS`: two spots on the other side of the SCVs from the
+  Command Center's, the Dropships' repair spot between them left
+  free), and stays on the ground. While the board sees the enemy at
+  both spots it waits. The spots are chosen off the map's numbers, not
+  off a picture of the ground: a spot the game shows red is passed
+  over (the footprint is read, with the nudges round it), and after
+  three tries with no free ground it is given up and said.
+- **Lost again.** A rebuilt Factory lost again is known the same way,
+  when the next Starport is to be built (each Starport's rebuild asks
+  once); the row comes again, and it is built where the last one
+  stood. The board's minimap test was not given a sixth "is gone"
+  sign for it: nothing but a Starport's rebuild wants a Factory, and
+  that asks the game itself.
+- **What it waits for and what follows it** (`rebuild_needs`,
+  `REVIVES`). A Factory waits while a lost Barracks is being rebuilt;
+  with the Barracks' rebuild given up it is given up too ("no
+  Barracks"), and the Starport after it ("no Factory"). A building
+  rebuilt begins again the rebuild that was given up for want of it:
+  the Command Center the Barracks (as before), the Barracks the
+  Factory, the Factory the Starport.
+- **Not Factory after Factory.** Each Starport asks for a Factory
+  once (`asked_factory`). If its button is still refused with the new
+  Factory standing (a read wrong for another reason, or something else
+  missing), the Starport is given up and said ("its button refused
+  with a new Factory standing"), and no second Factory is bought.
+- **With no row** (the table refused, or the row taken out) the
+  Starport is given up for want of a Factory as before (`factory_row`).
+
+Tests (the simulated game that builds as the game does, the screen
+late): a lost Factory rebuilt and then the Starport, which lands on
+Murmansk's tower; the Factory waiting for a Barracks being rebuilt; a
+rebuilt Factory lost again with the new Starport, built where it stood;
+a Starport still refused with a new Factory (one Factory only); the
+enemy at one spot (the other is used) and at both (it waits, said
+once); with no row for it the old giving up.
+
+Not sure, and to be seen live:
+
+- No picture held shows the SCV's V menu, the Factory's button or its
+  footprint. The V menu is read as before ("a building's card: neither
+  Move, nor empty, nor the B menu"), F is the game's key for the
+  Factory, and the footprint is read as any 4 x 3 one. Untried live,
+  as the whole rebuild is.
+- The sign is sure in one direction only. A grey Starport button means
+  a Factory is missing (the game's rule). But two reads that show
+  neither a footprint nor the error line can also come from a read
+  that failed for another reason; then a Factory is bought that was
+  not needed (800 minerals), once for each Starport.
+- A Factory lost while no Starport is wanted is not noticed, and not
+  rebuilt, until one is. The rebuilt Starport then comes 95 s and 800
+  minerals later than it would with the Factory kept standing.
+- Whether the two spots are free ground is not known.
+
+#### A new Barracks repaired
+
 Not built yet.
 
 ### 9. At a tax the rebuild takes the money first
@@ -3916,7 +4002,9 @@ three rebuild rows and beside `GONE_HOLD`.
 The rows "the Starport lost", "the Barracks lost" and "the Command
 Center lost" are confirmed (`"proposed": false`): the owner's rule of 4
 December that a lost Barracks, Command Center or Starport is rebuilt,
-with the answers above to what was asked about it as built. The log
+with the answers above to what was asked about it as built. The row
+"the Factory lost" is new and confirmed too (answer 8); where the
+Factory is built and its numbers are proposals. The log
 now says "1 of them proposed answers not yet confirmed by the owner":
 "Finland not taken again" (trial 72) is the one row still a proposal.
 Each confirmed row says which of its numbers are proposals still (the

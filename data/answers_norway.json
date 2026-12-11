@@ -144,7 +144,7 @@
         {
           "do": "start",
           "job": "Starport rebuild",
-          "says": "an SCV builds a new one (V, then S) where it stood by Murmansk; while the board sees the enemy there it waits. Only while the Factory stands: the game refusing the button twice gives it up, said in chat. The money: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds (the owner, 5 December 2026: right also while the enemy is at home). Once it stands it goes on key 7, is lifted and lands on Murmansk's Control Tower (as the first one took Russia's); with no tower there it lands where it was built and builds one (C, 500). Then Dropships again. Three tries, then given up and said. The owner confirmed the rebuild on 5 December 2026; its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
+          "says": "an SCV builds a new one (V, then S) where it stood by Murmansk; while the board sees the enemy there it waits. It needs a Factory: if the game refuses the button twice the Factory is gone, and the Starport waits while a new one is built (the row \"the Factory lost\"). The money: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds (the owner, 5 December 2026: right also while the enemy is at home). Once it stands it goes on key 7, is lifted and lands on Murmansk's Control Tower (as the first one took Russia's); with no tower there it lands where it was built and builds one (C, 500). Then Dropships again. Three tries, then given up and said. The owner confirmed the rebuild on 5 December 2026; its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
         },
         {
           "do": "say",
@@ -214,6 +214,31 @@
         {
           "do": "say",
           "text": "Norway: rebuilding our Command Center."
+        }
+      ]
+    },
+    {
+      "name": "the Factory lost",
+      "proposed": false,
+      "act": true,
+      "kind": "standing",
+      "sign": "factory_lost",
+      "known_by": "The game refused the Starport's button on an SCV's menu twice (neither a footprint nor the game's error line after V, S) when a Starport was to be rebuilt: a Starport needs a Factory. Norway's first Factory floats over Shetland on no key, with our men under it, so nothing else tells that it is gone, and it is noticed only when a Starport is wanted. A Factory rebuilt and lost again is known the same way, at the next Starport.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "lost",
+          "to": "Factory",
+          "says": "a rebuild of it begins; the Starport's rebuild waits for it"
+        },
+        {
+          "do": "start",
+          "job": "Factory rebuild",
+          "says": "an SCV builds a new one (V, then F; 800 minerals, 94.5 s) beside where the SCVs wait; while the board sees the enemy there it waits. It needs a Barracks: it waits while a lost Barracks is being rebuilt. The money as for the other rebuilds: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds. It stays on the ground where it is built. Once it stands the Starport is placed. Three tries, then given up and said, and the Starport with it. The owner confirmed the rebuild on 5 December 2026 (\"Should a lost Factory be rebuilt?\" \"Yes.\"); where it is built and its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
+        },
+        {
+          "do": "say",
+          "text": "Norway: rebuilding our Factory."
         }
       ]
     },
