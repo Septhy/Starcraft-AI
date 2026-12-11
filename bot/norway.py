@@ -247,6 +247,10 @@ class State:
         self.scvs_sent = None           # when they set off for Arkhangelsk
         self.scv_busy = [0.0] * SCVS    # until when each SCV is left alone
         self.scv_orders = [0] * SCVS    # depot orders each SCV has had
+        # the depot by the Heavy Industry (trial 74): None, "walk" (an SCV
+        # is on its way), "built" (the depot is placed), "ours" or "given up"
+        self.hi_stage, self.hi_scv, self.hi_at = None, None, -1e9
+        self.hi_look, self.hi_tries, self.hi_said = -1e9, 0, None
         self.no_menu_shown = False
         self.sweeps = 0
         self.sweep_speed = SWEEP_SPEED
@@ -5632,6 +5636,9 @@ def norway_jobs(io, st):
                     "all ordered"),
           failed=flag(lambda s: s.depots_ordered and s.depots_placed < DEPOTS,
                       "given up")),
+        J("depot by the Heavy Industry", _hi_depot, applies=_hi_depot_due, whole=True,
+          done=flag(lambda s: s.hi_stage == "ours", "the Heavy Industry is ours"),
+          failed=flag(lambda s: s.hi_stage == "given up", "given up after its tries")),
         J("Barracks landing", _barracks_land, applies=_barracks_land_due, whole=True,
           done=flag(lambda s: "Barracks" in s.landed, "down"),
           failed=barracks_lost),
@@ -5870,6 +5877,222 @@ def _depots(c):
         io.log(f"norway: {st.depots_placed} of {DEPOTS} supply depots "
                f"ordered by Arkhangelsk" +
                ("" if st.depots_placed >= DEPOTS else " (given up)"))
+
+
+# ------------------------------------- the depot by the Heavy Industry
+# The owner, after trial 74: "If Norway has to retake finland and it
+# doesn't control the heavy industry, make sure it needs to bring an scv
+# and build a depot next to it." By the map (its triggers 240 and 241):
+# the Heavy Industry is the wreck at the "Factory 10" place. While the
+# round's countdown stands at 2:00 or more it is given to the player who
+# has a building at Factory 10 (tiles 135 to 144 by 31 to 38) when none
+# of his foes has one there; at 2:00 its holder is given six Veteran
+# Infantry, every round. The minimap draws it in its holder's colour
+# (trial 74: ours from 0:50 on, the Barracks flying in had taken it, and
+# the map's line "Factory 10 --> Soldiers" came every round; trial 72:
+# Germany's red to the end of the game, and no such line).
+HI_REACH = 2                   # minimap pixels round its middle that are looked at
+HI_LEAST = 6                   # of those 25 in a colour: that side holds it (trial
+                               # 72: 7 to 15 red while Germany's; trial 74: 8 to 21
+                               # ours; 0 to 4 with men or the view's rectangle over it)
+HI_DEPOT_SPOTS = [(138, 31), (141, 31)]   # top-left tiles, inside Factory 10: where
+                               # Germany's depot and its Barracks stand at the
+                               # start, so ground that takes a building
+HI_QUIET_REACH = 7             # minimap pixels round it looked at for Germany's men
+                               # and buildings (all of Factory 10, both bunkers)
+HI_QUIET = 3                   # red pixels there at most, the Heavy Industry's own
+                               # left out, for the SCV to be sent in to build
+HI_WALK = 40                   # seconds the SCV is left alone on its walk to Kiruna
+                               # (some 80 tiles round the White Sea from Arkhangelsk)
+HI_BUILD = 45                  # seconds after the placing by which the depot may
+                               # still be under construction (the walk in from
+                               # Kiruna, and a depot's 25 s)
+HI_AGAIN = 100                 # seconds after the placing before another is tried
+                               # (the map gives the Heavy Industry only in the
+                               # first three fifths of a round: up to 81 s to wait)
+HI_EVERY = 6                   # seconds between two looks at it
+HI_TRIES = 6                   # orders that failed: given up
+
+
+def heavy_industry_spot(mapdata):
+    """The Heavy Industry's own middle (map pixels): the map's wreck at
+    the "Factory 10" place, else the place's middle."""
+    hx, hy = heavy_industry(mapdata)
+    wrecks = [w for w in mapdata.get("wrecks", ())
+              if abs(w[0] - hx) <= 5 * T and abs(w[1] - hy) <= 5 * T]
+    return tuple(min(wrecks, key=lambda w: (w[0] - hx) ** 2 + (w[1] - hy) ** 2)) \
+        if wrecks else (hx, hy)
+
+
+def heavy_industry_holder(watch, picture, mapdata):
+    """Who holds the Heavy Industry, by the minimap: "ours", "Germany",
+    or None when it cannot be told at this look (men or the view's
+    rectangle over it, a picture that came back black)."""
+    spot = heavy_industry_spot(mapdata)
+    try:
+        red = len(trial.near(watch.others(picture, RED), spot, HI_REACH))
+        ours = len(trial.near(watch.units(picture), spot, HI_REACH))
+    except Exception:
+        return None
+    if red >= HI_LEAST and red > ours:
+        return "Germany"
+    if ours >= HI_LEAST and not red:
+        return "ours"
+    return None
+
+
+def heavy_industry_quiet(watch, picture, mapdata):
+    """None of Germany's men or buildings by the Heavy Industry (its own
+    red left out): an SCV can build there, and no building of a foe's
+    keeps the map from giving it to us."""
+    spot = heavy_industry_spot(mapdata)
+    red = watch.others(picture, RED)
+    return len(trial.near(red, spot, HI_QUIET_REACH)) - \
+        len(trial.near(red, spot, HI_REACH)) <= HI_QUIET
+
+
+SCV_SHOWN = 0.3                # seconds after an SCV was picked before the screen
+                               # is asked whether it shows one SCV alone (the
+                               # game answered up to 0.55 s late in play)
+
+
+def one_scv_sure(io, st, i):
+    """one_scv, and looked at again: read too soon after the key, the
+    panel still shows what was selected before (one SCV left from the
+    last order reads as "one on the key" and both stay selected; men
+    read as "no SCV"). If the screen does not show one SCV alone a
+    moment later, it is picked once more. The SCVs on the key, 0 if
+    none."""
+    n = one_scv(io, st, i)
+    io.sleep(SCV_SHOWN)
+    if not live.scv_selected(io.shot("scv", keep=False)):
+        n = one_scv(io, st, i)
+    return n
+
+
+def depot_by_heavy_industry(io, st, i):
+    """One supply depot next to the Heavy Industry, placed as those by
+    Arkhangelsk are (build_depot): the i-th SCV alone, B, S, and a click
+    where the footprint shows green. The tile it was placed on, "wait"
+    (the SCV shows no build menu just now) or None."""
+    clear_modes(io)
+    if not one_scv_sure(io, st, i):
+        io.log(f"norway: key {SCV_KEY} holds no SCV for the depot by the "
+               f"Heavy Industry")
+        return None
+    tx, ty = HI_DEPOT_SPOTS[0]
+    view = look(io, tx + DEPOT_SIZE[0] / 2, ty + DEPOT_SIZE[1] / 2)
+    io.key("b")
+    io.sleep(0.15)
+    card = io.card()
+    if not live.build_menu_shown(card):
+        if not live.move_shown(card):
+            clear_modes(io)
+        return "wait"
+    io.key("s")
+    io.sleep(0.15)
+    if not live.placing_shown(io.card()):
+        clear_modes(io)
+        io.log("norway: the depot by the Heavy Industry could not be picked "
+               "from the build menu (no money for one?)")
+        return None
+    hover = getattr(io, "hover", None) is not None
+    for tile in HI_DEPOT_SPOTS:
+        if hover:
+            mouse, colour = footprint_on(io, view, tile, DEPOT_SIZE, "depot")
+        else:                           # (tests without eyes)
+            mouse, colour = on_view(tile[0] + 0.5, tile[1] + 0.5, view), "green"
+        if colour is None:
+            io.log("norway: no depot footprint seen under the cursor by the "
+                   "Heavy Industry: not clicking")
+            break
+        if colour == "red":
+            continue                    # something stands there: the next
+        io.click(*mouse)
+        io.sleep(0.3)
+        card = io.card()
+        if live.move_shown(card):       # placed: the SCV's own buttons again
+            return tile
+        if not live.placing_shown(card):
+            break
+    clear_modes(io)
+    return None
+
+
+def _hi_depot_due(c):
+    # only once a retake of Finland has gone: in the first attack the
+    # Barracks flying in takes the Heavy Industry
+    io, st = c.io, c.st
+    return st.finland_again_at is not None and \
+        st.hi_stage not in ("ours", "given up") and bool(st.scv_count) and \
+        st.scvs_sent is not None and \
+        c.watch is not None and c.picture is not None and \
+        io.now() - st.hi_look >= HI_EVERY
+
+
+def _hi_depot(c):
+    """A retake of Finland has gone and Germany holds the Heavy Industry:
+    one SCV walks to Kiruna with the army, and once none of Germany's men
+    or buildings shows by the Heavy Industry it builds a supply depot next
+    to it. The depot is written down as a building under construction
+    (st.sites): the army's boxes may select it, and Esc is its Cancel."""
+    io, st = c.io, c.st
+    now = io.now()
+    st.hi_look = now
+
+    def say(words):
+        if st.hi_said != words:
+            st.hi_said = words
+            io.log("norway: " + words)
+    holder = heavy_industry_holder(c.watch, c.picture, c.mapdata)
+    if holder == "ours":
+        if st.hi_stage is not None:
+            st.hi_stage = "ours"
+            say("the Heavy Industry is ours")
+        return
+    if holder is None:
+        return
+    if st.hi_stage == "built" and now - st.hi_at < HI_AGAIN:
+        return                          # the depot is going up, or the round's
+                                        # first three fifths are waited for
+    if st.hi_tries >= HI_TRIES:
+        st.hi_stage = "given up"
+        say(f"the depot by the Heavy Industry is given up after {HI_TRIES} orders")
+        return
+    if st.hi_stage is None:
+        i = free_scv(st, now)
+        if i is None:
+            return
+        clear_modes(io)
+        if not one_scv_sure(io, st, i):
+            say(f"Germany holds the Heavy Industry, and key {SCV_KEY} holds "
+                f"no SCV to build a depot by it")
+            st.hi_tries += 1
+        else:
+            io.click(*live.mm_point(*KIRUNA), button="right")
+            io.sleep(0.05)
+            st.hi_stage, st.hi_scv, st.hi_at = "walk", i, now
+            st.scv_busy[i] = now + HI_WALK
+            say("Germany holds the Heavy Industry: an SCV walks to Kiruna, "
+                "to build a supply depot by it")
+    elif not heavy_industry_quiet(c.watch, c.picture, c.mapdata):
+        say("the SCV for the depot by the Heavy Industry waits: Germany's "
+            "men or buildings show there")
+        return
+    else:
+        i = st.hi_scv if st.hi_scv is not None else 0
+        tile = depot_by_heavy_industry(io, st, i)
+        if tile == "wait":
+            return
+        st.hi_tries += 1
+        if tile is not None:
+            st.hi_stage, st.hi_at = "built", io.now()
+            st.scv_busy[i] = io.now() + HI_BUILD
+            site_placed(st, "depot by the Heavy Industry", "build",
+                        (tile[0] + DEPOT_SIZE[0] / 2, tile[1] + DEPOT_SIZE[1] / 2),
+                        io.now() + HI_BUILD)
+            say(f"a supply depot ordered next to the Heavy Industry "
+                f"({tile[0]}, {tile[1]})")
 
 
 def _barracks_land_due(c):
