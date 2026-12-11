@@ -680,7 +680,8 @@ def test_no_turn_of_the_mines_job_is_long(monkeypatch):
     assert len({who for what, who, where in mines}) == 5
     assert len({(round(x, 1), round(y, 1)) for what, who, (x, y) in mines}) == 15
     for what, who, (x, y) in mines:
-        assert 86 <= x <= 91 and 50 <= y <= 54
+        assert 86 <= x <= 92.1 and 48.7 <= y <= 55     # (trial 74: the spots north
+                                                        # and south of the beacon)
     # the camp's boxes over several turns, and a round of mines over several
     assert sum(1 for _, _, stage in turns if stage == "camp") >= 3
     assert sum(1 for _, _, stage in turns if stage == "mines") >= 3 * 3

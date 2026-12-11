@@ -1330,6 +1330,11 @@ def eyes_on(monkeypatch):
                         lambda s: list(s.world.units[s.sel[0]].get("aboard", []))
                         if len(s.sel) == 1 and
                         s.world.units[s.sel[0]]["kind"] == "dropship" else [])
+    # (the number of mines on a Light Tank's panel; none shown at 0)
+    monkeypatch.setattr(live, "mines_left",
+                        lambda s: (s.world.units[s.sel[0]].get("mines", 3) or None)
+                        if len(s.sel) == 1 and
+                        s.world.units[s.sel[0]]["kind"] == "vulture" else None)
     monkeypatch.setattr(live, "selected_rings", lambda s: sorted(
         (int((u["x"] - s.view[0]) * 72), int((u["y"] - s.view[1]) * 72) - 4)
         for i in s.sel for u in [s.world.units[i]]
@@ -2022,7 +2027,9 @@ def test_five_vultures_lay_mines_at_oslo_when_the_new_troops_come(monkeypatch):
     # (since trial 72 the mines' work is done a step or two a turn, and this
     # loop waits half a second after every turn: 75 s here, where the three
     # long turns took 64 s)
-    step(w, st, norway.vultures_step, 90)
+    # (since trial 74 a fourth round looks at each Vulture's number of
+    # mines once more, and orders nothing when none are left: 20 s more)
+    step(w, st, norway.vultures_step, 115)
     assert w.kinds(st.vulture_key) == ["vulture"] * 5
     # the ring of marines round them was sent off to Finland first
     moves = [k for k, o in enumerate(w.orders) if o[0] == "move"
@@ -2035,9 +2042,10 @@ def test_five_vultures_lay_mines_at_oslo_when_the_new_troops_come(monkeypatch):
     assert len(mines) == 15 and all(len(who) == 1 for what, who, where in mines)
     assert len({who for what, who, where in mines}) == 5            # each lays three
     assert len({(round(x, 1), round(y, 1)) for what, who, (x, y) in mines}) == 15
-    for what, who, (x, y) in mines:                                 # round Oslo's beacon
-        assert 86 <= x <= 91 and 50 <= y <= 54                      # close round the beacon
-    assert st.mine_stage == "done"
+    for what, who, (x, y) in mines:                                 # by Oslo's beacon:
+        assert 86 <= x <= 92.1 and 48.7 <= y <= 55                  # north and south of it
+    assert st.mine_stage == "done"                                  # (trial 74: the spots)
+    assert st.mines_laid == 15 and not st.mine_bad                  # each seen laid
     # none among the troops: looked for three times, then given up
     w, st = air_world([("marine", cx, cy), ("marine", cx + 1, cy)])
     st.landed |= {"Barracks", "Command Center"}
@@ -2242,20 +2250,30 @@ def test_the_shetland_dropship_waits_until_it_is_full(monkeypatch):
     assert any("unload 8 men" in l for l in w.lines)
 
 
-def test_the_mines_go_round_the_beacon_as_it_is_seen():
+def test_the_mines_go_by_the_beacon_as_it_is_seen_on_ground_seen_free():
     """The owner: close round the beacon, not on it (trial 65). Trial 66:
     the beacon stood 70 pixels from where the map has it and every click
-    fell on the rocks beside it; the ring is put round the beacon as it
-    is seen on the screen, and a refused click is tried further out."""
-    mid = (888, 419)
-    pts = [norway.mine_point(mid, n) for n in range(15)]
-    assert len(set(pts)) == 15
+    fell on the rocks beside it; the spots are taken from the beacon as it
+    is seen on the screen. Trial 74 ("Most of the spider mines failed
+    planting in Oslo"): of the ring's first ten clicks four fell on
+    rocks, four on the beacon, one on our depot and one on a Dropship of
+    ours; the spots are now ground seen bare in its pictures."""
+    mid = (900, 420)
+    pts = [norway.mine_point(mid, n) for n in range(len(norway.MINE_SPOTS))]
+    assert len(set(pts)) == len(pts) >= 15
     for x, y in pts:
-        assert abs(x - mid[0]) > 80 or abs(y - mid[1]) > 58     # not on it
-        assert abs(x - mid[0]) <= 131 and abs(y - mid[1]) <= 101
-    assert max(p[0] for p in pts[:3]) - min(p[0] for p in pts[:3]) > 150
-    out = norway.mine_point(mid, 0, 2)
-    assert out[0] - mid[0] > pts[0][0] - mid[0] + 60            # further out
+        dx, dy = x - mid[0], y - mid[1]
+        assert abs(dx) > 106 or abs(dy) > 63                    # not on the beacon
+        assert not (-320 <= dx <= -120 and -80 <= dy <= 90)     # nor on our depot
+        assert not (dx >= 115 and -110 <= dy <= 80)             # nor the rocks east,
+        assert not (-283 <= dx <= -83 and dy >= 113)            # south-west
+        assert not (dx <= -233 and dy <= -62)                   # and north-west
+        assert (dx + 25) ** 2 + (dy + 195) ** 2 > 60 ** 2       # nor the Dropship
+        assert norway.in_free_area(x, y, 5)                     # on the view
+    assert pts[0] == (835, 338) and pts[1] == (986, 282)        # (laid there, trial 74)
+    for a in range(len(pts)):                                   # a tile apart or nearly
+        for b in range(a):
+            assert abs(pts[a][0] - pts[b][0]) + abs(pts[a][1] - pts[b][1]) >= 70
 
 
 def on_screen(name, at):
@@ -2282,7 +2300,7 @@ def test_things_are_found_on_the_screen_by_how_they_look():
     assert not live.error_line(on_screen("oslo_beacon.jpg", (700, 300)))
 
 
-def test_a_refused_mine_is_tried_further_out(monkeypatch):
+def test_a_refused_mine_is_tried_on_the_next_spot(monkeypatch):
     eyes_on(monkeypatch)
     w, st = air_world([("vulture", 88.0, 50.0)])
     w.groups["6"] = [0]
@@ -2293,6 +2311,7 @@ def test_a_refused_mine_is_tried_further_out(monkeypatch):
     mines = [o for o in w.orders if o[0] == "mine"]
     bx = norway.OSLO_BEACON[0]
     assert len(mines) == 2 and mines[1][2][0] - bx > mines[0][2][0] - bx + 0.3
+    assert st.mine_bad == {0} and st.mine_last[0][0] == 1   # (the refused spot: never again)
 
 
 def test_shetland_s_second_attack_spares_our_own_factory(monkeypatch):
@@ -4763,7 +4782,10 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     Finland again after every failure (trial 72) is confirmed since his
     answers of 11 December 2026 ("Are 24 men and a count every 20 s right
     for going again?" "Yes."): no row is a proposal now, though numbers
-    in the rows still are, and each row says which."""
+    in the rows still are, and each row says which. The row for Oslo
+    cleared of the enemy only carries out two of his points after trial
+    74, which it quotes (the men aboard again, a depot to retake the
+    city); its numbers are proposals."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4777,6 +4799,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "the Factory lost",
                       "home attacked", "nothing listed fits",
+                      "Oslo cleared of the enemy",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
     assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)

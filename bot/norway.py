@@ -292,6 +292,13 @@ class State:
         # Oslo with Germany's Battleships (step 7b.4): what the camera's
         # looks at Oslo have seen while it is attacked (oslo_over)
         oslo_over(self)
+        # (Oslo after the enemy, trial 74: the places where buildings of
+        # ours are believed standing there (map pixels; None until the map
+        # is read), the looks running that showed none of our colour at
+        # each, and the board's look last read)
+        self.oslo_stood, self.oslo_empty, self.oslo_board_look = None, {}, -1
+        self.oslo_hit_at = None         # when the enemy was last at Oslo
+        oslo_after_over(self)
         self.starport_lost = self.no_dropship_budget = False
         self.not_back = None
         self.shetland_attacks = 0
@@ -393,6 +400,13 @@ class State:
         self.spawn_at = self.spawn_got = 0
         self.spawn_began, self.camp_work = -1e9, None
         self.mine_i = self.mine_given = 0
+        # (trial 74: whether a mine was laid is read off its Vulture. The
+        # spots ordered on, those an order laid no mine on or the game
+        # refused, those that hold a mine; each Vulture's last order: its
+        # spot and the number of mines read on its panel before it)
+        self.mine_tried, self.mine_bad, self.mine_held = set(), set(), set()
+        self.mine_last = {}
+        self.mines_ordered = self.mines_laid = self.mines_failed = 0
         self.at = {}                    # building -> tile where it landed
         # lost buildings rebuilt (step 7b.5): kind -> its Rebuild while one
         # is made; whether the game refused the Starport (no Factory);
@@ -1829,25 +1843,80 @@ OSLO_BEACON = (88.5, 51.9)     # tile point of Oslo's beacon (trial 63, off the
                                # screen)
 import math as _math
 
-MINE_RING = (130, 100)         # screen pixels from the beacon's middle to the
-                               # ring of mines (the beacon is 160 across and 116
-                               # high: the ring runs some 45 pixels outside it)
-MINE_ORDER = (0, 5, 10, 3, 8, 13, 1, 6, 11, 4, 9, 14, 2, 7, 12)
-MINE_OUT = 0.3                 # of the ring further out after each refusal (the
-                               # owner, trial 66)
+MINE_SPOTS = [(-65, -82), (86, -138), (50, 140), (-150, -150), (130, 140),
+              (10, -115), (-30, 140), (150, -200), (210, 140), (-110, -225),
+              (90, 215), (60, -225), (10, 215), (170, 215), (250, 215),
+              (290, 150), (60, 290), (-20, 290), (140, 290)]
+                               # screen pixels from the beacon's middle (a tile is
+                               # 72) to each mine's spot: ground seen bare in the
+                               # pictures of trial 74, north of the beacon and
+                               # south of it, where the map's landing comes down
+                               # (the middle of "Oslo 1000" is 72 across and 151
+                               # down from the beacon). Clear of the beacon (a
+                               # click within 106 across and 63 down of its middle
+                               # took the beacon itself), of our depot (120 to
+                               # 320 to its west), of the rocks (east from 115,
+                               # south-west and north-west) and of where the
+                               # map's Dropship hovers (25 west, 195 up). The
+                               # first two took a mine in trial 74; the others
+                               # are a proposal from its pictures. Until trial
+                               # 74 a ring 130 by 100 round the beacon: of its
+                               # first ten clicks four fell on rocks, four on
+                               # the beacon, one on the depot and one on the
+                               # Dropship, and four mines were laid
 
 
-def mine_point(mid, n, out=0):
-    """Screen point of mine n of fifteen on the ring round a beacon seen
-    at `mid`, `out` steps further out."""
-    k = MINE_ORDER[n % len(MINE_ORDER)]
-    f = 1 + MINE_OUT * out
-    return (int(mid[0] + MINE_RING[0] * f * _math.cos(2 * _math.pi * k / 15)),
-            int(mid[1] + MINE_RING[1] * f * _math.sin(2 * _math.pi * k / 15)))
+def mine_point(mid, n):
+    """Screen point of mine spot n by a beacon seen at `mid`."""
+    dx, dy = MINE_SPOTS[n % len(MINE_SPOTS)]
+    return int(mid[0] + dx), int(mid[1] + dy)
+
+
+def mine_spot(st):
+    """The next spot to order a mine on: the first in the list that no mine
+    was ordered on yet; all ordered on, the first not found bad (no mine
+    laid by an order there, or refused by the game) and holding no mine;
+    none left, None."""
+    fresh = [n for n in range(len(MINE_SPOTS)) if n not in st.mine_tried]
+    if fresh:
+        return fresh[0]
+    again = [n for n in range(len(MINE_SPOTS))
+             if n not in st.mine_bad and n not in st.mine_held]
+    return again[0] if again else None
+
+
+def mine_judged(io, st, i, left):
+    """What became of Vulture i's last mine order, by the number of mines
+    on its panel now (`left`; None: not read) against the number read
+    before that order: fewer, the mine was laid, and its spot holds one;
+    as many, it was not (trial 74: an order on the beacon, on our depot,
+    on a Dropship of ours, or one the game refused while an older error
+    line still stood), and its spot is not ordered on again. Either
+    number unread: nothing is known."""
+    last = st.mine_last.pop(i, None)
+    if last is None or left is None or last[1] is None:
+        if last is not None and left is None and last[1] == 1:
+            st.mines_laid += 1          # (it showed 1 and shows no number now:
+            st.mine_held.add(last[0])   # its last one is laid)
+        return
+    spot, before = last
+    if left < before:
+        st.mines_laid += before - left
+        st.mine_held.add(spot)
+    else:
+        st.mine_bad.add(spot)
+        st.mines_failed += 1
+        io.log(f"norway: Light Tank {i + 1} still shows {left} mines: the one "
+               f"ordered {MINE_SPOTS[spot][0]}, {MINE_SPOTS[spot][1]} pixels from "
+               f"the beacon was not laid; another spot")
 
 
 MINE_SPOT_TRIES = 4            # spots tried for one mine when the game refuses
 MINE_ROUNDS = 3                # a Vulture carries three mines
+MINE_ROUNDS_MOST = 6           # rounds at most: after the third, only Light Tanks
+                               # whose panel still shows mines are ordered again,
+                               # on another spot (a proposal; trial 74: four
+                               # mines laid by the first two rounds' ten orders)
 MINE_TRAVEL = 24               # seconds from the camp to Oslo
 MINE_EVERY = 8                 # seconds between a Vulture's mines once there
 
@@ -3470,13 +3539,18 @@ def one_vulture(io, st, i):
 
 
 def lay_mines(io, st, round_no, until=None):
-    """Each Vulture lays one mine at a spot of its own round Oslo's beacon
+    """Each Vulture lays one mine at a spot of its own by Oslo's beacon
     (I, then a click: it drives there and lays it). The beacon is found
-    on the screen by its lights and the ring of mines put round where it
-    is seen (trial 66: it stood 70 pixels from where the map has it, and
+    on the screen by its lights and the spots are taken from where it is
+    seen (trial 66: it stood 70 pixels from where the map has it, and
     every click fell on the rocks: "Must target passable terrain"). A
-    click the game refuses is tried again further out (the owner). How
-    many orders were taken.
+    click the game refuses is tried again on the next spot (the owner).
+    Whether a mine was laid is read off the Vulture itself (trial 74:
+    most were not, and nothing looked): the number of mines on its panel
+    before this order against the number before its last (mine_judged);
+    a spot whose order laid none is not ordered on again. From the
+    round after MINE_ROUNDS on, only a Vulture whose panel still shows
+    mines is given an order. How many orders were taken.
     In steps (trials 72 and 73: 6.4 to 7.5 s a round in one turn): a
     Vulture each, selected alone by the key and given its mine, with no
     mine left on the cursor after it. With `until`, the next Vulture is
@@ -3493,28 +3567,41 @@ def lay_mines(io, st, round_no, until=None):
         # with a mine on the cursor would lay it there)
         view = look(io, *OSLO_VIEW, wait=0.12)
         before = io.shot("oslo", keep=False)
+        left = live.mines_left(before)
+        mine_judged(io, st, i, left)
         mid = live.beacon_seen(before) or on_view(*OSLO_BEACON, view)
         erred = live.error_line(before)
-        for k in range(MINE_SPOT_TRIES):
+        # (after the third round: its three are laid, or it is not read)
+        for k in range(MINE_SPOT_TRIES if left is not None or round_no < MINE_ROUNDS
+                       else 0):
+            spot = mine_spot(st)
+            if spot is None:
+                break                   # (every spot holds a mine or was found bad)
             io.key("i")
             io.sleep(0.12)
             if not live.placing_shown(io.card()):
                 clear_modes(io)         # no mine left, or not a Vulture
                 break
-            x, y = mine_point(mid, round_no * VULTURES + i, k)
+            st.mine_tried.add(spot)
+            x, y = mine_point(mid, spot)
             if not in_free_area(x, y, 5):
                 clear_modes(io)
-                break
+                st.mine_bad.add(spot)   # (off the view as it stands: the next)
+                continue
             io.click(x, y)
             io.sleep(0.15)
             if live.placing_shown(io.card()):
                 clear_modes(io)
+                st.mine_bad.add(spot)
                 continue                # refused: the mine is still on the cursor
             if not erred and live.error_line(io.shot("mine", keep=False)):
-                erred = True            # refused with an error line: further out
-                st.mine_refused += 1
-                continue
+                erred = True            # refused with an error line: the next spot
+                st.mine_refused += 1    # (a second refusal cannot be seen while
+                st.mine_bad.add(spot)   # the line stands: the Vulture's number
+                continue                # tells, at its next turn)
             st.mine_given += 1
+            st.mines_ordered += 1
+            st.mine_last[i] = (spot, left)
             break
         if st.mine_i < st.vulture_count and turn_spent(io, st, until):
             return None                 # (the round's other Vultures: the next turn)
@@ -3588,11 +3675,15 @@ def vultures_step(io, mapdata, st, t0):
             return
         st.mine_round += 1
         st.mine_next = io.now() + MINE_EVERY
-        if st.mine_round >= MINE_ROUNDS or not given:
+        # (after the third round, as long as a round still gave an order:
+        # a Vulture whose number says its mine was not laid, again)
+        if st.mine_round >= MINE_ROUNDS_MOST or not given:
             st.mine_stage = "done"
             io.log(f"norway: the mines at Oslo are ordered "
-                   f"({st.mine_round} rounds; {st.mine_refused} clicks "
-                   f"refused and tried further out)")
+                   f"({st.mine_round} rounds; {st.mines_ordered} orders, "
+                   f"{st.mines_laid} mines seen laid by the numbers on the "
+                   f"Light Tanks' panels, {st.mines_failed} orders seen to lay "
+                   f"none; {st.mine_refused} clicks refused and tried elsewhere)")
 
 
 # ------------------------------------------------------- the massing cycle
@@ -6208,6 +6299,13 @@ def norway_jobs(io, st):
         J("Dropships at home", _at_home, applies=_at_home_due),
         J("Oslo drop", _oslo_drop, applies=_oslo_drop_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
+        # (the owner, after trial 74: Oslo cleared, the men there go back
+        # to the Dropships, and a depot retakes the city)
+        J("Oslo reload", _oslo_reload, applies=_oslo_reload_due, on=False,
+          done=flag(lambda s: s.oslo_home == "done", "the men at Oslo sent to the field")),
+        J("Oslo depot", _oslo_depot, applies=_oslo_depot_due, on=False,
+          done=flag(lambda s: s.oslo_depot in ("ours", "held"), "Oslo is held"),
+          failed=flag(lambda s: s.oslo_depot == "given up", "given up after its tries")),
         J("mines", _mines, applies=_extras,
           done=flag(lambda s: s.mine_stage == "done", "over")),
         J("drop reflexes", _reflexes, applies=_extras, whole=True),
@@ -6521,13 +6619,23 @@ def depot_by_heavy_industry(io, st, i):
     Arkhangelsk are (build_depot): the i-th SCV alone, B, S, and a click
     where the footprint shows green. The tile it was placed on, "wait"
     (the SCV shows no build menu just now) or None."""
+    return depot_on(io, st, i, HI_DEPOT_SPOTS, "by the Heavy Industry")
+
+
+def depot_on(io, st, i, spots, where, view_at=None):
+    """One supply depot on the first free of `spots` (top-left tiles, all
+    in one view: the one that brings `view_at`, else the first spot's
+    middle, to the middle of the screen), placed as those by Arkhangelsk
+    are (build_depot): the i-th SCV alone, B, S, and a click where the
+    footprint shows green; the SCV walks there from wherever it stands.
+    `where`: the place in words, for the log. The tile it was placed on,
+    "wait" (the SCV shows no build menu just now) or None."""
     clear_modes(io)
     if not one_scv_sure(io, st, i):
-        io.log(f"norway: key {SCV_KEY} holds no SCV for the depot by the "
-               f"Heavy Industry")
+        io.log(f"norway: key {SCV_KEY} holds no SCV for the depot {where}")
         return None
-    tx, ty = HI_DEPOT_SPOTS[0]
-    view = look(io, tx + DEPOT_SIZE[0] / 2, ty + DEPOT_SIZE[1] / 2)
+    tx, ty = spots[0]
+    view = look(io, *(view_at or (tx + DEPOT_SIZE[0] / 2, ty + DEPOT_SIZE[1] / 2)))
     io.key("b")
     io.sleep(0.15)
     card = io.card()
@@ -6539,18 +6647,18 @@ def depot_by_heavy_industry(io, st, i):
     io.sleep(0.15)
     if not live.placing_shown(io.card()):
         clear_modes(io)
-        io.log("norway: the depot by the Heavy Industry could not be picked "
+        io.log(f"norway: the depot {where} could not be picked "
                "from the build menu (no money for one?)")
         return None
     hover = getattr(io, "hover", None) is not None
-    for tile in HI_DEPOT_SPOTS:
+    for tile in spots:
         if hover:
             mouse, colour = footprint_on(io, view, tile, DEPOT_SIZE, "depot")
         else:                           # (tests without eyes)
             mouse, colour = on_view(tile[0] + 0.5, tile[1] + 0.5, view), "green"
         if colour is None:
-            io.log("norway: no depot footprint seen under the cursor by the "
-                   "Heavy Industry: not clicking")
+            io.log(f"norway: no depot footprint seen under the cursor {where}: "
+                   "not clicking")
             break
         if colour == "red":
             continue                    # something stands there: the next
@@ -10208,6 +10316,298 @@ def oslo_ships_alone(c):
 
 
 SIGNS.update(oslo_ships_allies=oslo_ships_allies, oslo_ships_alone=oslo_ships_alone)
+
+
+# --------------------------------------------- Oslo after the enemy
+# The owner, after trial 74 (11 December 2026): "When norway clears Oslo
+# from red units , it needs to retake the city building a supply depot."
+# and "When Oslo is cleared of red units, Norway needs to reload its
+# infantry into its Dropships." By the map (its trigger 99, read with
+# replay_tools/trig.py): while the round's countdown stands at 2:00 or
+# less, a player with a building in the place "Oslo 1000" (tiles 81 to 98
+# by 49 to 59), when none of his foes and none of his allies has one
+# there, is given 1000 minerals, once a round, with the line "Oslo 1000"
+# on his screen. Trial 74: Germany's landing destroyed our depot, both
+# turrets and both bunkers there between 462 and 478 s (the Command
+# Center had flown to Kiruna); the Dropships' men cleared Oslo by 496 s
+# and stayed there to the end; the line "Oslo 1000" came at 2:08 and at
+# 5:29 and never again.
+OSLO_GONE_LOOKS = 4            # looks of the board running that show none of our
+                               # colour at a building's place (GONE_REACH round
+                               # it; a look with the view's rectangle over it is
+                               # left out): it is gone. The minimap's bars hide a
+                               # standing building for a picture or two
+                               # (GONE_LOOKS); trial 74: standing ones showed 13
+                               # to 25 pixels there, destroyed ones none at eight
+                               # looks running and more (a proposal)
+OSLO_AFTER_EVERY = 6           # seconds between two looks at Oslo once the enemy
+                               # is seen there no more (as the defence's orders;
+                               # a proposal)
+OSLO_AFTER_MOST = 240          # seconds after that the looks go on at the most
+                               # (a proposal: the men are sent off in the first
+                               # few; the rest is waiting for those who walk in
+                               # late)
+OSLO_HOME_EMPTY = 2            # looks running that found no man of ours there who
+                               # can board: the men are on their way (a proposal)
+OSLO_DEPOT_SPOTS = [(84, 51), (96, 55), (89, 53)]   # top-left tiles, inside "Oslo
+                               # 1000": where the map puts our depot, our east
+                               # bunker and our Command Center, so ground that
+                               # takes a building; the depot's own first (three
+                               # tiles west of the beacon, clear of the mines'
+                               # spots)
+OSLO_DEPOT_VIEW = (90.5, 53.5) # tile point brought to the middle of the screen:
+                               # all three spots are then in the view, clear of
+                               # the panel
+OSLO_DEPOT_BUILD = 110         # seconds after the placing by which the depot may
+                               # still be under construction: the SCV's walk
+                               # from Arkhangelsk (not measured: some 150 tiles
+                               # round the gulf, at 3.7 tiles a second and with
+                               # the turns of the road, about a minute), a
+                               # depot's 25 s, and as much again to spare (a
+                               # proposal)
+OSLO_DEPOT_EVERY = 6           # seconds between two looks of the depot's job
+OSLO_DEPOT_TRIES = 3           # orders at the most (a proposal)
+OSLO_DEPOT_RETRY = 30          # seconds after an order that placed nothing (no
+                               # money for a depot, every spot taken) before the
+                               # next (a proposal)
+OSLO_HELD_WAIT = 60            # seconds after Oslo was seen clear that a building
+                               # of ours still believed standing there is waited
+                               # on (men of ours standing on a ruin hide its
+                               # loss from the minimap until they have left: in
+                               # trial 74 they showed 14 to 23 pixels, as much as
+                               # a building); then Oslo is taken for held (a
+                               # proposal)
+
+
+def oslo_after_over(st):
+    """What the work at Oslo after an attack has done, forgotten (he is
+    there again, or has not been yet): when he was seen there no more,
+    when Oslo was seen clear of him, the last look and whether it saw
+    men of ours to call, the looks that found none, the men sent; the
+    depot's stage, when and where it was placed, the orders given."""
+    st.oslo_after = st.oslo_clear_at = None
+    st.oslo_after_look, st.oslo_call, st.oslo_home_empty = -1e9, False, 0
+    st.oslo_home, st.oslo_home_sent, st.oslo_after_said = None, 0, None
+    st.oslo_depot, st.oslo_depot_at, st.oslo_depot_tile = None, -1e9, None
+    st.oslo_depot_look, st.oslo_depot_tries, st.oslo_depot_said = -1e9, 0, None
+
+
+def oslo_watch(c):
+    """Whether Norway still holds Oslo, kept from the board's looks: the
+    places where the map puts buildings of ours inside "Oslo 1000" (and a
+    depot of ours built there since), each believed standing until
+    OSLO_GONE_LOOKS looks running show none of our colour on the minimap
+    there. Sure when it says gone (a building does not come back). Not
+    sure when it says standing: units of ours on a ruin show as much of
+    our colour as the building did, for as long as they stand there."""
+    st, b = c.st, c.st.board
+    if st.oslo_stood is None:
+        m = c.mapdata or trial.load_map()
+        _, (l, t, r, bt) = oslo_area(m)
+        st.oslo_stood = [(x, y) for x, y in m["slots"][SLOT]["structures"]
+                         if l * T <= x <= r * T and t * T <= y <= bt * T]
+    if b is None or not hasattr(b, "count_near") or not getattr(b, "masks", None) \
+            or getattr(b, "looks", 0) == st.oslo_board_look:
+        return
+    st.oslo_board_look = b.looks
+    for xy in list(st.oslo_stood):
+        if b.under_view(xy, GONE_REACH):
+            continue                    # (what is under the rectangle is not told)
+        if b.count_near("own", xy, GONE_REACH):
+            st.oslo_empty.pop(xy, None)
+            continue
+        st.oslo_empty[xy] = st.oslo_empty.get(xy, 0) + 1
+        if st.oslo_empty[xy] >= OSLO_GONE_LOOKS:
+            st.oslo_stood.remove(xy)
+            del st.oslo_empty[xy]
+            c.io.log(f"norway: none of our colour where a building of ours stood "
+                     f"at Oslo ({int(xy[0]) // T}, {int(xy[1]) // T}), "
+                     f"{OSLO_GONE_LOOKS} looks running: it is gone (or has flown)"
+                     + (f"; {len(st.oslo_stood)} still believed standing there"
+                        if st.oslo_stood else ": Norway holds Oslo no more"))
+
+
+def oslo_cleared(c):
+    """The enemy has been at our buildings by Oslo and the board sees him
+    there no more: the men of ours there go back to the Dropships and,
+    Oslo lost, an SCV builds a supply depot there (the jobs "Oslo reload"
+    and "Oslo depot"). It stands until both have done their work, or he
+    is there again (the work then begins afresh when he is gone)."""
+    st = c.st
+    now = c.io.now()
+    oslo_watch(c)
+    if oslo_attacked(st):
+        st.oslo_hit_at = now
+        if st.oslo_after is not None:
+            oslo_after_over(st)
+        return None
+    if st.oslo_hit_at is None:
+        return None
+    if st.oslo_after is None:
+        st.oslo_after = now
+    if st.oslo_home == "done" and st.oslo_depot in ("ours", "held", "given up"):
+        return None
+    return "the enemy has been at our buildings by Oslo and is there no more"
+
+
+SIGNS.update(oslo_cleared=oslo_cleared)
+
+
+def _oslo_reload_due(c):
+    st = c.st
+    return st.oslo_after is not None and st.oslo_home != "done" and \
+        (st.oslo_call or c.io.now() - st.oslo_after_look >= OSLO_AFTER_EVERY)
+
+
+def _oslo_reload(c):
+    """Oslo after the enemy: the camera at Oslo every OSLO_AFTER_EVERY
+    seconds (zone_look, the place's box read as the looks of the attack
+    read it). While any of his units is seen there nothing is done. Seen
+    clear, the men of ours seen there are sent back to the field in
+    Finland, where the loading puts them into the Dropships as they come
+    (call_back: a box only round men seen, each box cut down to those who
+    can board, a plain move to the field; the Vultures at their mines,
+    an SCV and anything not known stay). One short thing a turn: a look,
+    or a call. Done when OSLO_HOME_EMPTY looks running found nobody there
+    who can board."""
+    io, st = c.io, c.st
+    mapdata = c.mapdata or trial.load_map()
+    point, box = oslo_area(mapdata)
+    now = io.now()
+
+    def say(words):
+        if st.oslo_after_said != words:
+            st.oslo_after_said = words
+            io.log("norway: " + words)
+
+    def empty(words):
+        st.oslo_home_empty += 1
+        if st.oslo_home_empty >= OSLO_HOME_EMPTY:
+            st.oslo_home = "done"
+            say(f"{words}: {st.oslo_home_sent} men sent from Oslo to the field "
+                f"in all, to be loaded again")
+    if st.oslo_call:
+        st.oslo_call = False
+        done = call_back(io, st, point[0], point[1], label="oslo-home")
+        if done is None:
+            say("no picture showed Oslo: nobody sent to the field from there")
+        elif done[0]:
+            st.oslo_home_empty = 0
+            st.oslo_home_sent += done[0]    # (a call draws RECALL_BOXES boxes of
+            # twelve at most: more men than that are found by the next look)
+            io.log(f"norway: Oslo is clear: {done[0]} men seen there sent back to "
+                   f"the field in Finland, to be loaded into the Dropships again")
+        else:
+            empty(f"at Oslo: {done[1]} of ours seen, none who can board "
+                  f"({'; '.join(done[2]) or 'no box drawn'})")
+        return
+    st.oslo_after_look = now
+    if now - st.oslo_after > OSLO_AFTER_MOST:
+        st.oslo_home = "done"
+        say(f"Oslo was looked at for {OSLO_AFTER_MOST} s after the enemy: no more "
+            f"({st.oslo_home_sent} men sent from there to the field)")
+        return
+    zone = zone_look(io, st, mapdata, point, label="oslo-after", area=box,
+                     wait=OSLO_LOOK_WAIT, tries=OSLO_LOOK_TRIES)
+    if zone is None:
+        say("no picture showed Oslo: it is looked at again")
+        return
+    if zone.men or zone.tanks or zone.ships or zone.fighters:
+        st.oslo_clear_at = None
+        say(f"Oslo is not clear yet: {zone_words(zone)}")
+        return
+    if st.oslo_clear_at is None:
+        st.oslo_clear_at = zone.at
+        io.log("norway: Oslo is seen clear of his units")
+    if window_closed(io, zone.pic, st):
+        return
+    if our_men(st, zone.pic, zone.view):
+        st.oslo_call = True             # (the call: this job's next turn, at once)
+    else:
+        empty("no man of ours seen at Oslo")
+
+
+def _oslo_depot_due(c):
+    st = c.st
+    return st.oslo_after is not None and st.oslo_clear_at is not None and \
+        st.oslo_depot not in ("ours", "held", "given up") and \
+        c.io.now() - st.oslo_depot_look >= OSLO_DEPOT_EVERY
+
+
+def _oslo_depot(c):
+    """Oslo seen clear after the enemy, and none of our buildings there
+    left standing (oslo_watch): one SCV builds a supply depot inside
+    "Oslo 1000", which retakes the city by the map's rule. The order is
+    given with the camera at Oslo and the SCV walks there from wherever
+    it stands (depot_on: the placing of the depot by the Heavy Industry,
+    on the first of OSLO_DEPOT_SPOTS whose footprint shows green). The
+    depot is written down as a building under construction (st.sites)
+    and its SCV kept from other work for OSLO_DEPOT_BUILD seconds; then
+    the board must show a building's worth of our colour on its spot
+    (building_seen), or another is ordered, OSLO_DEPOT_TRIES at most.
+    While a building of ours is still believed standing there no depot
+    is built; after OSLO_HELD_WAIT so, Oslo is taken for held."""
+    io, st = c.io, c.st
+    now = io.now()
+    st.oslo_depot_look = now
+
+    def say(words):
+        if st.oslo_depot_said != words:
+            st.oslo_depot_said = words
+            io.log("norway: " + words)
+    if st.oslo_depot == "built":
+        if now - st.oslo_depot_at < OSLO_DEPOT_BUILD:
+            return                      # (the SCV is on its way, or building)
+        tx, ty = st.oslo_depot_tile
+        spot = (tx + DEPOT_SIZE[0] / 2, ty + DEPOT_SIZE[1] / 2)
+        b = st.board
+        if b is not None and hasattr(b, "under_view") and \
+                b.under_view((spot[0] * T, spot[1] * T), GONE_REACH):
+            return                      # (the view's rectangle over it: the next look)
+        if b is None or building_seen(st, spot):
+            st.oslo_depot = "ours"
+            if (spot[0] * T, spot[1] * T) not in st.oslo_stood:
+                st.oslo_stood.append((spot[0] * T, spot[1] * T))
+            say(f"a supply depot of ours stands at Oslo ({tx}, {ty})"
+                + ("" if b is not None else " (not looked at: no board)")
+                + ": the city is held again")
+            return
+        st.oslo_depot = None            # (the SCV killed on its way, or the
+        say(f"no depot of ours seen at Oslo ({tx}, {ty}) "     # ground taken)
+            f"{OSLO_DEPOT_BUILD} s after its order")
+    if st.oslo_stood:
+        if now - st.oslo_clear_at >= OSLO_HELD_WAIT:
+            st.oslo_depot = "held"
+            say(f"Oslo is clear and {len(st.oslo_stood)} of our buildings there "
+                f"are still believed standing: no depot is built")
+        return
+    if st.oslo_depot_tries >= OSLO_DEPOT_TRIES:
+        st.oslo_depot = "given up"
+        say(f"the depot at Oslo is given up after {OSLO_DEPOT_TRIES} orders")
+        return
+    if not st.scv_count or st.scvs_sent is None:
+        say(f"Norway holds Oslo no more, and key {SCV_KEY} holds no SCV to "
+            f"build a depot there")
+        return
+    i = free_scv(st, now)
+    if i is None:
+        return
+    tile = depot_on(io, st, i, OSLO_DEPOT_SPOTS, "at Oslo", view_at=OSLO_DEPOT_VIEW)
+    if tile == "wait":
+        return
+    st.oslo_depot_tries += 1
+    if tile is None:                    # (no money, or every spot taken: later)
+        st.oslo_depot_look = io.now() + OSLO_DEPOT_RETRY - OSLO_DEPOT_EVERY
+        say(f"no depot could be placed at Oslo (order {st.oslo_depot_tries} of "
+            f"{OSLO_DEPOT_TRIES}): again in {OSLO_DEPOT_RETRY} s")
+    if tile is not None:
+        st.oslo_depot, st.oslo_depot_at, st.oslo_depot_tile = "built", io.now(), tile
+        st.scv_busy[i] = io.now() + OSLO_DEPOT_BUILD
+        site_placed(st, "Oslo depot", "build",
+                    (tile[0] + DEPOT_SIZE[0] / 2, tile[1] + DEPOT_SIZE[1] / 2),
+                    io.now() + OSLO_DEPOT_BUILD)
+        say(f"Oslo is clear and none of our buildings stands there: a supply "
+            f"depot ordered at Oslo ({tile[0]}, {tile[1]}), to retake the city")
 
 
 # ----------------------------------------------- the situation board

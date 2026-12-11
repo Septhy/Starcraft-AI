@@ -829,6 +829,9 @@ def error_line(screen):
 BEACON_LEAST = 30              # cyan pixels: a beacon is in view (it pulses:
                                # 39 to 1,849 measured)
 BEACON_WIDTH = (110, 210)      # screen pixels across (measured: 159)
+BEACON_BODY = (110, 80)        # screen pixels from the middle one of its lights,
+                               # across and down, within which a light is its
+                               # own (its lights are 160 across and 116 high)
 
 
 def beacon_seen(screen):
@@ -844,10 +847,60 @@ def beacon_seen(screen):
     if int(m.sum()) < BEACON_LEAST:
         return None
     ys, xs = np.nonzero(m)
+    # (its own lights only: those within a beacon's size of the middle one.
+    # Trial 74: a Dropship of ours hovered 200 pixels above Oslo's, its
+    # engines' glow was taken into the box, and the middle was read 62 to
+    # 76 pixels too high at five mine orders of ten)
+    body = (np.abs(xs - np.median(xs)) <= BEACON_BODY[0]) & \
+        (np.abs(ys - np.median(ys)) <= BEACON_BODY[1])
+    if int(body.sum()) < BEACON_LEAST:
+        return None
+    xs, ys = xs[body], ys[body]
     w = int(xs.max() - xs.min())
     if not BEACON_WIDTH[0] <= w <= BEACON_WIDTH[1]:
         return None
     return (int((xs.min() + xs.max()) / 2) + l, int((ys.min() + ys.max()) / 2) + t)
+
+
+MINES_BOX = (1008, 1044, 1028, 1062)    # screen: where the number of mines left
+                               # stands on the third small picture of a Light
+                               # Tank's panel (trial 74's recording: the number
+                               # at 1016 to 1023 across, 1047 to 1059 down)
+MINES_BRIGHT = 140             # a pixel of the number: every channel above this
+                               # (it is written in white on black)
+MINES_OFF = 6                  # pixels of a number's shape that may differ (in
+                               # trial 74's frames none did, at fifteen reads)
+_MINE_DIGITS = None
+
+
+def mines_left(screen):
+    """How many Spider Mines the one Light Tank selected still carries: the
+    number on the mines' picture in its panel, 1 to 3, or None when no
+    number is read there (something else selected, a picture that is no
+    game screen, or a number not known: no picture of a 0 has been seen).
+    Trial 74: nothing checked that a mine was laid, and six of the first
+    ten ordered were not."""
+    global _MINE_DIGITS
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return None
+    if _MINE_DIGITS is None:
+        import json
+        with open(data_path("mine_digits.json")) as f:
+            _MINE_DIGITS = {int(k): np.array([[c == "#" for c in row] for row in rows])
+                            for k, rows in json.load(f)["digits"].items()}
+    l, t, r, b = MINES_BOX
+    m = np.asarray(screen.convert("RGB")).astype(int)[t:b, l:r].min(axis=2) > MINES_BRIGHT
+    if not m.any():
+        return None
+    ys, xs = np.nonzero(m)
+    shape = m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    best = None
+    for n, digit in _MINE_DIGITS.items():
+        if digit.shape == shape.shape:
+            off = int((digit != shape).sum())
+            if off <= MINES_OFF and (best is None or off < best[0]):
+                best = (off, n)
+    return best[1] if best else None
 
 
 def slot_at(screen, tx, ty, slot, reach=2):

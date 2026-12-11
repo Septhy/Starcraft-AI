@@ -4788,6 +4788,263 @@ to be settled where they touched:
   (the drop) and `tests/test_norway_trial74_home.py` (Finland's depot
   and the chat).
 
-Not built yet from the owner's ten points of trial 74: Oslo (the mines
-that did not plant, a depot to retake the city, the infantry loaded
-again: points 2, 3, 7), and Norway's air.
+Not built yet from the owner's ten points of trial 74 when this was
+written: Oslo (the mines that did not plant, a depot to retake the
+city, the infantry loaded again: points 2, 3, 7; built since, the next
+section), and Norway's air.
+
+## Trial 74 (11 December 2026): Oslo: the mines, the depot that retakes the city, the men aboard again
+
+Three of the owner's points after trial 74, in his words:
+
+- "2. When norway clears Oslo from red units , it needs to retake the
+  city building a supply depot."
+- "3. Most of the spider mines failed planting in Oslo."
+- "7. When Oslo is cleared of red units, Norway needs to reload its
+  infantry into its Dropships."
+
+Tests: `tests/test_norway_oslo74.py` (fifteen: two on pictures cut from
+the trial's recording, the rest in the simulated game). Nothing of this
+has been played live.
+
+### A. The mines
+
+**What the trial's pictures establish.** A single Light Tank's panel
+shows the number of mines it has left on the mines' icon. Read off the
+recording before each round of orders, for the five Light Tanks:
+
+| before | 1st | 2nd | 3rd | 4th | 5th |
+|---|---|---|---|---|---|
+| round 1 (211 to 221 s) | 3 | 3 | 3 | 3 | 3 |
+| round 2 (264 to 280 s) | 3 | 2 | 2 | 2 | 3 |
+| round 3 (291 to 302 s) | 2 | 2 | 2 | 2 | 3 |
+
+So the first ten orders laid four mines. What round 3's five orders
+laid is not in the pictures (no Light Tank was selected alone again).
+Order by order:
+
+- Two clicks fell on the rock east of the beacon. The game refused each
+  ("Must target passable terrain"); the bot saw the line, clicked a
+  little further out, on the rock again, and counted that second click
+  as given, because it looked for the line only when none had stood
+  before the click, and the first refusal's line still stood.
+- One click fell on the edge of our own Supply Depot (it flashed
+  green), one on the Dropship of ours that hovers north of the beacon.
+  Neither laid a mine and neither was refused.
+- Four clicks fell on the beacon itself. The two of round 1 laid their
+  mines; the two of round 2 did not.
+- The two clicks on bare ground, north and north-east of the beacon,
+  both laid a mine (one is seen lying at its click's place afterwards).
+- The middle of the beacon the bot used was 62 to 76 screen pixels too
+  high at five of the ten orders (worked out from where its clicks
+  fell). The place worked out from the map alone was right.
+- The first and the fifth Light Tank were damaged (65 and 95 of 200).
+- The mines that were laid went off under Germany's landing at 459 s.
+
+**What is a guess.** That the middle was read too high because the
+glow of the hovering Dropship's engines was taken for part of the
+beacon: the recording's pictures (JPEG) do not show those pixels
+passing the test, the bot's own (lossless) are not kept. That the
+second clicks on the beacon failed because round 1's mines lay there
+already. That the ground south of the beacon takes a mine: it is seen
+bare in the pictures, no mine was ordered there.
+
+**What changed.**
+
+- `eyes/live.py`, `beacon_seen`: only the cyan within `BEACON_BODY`
+  (110 by 80 screen pixels, the beacon's own size in the pictures) of
+  the middle one of the cyan pixels is taken, so a glow 200 pixels
+  above it no longer moves the middle. Tested on a picture of the
+  trial with the Dropship over the beacon
+  (`tests/data/oslo_beacon_dropship.jpg`).
+- `eyes/live.py`, `mines_left`: the number 1 to 3 on the mines' icon,
+  by its shape (`data/mine_digits.json`, cut from the trial's
+  pictures; `MINES_BOX`, `MINES_BRIGHT`, `MINES_OFF`). No picture of a
+  Light Tank with none left has been seen: nothing read there is None,
+  and the bot then goes on as it did before. Tested on two panels of
+  the trial (`tests/data/vulture_panel_3.png`, `vulture_panel_2.png`).
+- `bot/norway.py`: the ring of points round the beacon is replaced by
+  `MINE_SPOTS`, nineteen offsets from the beacon's middle on ground the
+  trial's pictures show free: the two that took a mine first, then
+  points north and south, none on the beacon, the rock east of it, our
+  depot west of it or under the hovering Dropship. All but the first
+  two are proposals.
+- `lay_mines`: before each order the Light Tank's number is read
+  (it is already selected alone, the picture is the one taken anyway).
+  One fewer than before its last order: the mine was laid, and its
+  spot is not used again. The same: it was not, the spot is given up
+  for good and the next order goes to another (`mine_judged`, with the
+  log line "Light Tank N still shows K mines: the one ordered ... was
+  not laid; another spot"). A click the game refuses with its line has
+  its spot given up, and the next click goes to another spot, off the
+  rock. A second refusal while the first one's line still stands
+  cannot be told by the line, as before; the Light Tank's number tells
+  it at its next turn.
+- The job goes on after the third round for Light Tanks whose number
+  still says they carry a mine, `MINE_ROUNDS_MOST` (6, a proposal)
+  rounds at the most; with no number read it stops after three, as
+  before. Its last line says how many orders were given, how many
+  mines were seen laid by the numbers, how many orders were seen to
+  lay none and how many clicks were refused.
+- A turn is still one Light Tank, and the number is read off the
+  picture that was taken anyway to find the beacon.
+
+### B. What holding Oslo is, and how the bot tells
+
+**In the map** (its triggers, read with `replay_tools/trig.py`): once a
+round, at 2:00 on the countdown, a player with at least one building
+inside the place "Oslo 1000" (tiles 81 to 98 by 49 to 59), with no
+building of a foe and none of an ally there, is given 1000 minerals
+and the line "Oslo 1000". A unit does not count; any building does.
+Norway starts with six there: a depot, two turrets, two bunkers and the
+Command Center (which the bot flies to Kiruna).
+
+**In trial 74.** Germany's landing (24 Marines at Oslo whenever two of
+his Shuttles are there, 656 to 767 game seconds) destroyed the depot,
+both turrets and both bunkers between 462 and 478 s. The men the
+Dropships put down cleared Oslo by 496 s and stood there to the end.
+The line "Oslo 1000" was read at 129 and 330 s and at neither of the
+two later rounds, when other cities' lines were.
+
+**How the bot tells** (`oslo_watch`, kept from the board's looks, every
+1.5 s): each of the six places is believed to hold a building until
+`OSLO_GONE_LOOKS` (4, a proposal) looks running show none of our
+colour on the minimap within 2 pixels of it; looks with the view's
+rectangle over the place are left out. Measured on trial 74: a
+standing building showed 13 to 25 pixels of our colour there, and all
+five destroyed ones none at all for eight looks and more.
+
+How sure:
+
+- "Gone" is sure: a building does not come back, and the bars that
+  hide one for a picture or two do not last four looks.
+- "Standing" is not sure. Men of ours standing on a ruin show as much
+  of our colour as the building did (6 to 23 pixels in trial 74, from
+  488 s on). The four looks must fall before our men reach the ruin;
+  in trial 74 they would have (twelve seconds of nothing at every
+  place). The Light Tanks at their mines stand within a few tiles of
+  the depot's place; if they outlive the attack beside its ruin, its
+  loss is hidden for as long as they stand there.
+- The map's line is the sure sign and is not used: it comes once in
+  five and a half minutes, and the bot reads the chat by a model. A
+  question for the owner below.
+- Nothing on the minimap changes when the city is lost (the beacon is
+  scenery).
+
+### C. The depot that retakes Oslo
+
+A new sign, `oslo_cleared`: the enemy has been at our buildings by Oslo
+(the board's sign of the attack on home, at Oslo) and the board sees
+him there no more. A new row of the table, "Oslo cleared of the enemy",
+confirmed (it only carries out the owner's two sentences, which it
+quotes), starts two jobs: "Oslo reload" (D) and "Oslo depot".
+
+"Oslo depot" (`_oslo_depot`), every 6 s once a look at Oslo has seen it
+clear of his units (D):
+
+- While a building of ours is still believed standing there, nothing
+  is built; after `OSLO_HELD_WAIT` (60 s) of that, Oslo is taken for
+  held and the job ends.
+- With none believed standing: one SCV that is free is picked alone
+  (`one_scv_sure`) and places a supply depot with the camera at Oslo,
+  on the first of three spots whose footprint shows green
+  (`OSLO_DEPOT_SPOTS`: where the map puts our depot, our east bunker
+  and our Command Center, all inside "Oslo 1000"). The placing is the
+  one of the depot by the Heavy Industry: its body is now `depot_on`,
+  which both use; `depot_by_heavy_industry` calls it and does what it
+  did (a test holds the two against each other). The SCV walks there
+  from wherever it stands.
+- The depot is written down as a building under construction
+  (`site_placed`: no Esc is pressed at it) and its SCV kept from other
+  work for `OSLO_DEPOT_BUILD` (110 s). Then the board must show a
+  building's worth of our colour on its spot (`building_seen`): the
+  city is held again, the depot joins the buildings watched, and the
+  job is done. If not (the SCV killed on its way, the ground taken),
+  another is ordered, `OSLO_DEPOT_TRIES` (3) at the most; an order
+  that places nothing (no money, no green spot) is tried again after
+  `OSLO_DEPOT_RETRY` (30 s).
+- The enemy at Oslo again: everything begins afresh when he is gone.
+
+### D. The men aboard again
+
+**Why the men stayed in trial 74.** The men found away from the field
+are called back by `call_men`, which leaves out five tiles round
+Oslo's beacon, so that the Light Tanks at their mines are not boxed.
+The men the Dropships had put down at Oslo stood inside that.
+
+**Walk back, or fly to them.** The men walk back to the field in
+Finland and are loaded there. Loading by sight works at the field only
+(its place, its camera, the Dropships kept apart as loaded and not
+loaded, the repairs), and the call back of men by eye already exists
+and is tested (`call_back`: the recall from under his Battleships).
+Flying the Dropships to Oslo and loading there would need the loading
+made to work at any place, and the launch and the drop changed, which
+another piece of work holds just now. It would be quicker for the men
+(the walk round the gulf takes them minutes). A question for the owner
+below.
+
+"Oslo reload" (`_oslo_reload`), one short thing a turn:
+
+- Every `OSLO_AFTER_EVERY` (6 s) the camera at Oslo, read as the looks
+  of the attack read it (`zone_look`). While any unit of his is seen
+  there, nothing is done ("Oslo is not clear yet: ...").
+- Seen clear ("Oslo is seen clear of his units"): if men of ours are
+  seen, the next turn boxes them where they are seen, cuts each box
+  down to those who can board (every small picture named; Light
+  Tanks, SCVs, fighters and anything unknown stay) and sends them to
+  the field by a plain move. Four boxes a turn at the most, the rest
+  at the next look.
+- Done when two looks running find nobody there who can board, or
+  after `OSLO_AFTER_MOST` (240 s).
+- At the field the loading that runs there puts them aboard as they
+  arrive; nothing of it was changed.
+
+Known limits:
+
+- A man a box takes alone is not sent: one unit alone shows its large
+  picture, which the bot does not name, and it might be a Light Tank.
+- A turn that draws four boxes takes about 2.5 s (as the recall's
+  does), more than the 1.5 s a turn should.
+- The men are judged "at Oslo" by one view with the camera on Oslo's
+  point. Men standing outside that view are not found by this job.
+
+### E. Numbers
+
+Proposals, all named and commented where they stand: `OSLO_GONE_LOOKS`
+4, `OSLO_AFTER_EVERY` 6 s, `OSLO_AFTER_MOST` 240 s, `OSLO_HOME_EMPTY`
+2, `OSLO_DEPOT_SPOTS` and `OSLO_DEPOT_VIEW`, `OSLO_DEPOT_BUILD` 110 s,
+`OSLO_DEPOT_EVERY` 6 s, `OSLO_DEPOT_TRIES` 3, `OSLO_DEPOT_RETRY` 30 s,
+`OSLO_HELD_WAIT` 60 s, `MINE_ROUNDS_MOST` 6, the seventeen later
+`MINE_SPOTS`. From the trial's pictures: `BEACON_BODY`, `MINES_BOX`,
+`MINES_BRIGHT`, `MINES_OFF`, the first two `MINE_SPOTS`.
+
+### F. Untried live
+
+All of it. In particular: the number of mines read on the bot's own
+pictures (it was cut from the recorder's); the spots south of the
+beacon; whether the SCV reaches Oslo from Arkhangelsk and how long it
+takes (the 110 s is not measured); whether the three depot spots show
+green with ruins and mines about; the men's walk back and their
+loading at the field.
+
+The tests: 889 pass (874 before this work: fifteen new ones; three of
+the mines' tests and the test of the table's rows were changed with
+what they test). No pin of the opening moved
+(`tests/test_norway_pins.py`). The test bench over the 35 recordings
+held, against the code before this work: 0 changed (it runs the board
+and the eyes it uses; the mines' number and the beacon are not looked
+at by the board, they have their own tests on pictures).
+
+### G. Questions for the owner
+
+1. The men at Oslo walk back to the field in Finland to be loaded.
+   Should the Dropships fly to Oslo and load them there instead?
+2. A depot is built only when none of our buildings at Oslo is
+   believed standing. Should one be built after every attack there
+   that is cleared, whatever still stands (a hundred minerals against
+   the chance that men on a ruin hide the loss)?
+3. Should the map's line "Oslo 1000" failing to come at 2:00 be taken
+   as the sure sign that the city is lost?
+4. Should some men stay at Oslo until the depot stands, to guard the
+   SCV and the city, or all go back as built?
+5. The numbers under E.
