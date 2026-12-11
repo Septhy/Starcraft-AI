@@ -4225,7 +4225,64 @@ it waits for the mines' job).
 "While a retake is running, should marines made meanwhile follow in
 groups? Now they wait at Kiruna for the next go." The owner: "Yes."
 
-Not built yet.
+Built (the job "Finland followed": `_follow_due`, `_follow`,
+`retake_running`, `camp_busy` in `bot/norway.py`).
+
+- While a retake runs (one has set off, Finland is not cleared, and the
+  job "Finland" has not ended at the go that retake started), the
+  gathering places north of the forming point are counted by eye every
+  `FOLLOW_LOOK_EVERY` (20 s, the count for going again), as the
+  gathering counts them (`men_standing`). Kiruna and the camp are
+  always looked at, any other place only when the minimap shows ours
+  there.
+- With `FOLLOW_GROUP` (12, what one box takes) or more seen, the men
+  are boxed where they are seen and every box is ordered by itself
+  along the retake's whole way with attack-moves: `gather_army` with
+  `follow=True`, which is the gathering's own boxing, naming of the
+  pictures and `send_way`, with the army's keys, their count and the
+  stage left as they are. Fewer than a dozen wait and are counted
+  again 20 s later. The way is the retake's as it is at that moment
+  (`retake_way`: Germany's buildings that still stand).
+- The boxes a gathering found to hold nobody who fights on the ground
+  (the fighters at the camp) are remembered (`st.gather_left`) and are
+  neither counted nor boxed again by these looks; a new gathering
+  starts that list afresh.
+- The failure test: a group that followed is given its 40 s
+  (`AGAIN_FEW_AFTER`) to walk in before "few of ours" counts again
+  (`st.follow_at` in `finland_not_taken`), and is counted in the fight
+  by the minimap as everyone there is. No group is sent in the
+  retake's last `FOLLOW_LAST` (40 s), so the 150 s a retake is given
+  are kept; those men wait for the next go.
+- The next go: who followed has left the gathering places, so the
+  count for going again sees only who is there, and is due as it was.
+  After a failure nobody is looked for to follow until the next go has
+  set off.
+- Nobody follows the first attack on Finland, and no box is drawn at
+  the camp while the mines' job picks its Vultures and clears the camp
+  (the guards of the gathering, now `camp_busy`).
+
+The three numbers are proposals. Tests, in the simulated game:
+`test_men_made_while_a_retake_runs_follow_it_in_groups_and_its_time_is_kept`,
+`test_a_dozen_men_come_while_a_retake_runs_are_boxed_and_sent_along_its_way`,
+`test_a_group_that_followed_is_given_its_time_and_is_part_of_the_fight`,
+`test_nobody_follows_the_first_attack_or_while_the_mines_job_is_at_the_camp`.
+The pins did not move.
+
+What is not sure:
+
+- Untried live. No recording holds a retake with men arriving behind
+  it that were then sent, so there is no real picture of it.
+- The looks take the screen from the fight for a moment every 20 s
+  (one look for each place), and a group's boxing took about 5 s in the
+  simulated game.
+- Followers are on no key, like the men a gathering orders by their
+  box: the regroup after a failure calls back the army's keys only, so
+  followers still alive in Finland then stay where they are.
+- A man who stands inside a box remembered as the fighters' is not
+  counted until the next go.
+- With Light Tanks or others among them the count by eye can reach
+  twelve with fewer than twelve who fight on the ground: the group
+  that follows is then smaller than a dozen.
 
 ### D. The Starport and the Dropships when Finland is not taken
 

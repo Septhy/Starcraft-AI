@@ -972,8 +972,14 @@ Six more, about the retake of Finland and the chat (docs/norway-notes.md,
   written; an ally's order cutting short the work at home.
 - Nothing to build: with Finland not taken, Norway does nothing with
   its Starport and Dropships.
-- To build: the men made while a retake runs follow in groups. Not
-  built yet.
+- Built: the men made while a retake runs follow in groups (the job
+  "Finland followed"). A dozen or more seen at the gathering places
+  north of the forming point, counted every 20 s, are boxed and each
+  box ordered along the retake's way; a group is given its 40 s in the
+  failure test and none is sent in a retake's last 40 s
+  (`FOLLOW_GROUP`, `FOLLOW_LOOK_EVERY`, `FOLLOW_LAST`, proposals).
+  Untried live (docs/norway-notes.md, "The owner's answers, 11 December
+  2026", C).
 - **A later step: Norway's air.** Asked whether the fighters should go
   with a retake, the owner said no: Norway "needs to control its air
   similar to Russia. Its air has its own priorities and tasks." So the

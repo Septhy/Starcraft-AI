@@ -4852,7 +4852,8 @@ def test_the_signs_of_the_table_are_read_off_norway_s_state():
 
 
 # ------------------------------------------- Finland not taken (step 7.5)
-def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_after=()):
+def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_after=(),
+                 followers=None):
     """The opening in the small game with Germany's red in Finland for
     good and the army lost there at 1:00: its keys then hold nothing (the
     game leaves the old selection shown) and the minimap shows none of
@@ -4864,7 +4865,11 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_a
     the men seen at the gathering places at each count, in turn (the
     last for good); the gathering takes them all. `lost_after`: the
     seconds after each gathering at which that army is lost too (None,
-    or none given: it lives)."""
+    or none given: it lives). `followers`: the men seen at the gathering
+    places at each count while a retake runs, in turn (the last for
+    good); None: nobody is looked for then (the men who follow a retake
+    have their own tests), so the counts in `men` are the counts for
+    going again, as before."""
     game, m, watch, st = setup(monkeypatch, red_looks=10 ** 6)
     game.lost_at = 60.0
     monkeypatch.setattr(norway, "OPENING_TIME", seconds)
@@ -4890,15 +4895,25 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_a
     monkeypatch.setattr(norway, "train_marines", train)
 
     counts = list(men)
-    game.counted = []
+    game.counted, game.follow_counted, game.followed = [], [], []
+    coming = list(followers or ())
+    if followers is None:
+        monkeypatch.setattr(norway, "_follow_due", lambda c: False)
 
-    def standing(io, st_, places):
-        n = counts.pop(0) if len(counts) > 1 else counts[0]
-        game.counted.append((io.now(), n, tuple(places)))
+    def standing(io, st_, places, left=()):
+        if norway.retake_running(st_):
+            n = coming.pop(0) if len(coming) > 1 else coming[0]
+            game.follow_counted.append((io.now(), n, tuple(places)))
+        else:
+            n = counts.pop(0) if len(counts) > 1 else counts[0]
+            game.counted.append((io.now(), n, tuple(places)))
         return {p: (n if i == 0 else 0) for i, p in enumerate(places)}
     monkeypatch.setattr(norway, "men_standing", standing)
 
-    def gather(io, st_, places, way, mapdata=None):
+    def gather(io, st_, places, way, mapdata=None, follow=False):
+        if follow:                      # (the army's keys are left as they are)
+            game.followed.append((io.now(), tuple(places), tuple(way)))
+            return 0, game.follow_counted[-1][1], True
         keyed.append((io.now(), tuple(places)))
         after = lost_after[len(keyed) - 1] if len(keyed) <= len(lost_after) else None
         game.lost_at = None if after is None else io.now() + after
@@ -5130,6 +5145,193 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     assert counts[-1][0] > 520 - norway.AGAIN_LOOK_EVERY - 5
     assert lines.count("norway: 0 men seen at the gathering places: Finland is tried "
                        f"again with {norway.AGAIN_ENOUGH} or more") == 1
+
+
+def test_men_made_while_a_retake_runs_follow_it_in_groups_and_its_time_is_kept(monkeypatch):
+    """The owner, 11 December 2026: "While a retake is running, should
+    marines made meanwhile follow in groups? Now they wait at Kiruna for
+    the next go." "Yes." The opening in the small game, Finland not
+    taken, the retake given its 150 s: while it runs the gathering places
+    are counted every FOLLOW_LOOK_EVERY seconds, from that long after it
+    set off; with fewer than FOLLOW_GROUP nobody is sent, with a dozen or
+    more they follow (once here: 5, then 14, then 3 for good). No count
+    is made in the retake's last FOLLOW_LAST seconds, the retake fails at
+    its 150 s as it does with nobody following, and the counts for going
+    again come after the failure as they did."""
+    game, st, said, trained, keyed = finland_lost(monkeypatch, men=(50, 0),
+                                                  followers=(5, 14, 3))
+    fails = [t for t, l in said if l.startswith("jobs: Finland: running -> failed (")]
+    plain = finland_lost(monkeypatch, men=(50, 0))      # (the same with nobody looked for)
+    fails_plain = [t for t, l in plain[2] if l.startswith("jobs: Finland: running -> failed (")]
+    set_off = keyed[0][0]
+    looks = [t for t, n, places in game.follow_counted]
+    assert looks and looks[0] >= set_off + norway.FOLLOW_LOOK_EVERY
+    assert all(b - a >= norway.FOLLOW_LOOK_EVERY for a, b in zip(looks, looks[1:]))
+    assert looks[-1] < set_off + norway.AGAIN_MOST - norway.FOLLOW_LAST + 2
+    assert len(looks) >= 3 and [n for t, n, p in game.follow_counted][:3] == [5, 14, 3]
+    # one group: the 14, at the second look; the way is the retake's
+    (at, places, way), = game.followed
+    assert at >= looks[1] and at < looks[2]
+    spot = norway.ARMY_STAGES[1][0]
+    assert way[0] == (spot[0] * norway.T, spot[1] * norway.T)
+    # (only the places north of the forming point are counted: who stands
+    # at the field or at Helsinki is in Finland already)
+    assert all(p[1] < norway.forming_point()[1] for t, n, ps in game.follow_counted for p in ps)
+    line = next(l for t, l in said if "follow the army" in l)
+    assert line == ("norway: 14 men seen at the gathering places while the retake runs: 14 "
+                    "follow the army, ordered by their boxes along the whole way (14 have "
+                    "followed this retake)")
+    assert st.followed == 14
+    # the retake's time is kept, and the next go's counts are as they were
+    assert len(fails) == len(fails_plain) == 2
+    assert abs(fails[1] - fails_plain[1]) <= 2.0
+    assert fails[1] >= set_off + norway.AGAIN_MOST
+    assert len(game.counted) == len(plain[0].counted)
+    assert len(keyed) == len(plain[4]) == 1
+
+
+def follower(w, n, at=None, kind="marine"):
+    """Men come to a gathering place (Kiruna unless told) after the army
+    has left: the units' numbers."""
+    x, y = at or norway.KIRUNA
+    first = len(w.units)
+    for i in range(n):
+        w.units.append(dict(kind=kind, x=x - 1.5 + 0.5 * (i % 6), y=y + 0.5 * (i // 6),
+                            busy=0.0, inside=False))
+    return set(range(first, first + n))
+
+
+def retake_gone(monkeypatch, **kw):
+    """A retake that has just set off (the World, Norway's jobs and table):
+    everyone at the gathering places has been taken."""
+    m, w, st, jobs, ctx = retake_jobs(monkeypatch, **kw)
+    w.lag = 0.15                        # (the screen answers late)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)
+    assert st.again_goes == 1 and norway.retake_running(st)
+    return m, w, st, jobs, ctx
+
+
+def test_a_dozen_men_come_while_a_retake_runs_are_boxed_and_sent_along_its_way(monkeypatch):
+    """In the simulated game, the screen late. The retake has set off.
+    Five marines come to Kiruna: at the count, 20 s after the setting
+    off, they are seen and wait (no box, no order). Nine more: at the
+    next count the fourteen are boxed where they are seen and each box is
+    ordered by itself along the retake's whole way, attack-moves all. The
+    army's keys, their men and the stage are as they were; the fighters
+    at the camp, which the gathering boxed and named, are not counted and
+    not boxed again; no box is drawn where no men are seen."""
+    m, w, st, jobs, ctx = retake_gone(monkeypatch, kiruna=30, camp=6)
+    follow = jobs.by_name["Finland followed"]
+    keys = {k: list(w.groups[k]) for k in st.army_keys}
+    stage, army_keys, loose = st.stage, list(st.army_keys), st.again_loose
+    assert not norway._follow_due(ctx)                  # (not at once)
+    first = follower(w, 5)
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    boxes, orders = len(w.boxes), len(w.orders)
+    jobs.give_turn(follow, ctx)
+    assert len(w.boxes) == boxes and len(w.orders) == orders    # (five wait)
+    assert not norway._follow_due(ctx)
+    more = follower(w, 9, at=(norway.KIRUNA[0] + 2.0, norway.KIRUNA[1] + 2.0))
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    jobs.give_turn(follow, ctx)
+    way = norway.retake_way(ctx.watch, m, "pic")
+    tiles = [w._minimap_tile(*live.minimap_point(x, y)) for x, y in way]
+    for i in first | more:
+        mine = [at for what, sel, at in w.orders[orders:] if what == "attack" and i in sel]
+        assert mine == tiles, (i, mine)                 # the whole way, in its order
+    sent = {i for what, sel, at in w.orders[orders:] for i in sel}
+    assert sent == first | more                         # nobody else was ordered
+    assert all(n for box, n in w.boxes[boxes:]) and len(w.boxes) > boxes
+    assert not [c for c in w.combos[-40:] if c[0] == "ctrl"] or \
+        {k: list(w.groups[k]) for k in army_keys} == keys
+    assert {k: list(w.groups[k]) for k in army_keys} == keys    # (no key was touched)
+    assert st.army_keys == army_keys and st.stage == stage
+    assert st.again_loose == loose + 14 and st.followed == 14 and st.follow_at == \
+        pytest.approx(w.t, abs=3.0)
+    assert any("14 follow the army, ordered by their boxes along the whole way" in l
+               for l in w.lines)
+    assert not [o for o in w.orders[orders:]
+                if any(w.units[i]["kind"] in ("fighter", "scv") for i in o[1])]
+    # the fighters and the mines' Vultures at the camp alone are no group
+    boxes = len(w.boxes)
+    for _ in range(2):
+        w.sleep(norway.FOLLOW_LOOK_EVERY)
+        if norway._follow_due(ctx):
+            jobs.give_turn(follow, ctx)
+    assert len(w.boxes) == boxes
+
+
+def test_a_group_that_followed_is_given_its_time_and_is_part_of_the_fight(monkeypatch):
+    """The men who followed are part of the fight. The army's men are
+    lost (none of ours on the minimap in Finland); a group follows 60 s
+    after the setting off. The fail test, which counts ours in the fight
+    from 40 s after the setting off, gives the group its 40 s to walk in
+    before "few of ours" counts again; with the group seen in the fight
+    then the retake goes on; when it is lost too the retake has failed.
+    After the failure nobody is looked for to follow, and the count for
+    the next go is due as it was."""
+    m, w, st, jobs, ctx = retake_gone(monkeypatch, kiruna=30, camp=6)
+    follow, finland = jobs.by_name["Finland followed"], jobs.by_name["Finland"]
+    st.again_px = 40                                    # (as the minimap showed them)
+
+    def looks(n=2):
+        for _ in range(n):
+            st.picture_at = w.now()
+            jobs.check(ctx)
+            w.sleep(1)
+    group = follower(w, 14)
+    w.sleep(60)
+    assert norway._follow_due(ctx)
+    jobs.give_turn(follow, ctx)
+    assert st.followed == 14
+    sent_at = st.follow_at
+    looks()
+    assert finland.state != "failed"                    # (the group is walking in)
+    w.sleep(norway.AGAIN_FEW_AFTER - 8)
+    looks()
+    assert finland.state != "failed" and w.t < sent_at + norway.AGAIN_FEW_AFTER
+    # the group in the fight: the retake goes on past the group's 40 s
+    w.ours = blob((140.0 * norway.T, 38.0 * norway.T), 5)   # (more than a quarter of 40)
+    w.sleep(10)
+    looks()
+    assert finland.state != "failed" and w.t > sent_at + norway.AGAIN_FEW_AFTER
+    # no group is sent in the retake's last FOLLOW_LAST seconds
+    late = follower(w, 14)
+    w.sleep(max(0.0, st.finland_again_at + norway.AGAIN_MOST - norway.FOLLOW_LAST - w.t) + 1)
+    assert not norway._follow_due(ctx)
+    # the group lost too: failed, and the next go is counted as it was
+    w.ours = set()
+    looks()
+    assert finland.state == "failed" and not norway.retake_running(st)
+    assert not norway._follow_due(ctx)
+    jobs.give_turn(jobs.by_name["regroup at Kiruna"], ctx)
+    w.sleep(norway.AGAIN_LOOK_EVERY)
+    assert norway._again_due(ctx)
+    lines = len(w.lines)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)  # (the 14 who came late are counted)
+    counts = [l for l in w.lines[lines:] if "men seen at the gathering places" in l]
+    assert len(counts) == 1 and int(counts[0].split()[1]) >= len(late)
+
+
+def test_nobody_follows_the_first_attack_or_while_the_mines_job_is_at_the_camp(monkeypatch):
+    """Following is a retake's: the first attack on Finland has none (the
+    play of the opening is as it was), and while the mines' job picks its
+    Vultures and clears the camp no box is drawn there, as for a
+    gathering."""
+    m, w, st, jobs, ctx = retake_jobs(monkeypatch, kiruna=30, camp=6)
+    follower(w, 14)
+    w.sleep(60)
+    assert st.finland_again_at is None and not norway._follow_due(ctx)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)
+    follower(w, 14)
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    st.extras, st.mine_stage, st.spawn_began = True, "camp", w.t
+    assert not norway._follow_due(ctx) and not norway._again_due(ctx)
+    st.mine_stage = "mines"
+    assert norway._follow_due(ctx)
 
 
 def test_a_retake_s_fight_is_counted_south_of_the_gathering_places():

@@ -265,6 +265,12 @@ class State:
         self.again_seen = None          # the count last written in the log
         self.again_goes = 0             # attacks on Finland after the first
         self.again_started = 0          # the go of the job "Finland" a retake started
+        self.follow_look = -1e9         # when the men to follow a retake were last counted
+        self.follow_at = None           # clock seconds: when the last group followed
+        self.followed = 0               # men who followed the retake that runs
+        self.gather_left = []           # tile boxes that held nobody who fights on the
+                                        # ground (the fighters' at the camp), found by
+                                        # the last gathering and the looks after it
         self.again_empty = False        # a retake's army keys read: no men on them
         self.again_loose = 0            # men of a retake ordered by their box (on no key)
         self.army_tanks = set()         # army keys a retake put Light Tanks on
@@ -5675,6 +5681,9 @@ def norway_jobs(io, st):
         J("Finland", _finland, applies=_finland_due, whole=True,
           done=flag(lambda s: s.finland_clear, "Finland cleared"),
           failed=finland_not_taken),
+        # (the owner, 11 December 2026: the men made while a retake runs
+        # follow it in groups)
+        J("Finland followed", _follow, applies=_follow_due, whole=True),
         J("regroup at Kiruna", _regroup, once=True, whole=True, on=False),
         J("SCVs", _scvs, applies=_scvs_due,
           done=flag(lambda s: s.scv_count >= 2 and s.scvs_sent is not None,
@@ -6240,6 +6249,10 @@ def finland_not_taken(c):
         # (men ordered by their box are given the time to walk in)
         start = again + (0 if st.again_empty and not st.again_loose
                          else AGAIN_FEW_AFTER)
+        if st.follow_at is not None:    # (and so is a group that followed: none
+            start = max(start, st.follow_at + AGAIN_FEW_AFTER)  # is sent later
+                                        # than AGAIN_FEW_AFTER before the retake's
+                                        # time is up, so that time is kept)
     if clock < start:
         return None
     if st.finland_seen_at != st.picture_at:
@@ -6644,11 +6657,13 @@ def army_keys_free(st):
     return [k for k in ARMY_KEYS if k not in taken]
 
 
-def men_standing(io, st, places):
+def men_standing(io, st, places, left=()):
     """The men seen standing at each of these places (tile points), by
     one look at each: counted by eye. A man two looks show is counted
     once. Fighters and Vultures show as men here (their pictures are
-    read only once they are boxed)."""
+    read only once they are boxed); `left`: tile boxes known to hold
+    nobody who fights on the ground (a gathering boxed them and read
+    their pictures), not counted."""
     out, known = {}, []
     for place in places:
         view = look(io, *place)
@@ -6661,6 +6676,8 @@ def men_standing(io, st, places):
             if any(abs(tx - a) < 0.2 and abs(ty - b) < 0.2 for a, b in known):
                 continue
             known.append((tx, ty))
+            if any(l <= tx <= r and t <= ty <= b for l, t, r, b in left):
+                continue
             n += 1
         out[place] = n
     return out
@@ -6740,7 +6757,7 @@ def gather_bodies(men):
     return bodies
 
 
-def gather_army(io, st, places, way, mapdata=None):
+def gather_army(io, st, places, way, mapdata=None, follow=False):
     """Every man seen at these places (tile points) taken for an attack
     on Finland. Each place is looked at, and its men boxed where they are
     seen. Of each box only those who fight on the ground are kept: the
@@ -6757,14 +6774,21 @@ def gather_army(io, st, places, way, mapdata=None):
     box was drawn yet, the place is looked at again once those ordered
     have walked off (AGAIN_LOOKS looks at the most), and whoever is seen
     there still is taken. Returns (the men on keys, the men ordered by
-    their box, whether the keys were sent off)."""
-    free = army_keys_free(st)
+    their box, whether the keys were sent off). `follow`: a retake is
+    running and these are men who came since (_follow): the army's keys
+    are the army's, so every box is ordered by itself along the whole
+    way, and the keys, their count and the stage are left as they are.
+    The boxes that held nobody who fights on the ground are kept
+    (st.gather_left): the looks for men to follow do not count them, or
+    box them again."""
+    free = [] if follow else army_keys_free(st)
     keys, held = [], {}
-    st.army_tanks = set()
+    if not follow:
+        st.army_tanks = set()
     form = forming_point()
     also = ("vulture",) if light_tanks_free(st) else ()
-    loose, off = 0, False
-    left = []                           # tile boxes that held nobody who fights
+    loose, off = 0, follow
+    left = st.gather_left if follow else []     # tile boxes that held nobody who fights
     for place in places:
         # (a place south of the forming point is in Finland already: its
         # men are not walked back north, so one look is all it gets)
@@ -6852,7 +6876,9 @@ def gather_army(io, st, places, way, mapdata=None):
             if not more:
                 break
             still = more
-    st.army_keys, st.army_held = list(keys), dict(held)
+    if not follow:
+        st.army_keys, st.army_held = list(keys), dict(held)
+    st.gather_left = left
     clear_modes(io)
     return sum(held.values()), loose, off
 
@@ -6889,6 +6915,16 @@ def _again_due(c):
         # (the regroup of the failure first: it calls back the keys of the
         # attack that failed, and must not find a new army on them)
         return False
+    if camp_busy(c):
+        return False
+    return game_seconds(io, st, c.t0) >= st.again_at and \
+        io.now() - st.again_look >= AGAIN_LOOK_EVERY
+
+
+def camp_busy(c):
+    """The mines' job is at work among the men at the camp: no gathering,
+    and no following, boxes there meanwhile."""
+    io, st = c.io, c.st
     if st.extras and st.mine_stage in ("vultures", "camp") and \
             io.now() < st.spawn_began + MINES_PICK_MOST:
         # (the mines' five are being picked and the camp's men sent off, a
@@ -6896,16 +6932,15 @@ def _again_due(c):
         # begun between two of those turns would box the men the camp's
         # clearing has still to send, and that clearing would then send
         # men of the new army's keys back to Kiruna)
-        return False
+        return True
     if st.extras and st.mine_stage == "mines" and st.mine_round == 0 and \
             io.now() < st.mine_next + AGAIN_LOOK_EVERY:
         # (the mines' five are picked and have not left the camp yet, which
         # they do CAMP_CLEAR_WAIT after the camp's men were sent off: until
         # then the Light Tanks they stand among cannot be told from them,
         # and the camp's men are still on the road to Kiruna)
-        return False
-    return game_seconds(io, st, c.t0) >= st.again_at and \
-        io.now() - st.again_look >= AGAIN_LOOK_EVERY
+        return True
+    return False
 
 
 def _again_done(c):
@@ -6956,7 +6991,8 @@ def _again(c):
     st.clear_looks, st.targets, st.chain = 0, None, []
     st.last_clean = io.now()
     st.again_px, st.again_loose, st.again_empty = base, loose, False
-    st.again_goes += 1
+    st.follow_look, st.follow_at, st.followed = io.now(), None, 0   # (who comes
+    st.again_goes += 1                  # from now on follows in groups: _follow)
     st.finland_lost, st.finland_words = situation.Fact(False), None
     io.log(f"norway: Finland again ({men} men on {len(st.army_keys)} army keys"
            + (f", {loose} more ordered by their box along the whole way" if loose else "")
@@ -6969,6 +7005,87 @@ def _again(c):
     job = st.jobs.by_name["Finland"]
     st.jobs.start(job, "the men at the gathering places")
     st.again_started = job.attempt
+
+
+# The owner, 11 December 2026: "While a retake is running, should marines
+# made meanwhile follow in groups? Now they wait at Kiruna for the next
+# go." "Yes." While a retake runs, the gathering places north of the
+# forming point (Kiruna, where the camp's men were sent, the camp, where
+# the map has given Norway men) are counted by eye every FOLLOW_LOOK_EVERY,
+# as the gathering counts them. With FOLLOW_GROUP or more seen, the men
+# there are boxed where they are seen, a dozen a box at the most, and each
+# box is ordered by itself along the retake's whole way, with attack-moves
+# (gather_army's own boxes, with the army's keys left alone). They are of
+# the fight from then on: counted in it by the minimap as everyone there
+# is, on no key, like the men a gathering orders by their box.
+FOLLOW_GROUP = KEY_HOLDS       # men seen at the gathering places while a retake
+                               # runs: with so many or more they follow (a
+                               # proposal: a dozen, what one box takes and the
+                               # game lets one box select; the owner said "in
+                               # groups", not man by man. The Barracks makes five
+                               # marines in 20 s at the most, so a group is about
+                               # every third look)
+FOLLOW_LOOK_EVERY = AGAIN_LOOK_EVERY    # seconds between two counts of them (a
+                               # proposal: the 20 s of the count for going again,
+                               # which the owner confirmed for that)
+FOLLOW_LAST = AGAIN_FEW_AFTER  # clock seconds before a retake's time is up
+                               # (AGAIN_MOST) from which no group is sent: it
+                               # would not have its time to walk in before the
+                               # retake is judged, and would walk in as the army
+                               # is called back; they wait for the next go
+
+
+def retake_running(st):
+    """A retake of Finland is under way: one has set off, Finland is not
+    cleared, and the job "Finland" is at the go that retake started and
+    has not ended (failed, it is over: the next go gathers everyone)."""
+    job = st.jobs.by_name.get("Finland") if st.jobs is not None else None
+    return st.finland_again_at is not None and not st.finland_clear and \
+        job is not None and not job.ended() and st.again_started == job.attempt
+
+
+def _follow_due(c):
+    """A count of the men to follow is due: a retake runs, with more than
+    FOLLOW_LAST of its time left, the last count (or the retake's setting
+    off) is FOLLOW_LOOK_EVERY old, and the mines' job is not at work among
+    the men at the camp."""
+    io, st = c.io, c.st
+    if not retake_running(st) or io.now() - st.follow_look < FOLLOW_LOOK_EVERY:
+        return False
+    clock = st.clock.time() if st.clock is not None else io.now()
+    return clock - st.finland_again_at < AGAIN_MOST - FOLLOW_LAST and not camp_busy(c)
+
+
+def _follow(c):
+    """The men who came to the gathering places while a retake runs are
+    counted by eye; FOLLOW_GROUP or more follow the army, each box
+    ordered by itself along the retake's way (the way as it is now:
+    Germany's buildings that still stand). Fewer wait, and are counted
+    again FOLLOW_LOOK_EVERY later. Boxes known to hold nobody who fights
+    on the ground (the fighters at the camp) are not counted."""
+    io, st = c.io, c.st
+    st.follow_look = io.now()
+    form = forming_point()
+    sure = [(float(p[0]), float(p[1])) for p in (KIRUNA, st.camp_home, CAMP) if p]
+    places = [p for p in gathering_places(st, game_seconds(io, st, c.t0))
+              if p[1] < form[1] and (p in sure or minimap_shows_ours(c, p))]
+    seen = men_standing(io, st, places, st.gather_left)
+    total = sum(seen.values())
+    if total < FOLLOW_GROUP:
+        return
+    way = retake_way(c.watch, c.mapdata, c.picture)
+    _, sent, _ = gather_army(io, st, [p for p in places if seen[p]], way, c.mapdata,
+                             follow=True)
+    if not sent:
+        io.log(f"norway: {total} seen at the gathering places while the retake "
+               f"runs, and none of them who can fight on the ground: nobody follows")
+        return
+    st.again_loose += sent
+    st.followed += sent
+    st.follow_at = st.clock.time() if st.clock is not None else io.now()
+    io.log(f"norway: {total} men seen at the gathering places while the retake runs: "
+           f"{sent} follow the army, ordered by their boxes along the whole way "
+           f"({st.followed} have followed this retake)")
 
 
 def _tell_due(c):
