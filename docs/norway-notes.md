@@ -3583,3 +3583,189 @@ on Windows now runs the new test files too (`tests/test_chat.py`,
 `tests/test_team.py`, `tests/test_edge.py`,
 `tests/test_norway_trial72.py`, `tests/test_norway_merge72.py`).
 
+
+## Trial 74 (11 December 2026): the first attack on Finland, the depot by the Heavy Industry, and Norway's word in the chat
+
+Build eebb92e, 13 min 32 s. The owner, among other points: Norway
+failed to take Finland, and thought some of Germany's units had been
+lured into Norway's marines early on and weakened the attack; a retake
+without the Heavy Industry must bring an SCV and build a depot next to
+it; Norway confirms "gone xxx" and "@N drop xxx"; on "@N status" it
+says how many Dropships are fully loaded and what its plan is. None of
+what was built here has been played live; every number is a proposal.
+
+### The first attack: what the recordings show
+
+Six games were put side by side: trials 72 and 74 (lost), and 69, 70,
+71 and 73 (won). The bot's inputs in the first 16 s are the same in
+all six, box for box, to within half a second.
+
+**Established:**
+
+- **The race is against the map, and it is won by seconds.** The map's
+  trigger 74 gives Germany 24 Veteran Infantry at Helsinki at 1:07 if
+  Germany then has a building in the "Helsinki 400" place (tiles 130 to
+  144 by 33 to 46: the two bunkers, the four turrets and the depot at
+  137, 43; the Barracks and the three northern depots lie outside it).
+  In the four games won the last of them fell at 61 to 68 s by the
+  bot's log (the minimap: at about 62 s), six seconds or less before
+  the trigger. In trial 74 three turrets and the depot stood at 1:07,
+  in trial 72 a bunker and the turrets; the Veterans came (the minimap:
+  red by Helsinki from 41 to 68 pixels at 69 s) and the men left were
+  killed (failed at 79 s and 82 s).
+- **Germany's forward men come north in every game.** Its men standing
+  north of its Barracks (tile rows 24 to 29) walk up to rows 19 to 24,
+  just south of Kiruna, while the army is being keyed and gathered
+  there: at 10.7 to 11.0 s in trials 71 and 73, at 14.4 to 15.1 s in
+  trials 69, 70, 72 and 74. They were all dead by 19 s in trials 71 and
+  73, by about 25 s in 69 and 72, and by 27 s in 70 and 74: in those
+  four they were still fighting when the attack went out at 22 to 25 s.
+  So the owner's reading is seen in trial 74, to the second, and it is
+  seen the same in trial 70, which was won. By itself it does not tell
+  the lost games from the won.
+- **Where the games part.** Men of ours seen on the screen by the
+  Heavy Industry (`live.men_seen` on the recorder's frames): at 38 to
+  41 s 23 to 25 in the lost games and 23 to 31 in the won; at 45 to
+  50 s 14 falling to 8 in the lost, 15 held in trials 69 and 70, 18 to
+  28 in trials 71 and 73. The supply read off the screen is no count
+  of men (16 or 17 of 58 in every game at 35 to 40 s). In trial 73
+  Germany's Barracks and the depots by it were rubble at 32 s and the
+  army went at the bunkers in one crowd; in trials 69, 70, 72 and 74
+  they still stood at 33 s, the army walked up beside them by the two
+  plain moves (30 s and 34 s) and shot them down at 37 to 41 s on its
+  way to the bunkers. Two of those four were won with 15 men left at
+  50 s, two lost with 8.
+- The bunker's garrison outlives the bunker: in trial 74 four of
+  Germany's men stood in the west bunker's wreck at 46 s, and the bot
+  took the bunker for standing until 55 s (red on the minimap at its
+  spot) and gave the chain that began with it twice more.
+
+**A guess, not established:** that the army, late by the fight south
+of Kiruna, came to the bunkers more strung out in the lost games (on
+the minimap our pixels lay over rows 24 to 34 at 40 s in trials 72 and
+74, and closer together in 71 and 73), and that this cost the men who
+were missing at 45 to 50 s. Trial 70 shows the same lateness and was
+won, so the difference may be chance in the fight at the bunkers.
+
+**Nothing was changed in the first attack.** The stages are as the
+owner set them, the evidence names no single cause, and a change that
+gains the few seconds the race is lost by was not found.
+
+### The depot by the Heavy Industry (point 8)
+
+- **What "controls" means on this map** (its triggers 240 and 241, read
+  with `replay_tools/trig.py`): the Heavy Industry is the wreck at the
+  "Factory 10" place (map pixels 4464, 1120; `mapdata["wrecks"]`).
+  While the round's countdown stands at 2:00 or more, it is given to
+  the player who has a building at Factory 10 (tiles 135 to 144 by 31
+  to 38) when none of his foes has one there. At 2:00 its holder is
+  given six Veteran Infantry, every round, with the line "Factory 10
+  --> Soldiers" on his screen.
+- **How the bot tells**: the minimap draws it in its holder's colour.
+  Trial 74: Germany's red to 0:38, ours from 0:45 on (the Barracks
+  flying in over Finland took it while the first attack was being
+  lost; "Factory 10 --> Soldiers" came every round), so the retake at
+  3:52 found it ours and needed no depot. Trial 72: red to the end of
+  the game. `heavy_industry_holder` reads the 25 minimap pixels round
+  its middle: `HI_RED` = 3 or more red and none of ours is Germany's,
+  `HI_LEAST` = 6 or more of ours and no red is ours, anything else
+  (men or the view's rectangle over it) is not told at that look.
+  Tried on the recorder's frames of trials 72 to 74 with the bot's own
+  minimap watch: trial 74 as above; trial 72 Germany's at ten looks of
+  fourteen from 1:30 on and never ours. The recorder's frames blur a
+  block this small; the bot's own pictures should read it better.
+- **What was built**: the job "depot by the Heavy Industry"
+  (`_hi_depot`, `_hi_depot_due`), a look every `HI_EVERY` = 6 s once a
+  retake has gone (`st.finland_again_at`). Germany's: one SCV (picked
+  alone, `one_scv_sure`) walks to Kiruna and is left alone `HI_WALK` =
+  40 s. When no red shows within `HI_QUIET_REACH` = 7 minimap pixels of
+  the Heavy Industry besides its own (`heavy_industry_quiet`: Germany's
+  men would kill the SCV, and a building of Germany's at Factory 10
+  keeps the map from giving it), that SCV builds a supply depot the
+  way those by Arkhangelsk are built (B, S, a click where the
+  footprint shows green; `depot_by_heavy_industry`) on the first free
+  of `HI_DEPOT_SPOTS`: (138, 31) and (141, 31), where Germany's depot
+  and Barracks stand at the start, both inside Factory 10. The depot
+  is written down as a building under construction (`site_placed`,
+  `HI_BUILD` = 45 s): every Esc is checked meanwhile (NoCancel), the
+  men's boxes leave its spot out, and the SCVs' key gets no repair
+  order. Still Germany's `HI_AGAIN` = 100 s later (the SCV killed, or
+  the round past its first three fifths), another is ordered;
+  `HI_TRIES` = 6 orders at most. Ours: the job is done.
+- **Untried live, all of it.** Not known: whether an SCV reaches
+  Kiruna from Arkhangelsk in 40 s; whether the two spots are free of
+  wrecks' leftovers in a retake; whether the reading holds on the
+  bot's own pictures with Germany's Veterans standing on the Heavy
+  Industry; whether a depot under construction counts for the map as a
+  building (by the game's rules it should).
+
+### Norway's word in the chat (points 9 and 10)
+
+- An ally's "gone east", "gone balks" or "@N drop <city>" taken in
+  (`heard`) is owed one line (`owe_answer`), made when it is typed
+  (`answer_line`) so that it says how things stand then: "Norway:
+  Dropships to Berlin in 25 s, 3 of 5 full." (Russia's word: the
+  Dropships wait `GO_DELAY`), "Norway: Dropships to Warsaw now, 3 of 5
+  full." (an order), or why nothing goes yet: "Norway: Berlin heard.
+  No Dropships yet.", "... 0 of 4 Dropships full, loading.", "... The
+  Dropships are away now.". An order for a city the map does not have:
+  "Norway: drop where? I do not know that city."
+- "@N status" (`STATUS_ASKED`) is answered "Norway: 3 of 6 Dropships
+  full. Plan: loading." The plan (`plan_words`), the first that holds:
+  defending Oslo or Kiruna; flying to, waiting by a city, flying home;
+  taking or retaking Finland; going to a city (a word not yet obeyed);
+  making Dropships; loading; waiting for the word. Full Dropships are
+  those the bot knows to be full (`fleet_full`), of those on their key.
+- One line each, sixty letters at most (`fit`). The same words from
+  the same name within `SAME_LINE` = 30 s are the same line read again
+  and are not answered twice; of two words to go heard before either
+  is answered, only the later is confirmed. The line is typed by the
+  job "tell the allies" at its own turn, as every line of Norway's is
+  (never inside another job's boxes and orders), `ANSWER_GAP` = 3 s
+  after the last line of ours and before the lines that wait their
+  45 s. A word too old to obey is not confirmed.
+- Untried live. The reader must give "@N status" as it gives "@N
+  drop"; no recording holds an ally writing it.
+
+### Tests (`tests/test_norway_trial74.py`)
+
+`test_the_heavy_industry_is_the_map_s_wreck_at_factory_10`,
+`test_who_holds_the_heavy_industry_is_read_off_the_minimap`,
+`test_a_retake_brings_an_scv_and_builds_a_depot_by_the_heavy_industry`
+(the simulated game, its screen a quarter of a second late),
+`test_no_depot_while_the_heavy_industry_is_ours_or_no_retake_has_gone`,
+`test_the_depot_goes_on_the_next_spot_and_is_given_up_after_its_tries`,
+`test_an_ally_s_word_to_go_is_confirmed_in_one_line`,
+`test_the_confirmation_says_when_nothing_can_go`,
+`test_the_same_heard_line_is_answered_once`,
+`test_status_is_answered_with_the_full_dropships_and_the_plan`,
+`test_an_answer_waits_its_turn_and_comes_before_other_lines`. No test
+uses a real picture: none was cut from the recordings and blanked of
+chat, names and the kills list. No pin moved.
+
+Found on the way: `call_scvs` reads the panel 0.2 s after the SCVs'
+key. With the screen a quarter of a second late it read the selection
+before (one SCV left from the last order: "one on the key", and both
+stayed selected with no build menu). The depots by Arkhangelsk use it
+unchanged; the new job looks again 0.3 s later and picks once more.
+
+### Questions for the owner
+
+1. The first attack is won or lost within six seconds of the map's
+   1:07, whatever Germany's forward men do. Which is wanted: (a) leave
+   it; (b) when the Barracks by the Finland spot still stands as the
+   two plain moves come due, give them as attack-moves, or leave them
+   out; (c) the gathering at Kiruna as an attack-move while Germany's
+   men are there; (d) once the Veterans have come with buildings still
+   standing, walk the men left back to Kiruna at once (8 to 14 men
+   saved for the retake) and not fight on?
+2. Should the SCV set off with the retake, as built, or only once
+   Finland is cleared? And is one depot enough, or should a second
+   follow in case the first is shot down?
+3. In the first attack the Barracks flying in takes the Heavy Industry
+   when the fight goes well enough. Should a depot be built there in
+   the opening too whenever it still shows red after the bunkers fall?
+4. Is "Norway: Dropships to Berlin in 25 s, 3 of 5 full." the
+   confirmation wanted, and should a word too old to obey be answered
+   too? Should "@N status" also say how many men are aboard or how
+   many marines wait at the field?
