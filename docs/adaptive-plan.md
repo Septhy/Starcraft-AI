@@ -851,6 +851,8 @@ Each part with its tests, the bench, and a build:
    drop, turns home with the men aboard before landing when fewer than
    three are seen there and 7 tiles on toward the city, on two looks
    running. Landed men are not picked up. The numbers are proposals.
+   Since 5 December 2026 a drop an ally orders ("@N drop") turns home
+   the same way (the owner's answer 2 after step 7b, below).
 4. Oslo with Germany's Battleships (1): the camera at Oslo, his
    Battleships and the allies' troops read on the screen, and the
    drop at Oslo.
@@ -910,7 +912,9 @@ short:
 1. Hull damage does not count in the trade: built (only what dies is a
    loss, both countries).
 2. An "@N drop" also turns home when the attack there has gone: yes.
-   Not built yet.
+   Built: an ordered drop is watched as one for Russia's word is
+   (Russia's men at the drop point, seen there at this drop and then
+   gone).
 3. At Oslo the UK's planes count as allies: confirmed as built.
 4. Men already walking to Oslo are called back when Battlecruisers are
    first seen there: yes. Not built yet.

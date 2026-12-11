@@ -1839,8 +1839,9 @@ Dropships should not come back and pick up".
       reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point and 0 7 tiles on toward Berlin 1000, on 2 looks running (16 were seen there at this drop); the Dropships turn home with the men aboard
 
   Only before the men are put down: landed men are not picked up
-  again. A drop made for an ally's order ("@N drop") is not turned home
-  so; whether it should be is a question for the owner.
+  again. A drop made for an ally's order ("@N drop") was not turned
+  home so; the owner answered on 5 December 2026 that it should be, and
+  it is ("The owner's answers, 5 December 2026", 2).
 - **The minimap still notices**, as allowed: where Russia's front is
   (the drop point), where to wait out of his reach (12 tiles from every
   one of his units' pixels), whether his bunkers stand, and whether
@@ -3654,7 +3655,33 @@ while the hull's hurt counted?
 "Should an "@N drop" also turn home when the attack there has gone? Now
 only drops for Russia's "gone east" do." The owner: "Yes."
 
-Not built yet.
+**Built** (`bot/norway.py`: `ATTACK_WATCHED`, read by the reflex
+"Russia's attack at the drop point gone" in `drop_reflexes`). A drop an
+ally orders is put behind Russia's front as a drop for Russia's word is
+(`drop_point`), and is now watched the same way: where three or more of
+Russia's men were seen at the drop point at this drop, and fewer than
+three are seen there and 7 tiles on toward the city on two looks
+running, the Dropships turn home at once with the men aboard, before
+any is put down. They are not sent again for that order. A drop made
+again for an order (the Dropships came home still loaded) is watched as
+the order's was. Nothing else of the reflex changed: the look beside
+the drop point where the minimap shows Russia's men, the front that has
+only moved on, and a drop where none of Russia's men were ever seen
+(it goes on) are as they were. The numbers (three men, 7 tiles, two
+looks) are the proposals of step 7b.3.
+
+Tests (`tests/test_norway.py`, the simulated game):
+`test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone`
+(turned home with nobody put down and not made again; the front moved
+on; a drop made again for an order);
+`test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home`
+no longer says that an ordered drop is left alone, and shows that one
+with none of Russia's men ever seen there goes on.
+
+It is Russia's men that are watched, for an order too, whoever gave
+it. A question for the owner: when the UK orders a drop and only the
+UK's men attack there, should their leaving turn the drop home as
+well? (The eyes read the UK's teal, planes and men alike.)
 
 ### 3. At Oslo the UK's planes count as allies
 

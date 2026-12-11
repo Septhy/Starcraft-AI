@@ -4264,6 +4264,8 @@ def fewest_to_go(st, why):
 # Russia's word turns home at once when Russia's attack there has gone
 # (the owner: "if Russia hits happens to dissipate that it should also
 # leave"), before the men are put down: once down, they are not fetched.
+# A drop an ally orders ("@N drop <city>") turns home the same way (the
+# owner, 5 December 2026).
 DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
                                # and our allies', count in the landing (where
                                # the camera's picture reaches: about 5 tiles up
@@ -4490,6 +4492,14 @@ def before_landing(io, st):
 
 
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
+ATTACK_WATCHED = RUSSIA_WORDS + ("order",)   # the drops that turn home when Russia's
+                               # attack at the drop point has gone: those made for
+                               # its word, and those an ally orders ("@N drop
+                               # <city>": the owner, 5 December 2026, asked whether
+                               # an "@N drop" should also turn home when the attack
+                               # there has gone: "Yes."). Both are put behind
+                               # Russia's front (drop_point), so it is Russia's
+                               # men that are watched for both
 
 
 UK = [2]                       # the UK (teal)
@@ -4642,8 +4652,9 @@ def drop_reflexes(io, st, mapdata):
         # toward the city, on looks running; before the men are put down.
         # The same for a drop at Oslo made for our allies' fight there,
         # with Russia's and the UK's units (step 7b.4: "make sure teal or
-        # brown participate"). An ally's order is not left for it: whether
-        # it should be is the owner's to say)
+        # brown participate"). A drop made on an ally's order is turned
+        # home as one for Russia's word is, since the owner's answer of 5
+        # December 2026: ATTACK_WATCHED)
         zone = look.zone
         if zone is None or not (look.flying or st.cycle == "hold") or \
                 not st.last_go or st.last_go[2] not in words:
@@ -4689,7 +4700,7 @@ def drop_reflexes(io, st, mapdata):
                 f"this drop)")
 
     def russia_gone(look):
-        return allies_gone(look, RUSSIA_WORDS)
+        return allies_gone(look, ATTACK_WATCHED)
 
     def oslo_gone(look):
         return allies_gone(look, ("oslo",))

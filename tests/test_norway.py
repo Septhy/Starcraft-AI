@@ -4283,9 +4283,8 @@ def test_a_drop_says_once_what_the_eyes_cannot_read_near_it(monkeypatch):
 def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monkeypatch):
     """Russia's men gone from the drop point but standing farther on
     toward the city (its front has moved on): the drop goes on. Nor does
-    a drop turn home for want of Russia's men when none were seen there,
-    or when it was made on an ally's order (whether it should is the
-    owner's to say)."""
+    a drop turn home for want of Russia's men when none were seen there:
+    not one made for Russia's word, and not one an ally ordered."""
     m, w, st, allies = flying_drop(monkeypatch)
     px, py = st.drop_at
     cx, cy = st.drop_home
@@ -4294,13 +4293,67 @@ def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monke
     put(w, m, "brown", (px + (cx - px) * k, py + (cy - py) * k), 16, most=1.5)
     assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
     assert st.zone_look.brown < norway.DROP_RUSSIA_LEFT      # (none at the drop point)
-    # an ally's order
-    m, w, st, allies = flying_drop(monkeypatch, why="order")
-    gone(w, "brown")
-    assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
     # none of Russia's men ever seen at the drop point
-    m, w, st, allies = flying_drop(monkeypatch, russia=0)
+    for why in ("gone east", "order"):
+        m, w, st, allies = flying_drop(monkeypatch, why=why, russia=0)
+        assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
+
+
+def test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone(monkeypatch):
+    """The owner, 5 December 2026, asked whether an "@N drop" should also
+    turn home when the attack there has gone (until then only drops for
+    Russia's "gone east" did): "Yes." A drop an ally ordered is put behind
+    Russia's front as one for Russia's word is; Russia's men seen at the
+    drop point at this drop and then gone from it, and from DROP_AHEAD
+    tiles on toward the city, on two looks running: the Dropships turn
+    home at once with the men aboard, nobody is put down, and they are
+    not sent again for that order. While Russia's men are there, and when
+    its front has only moved on, the ordered drop goes on."""
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    assert st.last_go[2] == "order"
+    assert steps(w, allies, m, st, 2) == [None, None]       # Russia's men there
+    gone(w, "brown")
+    assert steps(w, allies, m, st, 2) == [None, "Russia's attack at the drop point gone"]
+    assert st.cycle == "back" and st.turned_back
+    what, who, (x, y) = w.orders[-1]
+    rx, ry = norway.DROP_RALLY
+    assert what == "move" and set(who) == {0, 1, 2} and abs(x - rx) <= 2 and abs(y - ry) <= 2
+    assert not [o for o in w.orders if o[0] == "unload"][1:]       # nobody put down
+    said = [l for l in w.lines
+            if l.startswith("reflex: Russia's attack at the drop point gone: ")]
+    assert said and said[0].startswith(
+        "reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the "
+        f"drop point and 0 {norway.DROP_AHEAD} tiles on toward Berlin 1000, on 2 looks "
+        "running (16 were seen there at this drop); the Dropships turn home with the "
+        "men aboard")
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "home"              # not made again
+    # its front moved on toward the city, not gone: the ordered drop goes on
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    px, py = st.drop_at
+    cx, cy = st.drop_home
+    k = 10.5 / ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
+    gone(w, "brown")
+    put(w, m, "brown", (px + (cx - px) * k, py + (cy - py) * k), 16, most=1.5)
     assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
+    # a drop made again for an order (the Dropships came home still
+    # loaded) is watched as the order's was: launch keeps the word
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.last_go[2] == "order"
+    for i in (0, 1):                                        # (still aboard, in the game)
+        w.units[i]["cargo"] = 8
+    assert st.russia_most >= norway.DROP_RUSSIA_THERE
+    gone(w, "brown")
+    assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
+    assert st.cycle == "back" and st.turned_back
 
 
 def test_those_flying_are_on_a_key_of_their_own(monkeypatch):
