@@ -2497,17 +2497,44 @@ BUILDING_SPOTS = [(0, 40), (-50, 30), (50, 30), (0, 70), (-80, 55),
                                # clicked instead of the Airport)
 
 
-def pick_building(io, b):
-    """Click a building until the game shows a building selected."""
+EXACT_LOW = 40                 # screen pixels under a building's true middle
+                               # that it is clicked first (its lower half, as
+                               # the first of BUILDING_SPOTS)
+
+
+def pick_building(io, b, shows=None, exact=False):
+    """Click a building until the game shows a building selected.
+
+    `shows`: what the first command button must then be (given the quick
+    look at it), for a building whose card is known. Without it any
+    building's buttons pass, also those of one selected before whose
+    place the clicks never touched (trial 48: a building just landed at
+    Warsaw was still selected when the command centre was clicked for;
+    the clicks missed, "a building is selected" held, and the SCV's key
+    and button went to that building: an aircraft for 400 and 400).
+
+    `exact`: the first clicks go where the exact view puts the building
+    (live.view_after_click). The older formula used for the rest is good
+    for boxes; at the command centre by Moscow it is nearly three tiles
+    high, and all seven clicks landed above the building in every try
+    of trial 48."""
     l, t, r, btm = live.GAME_AREA
     cam = look_at(io, b["x"], b["y"], wait=0.25)
     px, py = live.on_screen(b["x"], b["y"], cam)
-    for dx, dy in BUILDING_SPOTS:
-        x, y = px + dx, py + dy
+    spots = [(px + dx, py + dy) for dx, dy in BUILDING_SPOTS]
+    if exact:
+        view = live.view_after_click(*live.minimap_point(b["x"], b["y"]))
+        ex, ey = live.tile_xy(b["x"] / 32, b["y"] / 32, view)
+        spots = [(int(ex), int(ey) + EXACT_LOW), (int(ex), int(ey))] + spots
+    for x, y in spots:
         if not (l + 5 < x < r - 5 and t + 5 < y < btm - 5):
             continue
         io.click(x, y)
         io.sleep(0.12)
+        if shows is not None:
+            if shows(io.card()):
+                return True
+            continue
         # (a check of its own needs the whole screen, not the first button)
         if live.building_selected(io.card()):
             return True
@@ -2749,7 +2776,11 @@ DEPOT_SPOTS = [(0, 110), (110, 0), (-110, 0), (0, -110), (110, 110),
 
 
 def select_building(io, b):
-    """Click a building until the game shows it selected."""
+    """Click a building until the game shows it selected. A command
+    centre is aimed at with the exact view first, and counts as selected
+    only when the card shows a centre's first button (trial 48)."""
+    if b.get("type") == "Command Center":
+        return pick_building(io, b, shows=live.centre_selected, exact=True)
     return pick_building(io, b)
 
 
@@ -2775,26 +2806,72 @@ def supply_full(io):
 
 SCV_BUTTON = (1659, 845)       # the command card's first button: a centre's SCV
 SCV_PRICE = 50
+SCV_ANSWER = 1.2               # seconds the game is given to take the order.
+                               # Trial 48, the recorder's frames of its three
+                               # tries: the minerals began to fall 0.3 to 0.7 s
+                               # after the key or the click (the game takes an
+                               # order some turns late) and then roll down over
+                               # about half a second. Read 0.15 s after, they
+                               # had not moved: the key's SCV and the button's
+                               # were both in the queue, and each try was
+                               # written off as "did not start"
+SCV_POLL = 0.1                 # seconds between readings while it waits
+ANSWER_LOOKS = 12              # readings in one wait at the most
+STEADY_LOOKS = 4               # readings for two alike before the order: the
+                               # minerals still roll from what was bought before
+
+
+def steady_money(io):
+    """The minerals once two readings running agree, or the last reading
+    if they never do; None if they cannot be read."""
+    last = read_money(io)
+    for _ in range(STEADY_LOOKS):
+        if last is None:
+            return None
+        io.sleep(SCV_POLL)
+        now = read_money(io)
+        if now == last:
+            return now
+        last = now
+    return last
+
+
+def money_fell(io, before, price, wait=SCV_ANSWER):
+    """Watch the minerals for up to `wait` seconds: True as soon as they
+    are about `price` under `before`, False if they never are, None if
+    they cannot be read."""
+    until = io.now() + wait
+    for _ in range(ANSWER_LOOKS):
+        after = read_money(io)
+        if after is None:
+            return None
+        if before - after >= price - 10:
+            return True
+        if io.now() >= until:
+            break
+        io.sleep(SCV_POLL)
+    return False
 
 
 def start_scv(io):
     """With the command centre selected, start an SCV and check that it
     started: the minerals drop by its price (trial 38: the centre was
     clicked again and again and no SCV came; a click near it had picked
-    another building, or S did nothing). S first, then the button
-    itself. True if started, or if the minerals cannot be read."""
-    before = read_money(io)
+    another building, or S did nothing). S first; the button itself only
+    if the game has not answered S in SCV_ANSWER seconds (trial 48: the
+    answer was looked for too soon). True if started, or if the minerals
+    cannot be read."""
+    before = steady_money(io)
     io.key("s")                         # build an SCV
-    io.sleep(0.15)
     if before is None:
+        io.sleep(0.15)
         return True
-    after = read_money(io)
-    if after is None or before - after >= SCV_PRICE - 10:
+    fell = money_fell(io, before, SCV_PRICE)
+    if fell is None or fell:
         return True
     io.click(*SCV_BUTTON)               # the button, in case S did nothing
-    io.sleep(0.15)
-    after = read_money(io)
-    return after is None or before - after >= SCV_PRICE - 10
+    fell = money_fell(io, before, SCV_PRICE)
+    return fell is None or fell
 
 
 def read_money(io):

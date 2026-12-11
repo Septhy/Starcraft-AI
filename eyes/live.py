@@ -135,6 +135,15 @@ def barracks_selected(screen):
     return _first_button_is(screen, "barracks_card.png")
 
 
+def centre_selected(picture):
+    """True when the first command button is the SCV's: a command centre
+    is selected, idle or making one (the button is the same; cut from a
+    picture of Russia's trial 48, where the SCV's key and button went to
+    another building that was still selected). The whole screen, or the
+    quick look at the first button."""
+    return _first_button_is(picture, "centre_card.png")
+
+
 def building_selected(picture):
     """True when something with command buttons is selected that is not
     a group of units: a building that can train or lift off."""

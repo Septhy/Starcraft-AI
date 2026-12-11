@@ -601,22 +601,183 @@ def test_men_left_in_the_balkans_go_on_before_the_mass_cycle(monkeypatch):
     assert not any(p & left for p in picked)
 
 
+class LateGame(StubIO):
+    """A game that takes an order late, as the real one does: the key S
+    or a click on the SCV's button counts `late` seconds after it was
+    given, and the minerals then roll down, they do not jump (trial 48,
+    the recorder's frames of three tries: 0.3 to 0.7 s late, about 530
+    minerals a second). Its clock runs: a wait takes its time, and so
+    does a reading of the minerals, which needs a picture."""
+    ROLL = 530.0
+
+    def __init__(self, minerals=500, late=0.6, s_works=True, button_works=True):
+        super().__init__()
+        self.have, self.late = minerals, late
+        self.s_works, self.button_works = s_works, button_works
+        self.bought = []                    # (when it counts, its price)
+
+    def sleep(self, s):
+        self.t += s
+
+    def key(self, name):
+        super().key(name)
+        if name == "s" and self.s_works:
+            self.bought.append((self.t + self.late, trial.SCV_PRICE))
+
+    def click(self, x, y, button="left"):
+        super().click(x, y, button)
+        if (x, y) == trial.SCV_BUTTON and self.button_works:
+            self.bought.append((self.t + self.late, trial.SCV_PRICE))
+
+    def minerals(self):
+        self.t += 0.12
+        shown = self.have
+        for when, price in self.bought:
+            shown -= min(price, max(0.0, (self.t - when) * self.ROLL))
+        return int(shown)
+
+
 def test_an_scv_is_checked_to_have_started(monkeypatch):
     """Trial 38: the command centre was clicked again and again and no
     SCV came. S is checked by the minerals dropping; if not, the button
-    itself; if still not, no SCV is waited for."""
-    io = StubIO()
-    money = iter([500, 500, 450])                  # S did nothing; the button did
-    monkeypatch.setattr(trial, "read_money", lambda io_: next(money))
+    itself; if still not, no SCV is waited for.
+
+    Trial 48: the check came 0.15 s after the key, before the game had
+    taken the order, so the button was clicked as well and then the try
+    written off, with two SCVs in the queue, three times of three. The
+    game is now given its time to answer."""
+    monkeypatch.setattr(trial, "read_money", lambda io_: io_.minerals())
+    for late in (0.0, 0.3, 0.6, 0.7):
+        io = LateGame(late=late)
+        assert trial.start_scv(io), late
+        assert io.keys == ["s"] and not io.clicks, late      # one SCV, by the key alone
+        assert len(io.bought) == 1
+    io = LateGame(late=0.3, s_works=False)                   # S did nothing; the button did
     assert trial.start_scv(io)
-    assert io.keys == ["s"] and io.clicks[-1][:2] == trial.SCV_BUTTON
-    io = StubIO()
-    money = iter([500, 500, 500])
-    monkeypatch.setattr(trial, "read_money", lambda io_: next(money))
+    assert io.keys == ["s"] and [c[:2] for c in io.clicks] == [trial.SCV_BUTTON]
+    io = LateGame(s_works=False, button_works=False)         # neither: no SCV is waited for
+    t0 = io.t
     assert not trial.start_scv(io)
+    assert io.keys == ["s"] and [c[:2] for c in io.clicks] == [trial.SCV_BUTTON]
+    assert 2 * trial.SCV_ANSWER <= io.t - t0 < 2 * trial.SCV_ANSWER + 2.5
     io = StubIO()
     monkeypatch.setattr(trial, "read_money", lambda io_: None)   # cannot tell
     assert trial.start_scv(io) and not io.clicks
+
+
+def test_minerals_still_rolling_from_before_are_not_taken_for_the_scv_s_price(monkeypatch):
+    """The minerals roll down for a moment after anything is bought. An
+    order that does nothing, given while they still roll from what was
+    bought before, must not read as an SCV started."""
+    monkeypatch.setattr(trial, "read_money", lambda io_: io_.minerals())
+    io = LateGame(minerals=2000, s_works=False, button_works=False)
+    io.bought.append((io.t - 0.05, 300))                     # marines, a moment ago
+    assert not trial.start_scv(io)
+    io = LateGame(minerals=2000, late=0.5)
+    io.bought.append((io.t - 0.05, 300))
+    assert trial.start_scv(io) and not io.clicks and len(io.bought) == 2
+
+
+def card_picture(name):
+    from PIL import Image
+    return Image.open(f"tests/data/{name}").convert("RGB")
+
+
+def test_a_command_centre_is_told_by_its_first_button():
+    """The first command button of a centre (the SCV's), cut from
+    pictures of trial 48, against the same button of other things."""
+    from PIL import Image
+    centre, airport = card_picture("card_centre_training.png"), card_picture("card_airport.png")
+    assert live.centre_selected(centre)
+    assert not live.centre_selected(airport)
+    for other in ("barracks_card.png", "blank_card.png", "units_card.png",
+                  "units_moving_card.png", "build_menu_card.png"):
+        assert not live.centre_selected(Image.open(live.data_path(other)).convert("RGB")), other
+    whole = Image.new("RGB", live.SCREEN)
+    assert not live.centre_selected(whole)
+    whole.paste(centre, live.CARD_CELL[:2])
+    assert live.centre_selected(whole)                       # on the whole screen too
+    assert live.building_selected(centre) and live.building_selected(airport)
+
+
+def centre_game(io, b, selected, there=True):
+    """A screen for picking a command centre: a click on the minimap
+    moves the view; a click on the building, where the exact view puts
+    it (four tiles by three), selects it, if it is `there`; a click
+    anywhere else on the ground selects nothing, so what was selected
+    before stays."""
+    view = live.view_after_click(*live.minimap_point(b["x"], b["y"]))
+    mx, my = live.tile_xy(b["x"] / 32, b["y"] / 32, view)
+    m = live.MINIMAP
+    game = []
+
+    def click(x, y, button="left"):
+        io.clicks.append((x, y, button))
+        if m["left"] <= x < m["left"] + m["width"] and y >= m["top"]:
+            return
+        game.append((x, y))
+        if there and abs(x - mx) <= 2 * live.TILE_PX and abs(y - my) <= 1.5 * live.TILE_PX:
+            selected[0] = "centre"
+    io.click = click
+    cards = {"centre": card_picture("card_centre_training.png"),
+             "airport": card_picture("card_airport.png"),
+             None: card_picture("../../data/blank_card.png")}
+    io.card = lambda: cards[selected[0]]
+    return game, (mx, my)
+
+
+def test_the_command_centre_by_moscow_is_clicked_where_it_stands(monkeypatch):
+    """Trial 48: the command centre at tile 157, 51 stood at about
+    936, 684 on the screen after the look at it. The seven clicks for it,
+    aimed with the older view formula, went to y 487 to 557, above the
+    building, in every try of the game. It is clicked first where the
+    exact view puts it."""
+    m = trial.load_map()
+    first = next(b for b in m["slots"][trial.SLOT]["buildings"]
+                 if b["type"] == "Command Center" and (b["x"] // 32, b["y"] // 32) == (157, 51))
+    io, selected = StubIO(), [None]
+    game, (mx, my) = centre_game(io, first, selected)
+    assert abs(mx - 936) <= 2 and abs(my - 684) <= 2
+    # the older aim alone: every click above the building, nothing selected
+    assert not trial.pick_building(io, first)
+    assert len(game) == len(trial.BUILDING_SPOTS) and all(y < my - 1.5 * live.TILE_PX for x, y in game)
+    assert selected[0] is None
+    # as the tax's SCV now picks it: the first click on the ground takes it
+    del game[:]
+    assert trial.select_building(io, first)
+    assert selected[0] == "centre" and len(game) == 1
+    # the other centre was hit before and still is, by the first click
+    second = next(b for b in m["slots"][trial.SLOT]["buildings"]
+                  if b["type"] == "Command Center" and (b["x"] // 32, b["y"] // 32) == (209, 49))
+    io, selected = StubIO(), [None]
+    game, _ = centre_game(io, second, selected)
+    assert trial.select_building(io, second) and len(game) == 1
+
+
+def test_another_building_still_selected_is_not_taken_for_the_command_centre(monkeypatch):
+    """Trial 48, 7:53: the building just landed at Warsaw was still
+    selected when the command centre was clicked for. The clicks missed,
+    "a building is selected" held all the same, and the SCV's key and
+    button went to that building, which made an aircraft for 400
+    minerals and 400 gas. A centre now counts as selected only when the
+    card shows a centre's first button."""
+    m = trial.load_map()
+    first = next(b for b in m["slots"][trial.SLOT]["buildings"]
+                 if b["type"] == "Command Center" and (b["x"] // 32, b["y"] // 32) == (157, 51))
+    # the centre is gone (lost, say): no click takes it
+    io, selected = StubIO(), ["airport"]
+    game, _ = centre_game(io, first, selected, there=False)
+    assert not trial.select_building(io, first)              # (it was "selected" before)
+    assert selected[0] == "airport" and len(game) >= len(trial.BUILDING_SPOTS)
+    # where it stands, it is picked although the other building was selected
+    io, selected = StubIO(), ["airport"]
+    game, _ = centre_game(io, first, selected)
+    assert trial.select_building(io, first) and selected[0] == "centre"
+    # any other building is picked as before: any building's buttons pass
+    bay = {"type": "Engineering Bay", "x": first["x"], "y": first["y"]}
+    io, selected = StubIO(), ["airport"]
+    centre_game(io, bay, selected)
+    assert trial.select_building(io, bay)
 
 
 def test_warsaw_s_building_waits_until_the_city_is_clear(monkeypatch):
