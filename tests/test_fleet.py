@@ -755,6 +755,29 @@ def test_the_trade_is_asked_where_the_fleet_would_be_sent_with_the_army():
     assert trial.steer_trade(st, m, spot, "pic") == (None, "")
 
 
+def test_his_men_alone_are_left_to_the_old_count(monkeypatch):
+    """The fleet is sent over our own troops, who are fighting his men
+    there: without aircraft of his on the picture the trade is not
+    asked (it sets the fleet alone against them, and would hold twelve
+    Scouts back from six marines), and three to a Scout stays the
+    limit. With a fighter of his there, his men count too."""
+    m = trial.load_map()
+    pic, spot = munich_look("a")
+    st = trial.State()
+    st.fleet = [{"key": "9", "scouts": 12, "ha": None}]
+    assert trial.air_trade(12, {"marine": 6})[0] < trial.TRADE_TAKE
+    men = [(960, 420, 6)]               # (six of his men by the spot)
+    monkeypatch.setattr(trial, "enemy_at", lambda *a, **k: {"marine": 6})
+    monkeypatch.setattr(trial.foes, "read",
+                        lambda *a, **k: trial.foes.Reading(soldiers=men))
+    assert trial.steer_trade(st, m, spot, pic) == (None, "")
+    monkeypatch.setattr(trial.foes, "read", lambda *a, **k: trial.foes.Reading(
+        soldiers=men, flyers=[(900, 300, 1)]))
+    q, said = trial.steer_trade(st, m, spot, pic)
+    assert q is not None and "marine" in said and "messerschmitt" in said
+    assert (q, said) == trial.air_trade(12, {"marine": 6, "messerschmitt": 1})
+
+
 def test_the_fleet_is_not_steered_under_his_fighters(monkeypatch):
     """Trial 48, 10:10 and 16:28: the fleet holds further back, toward
     the massing place, while the picture of the spot shows a fight the

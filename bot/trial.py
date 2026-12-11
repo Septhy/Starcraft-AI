@@ -1865,7 +1865,7 @@ SCREEN_PAD = 28                # screen pixels round the men a box is drawn
 
 
 CHECK_EVERY = 4                # in a hit, every fourth box is looked at (and the
-                               # first of each view): what it took sizes the next
+                               # first of each view): what it took is counted
 VIEW_LEAST = 8                 # men in a view, in a hit's later passes: fewer
                                # are left for the next hit
 
@@ -1875,7 +1875,7 @@ def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
     """One view of a hit, the boxes planned on the game screen (the
     repository owner): our men are found on the screen, every box mapped
     out round them, back to front, before any is drawn; then each is drawn,
-    what it took read, and sent. Box sizes follow what the boxes took.
+    what it took read, and sent (each box planned for st.screen_per_box men).
     Men left behind by a full box are taken by the hit's next sweep.
     Returns (orders, boxes drawn so far)."""
     orders = 0
@@ -4606,8 +4606,8 @@ def fleet_guard(io, mapdata, st):
 def steer_trade(st, mapdata, spot, pic):
     """The trade at a spot the fleet would be sent to with the army, read
     off the picture taken of that spot: (what he would lose for what we
-    would, in words), or (None, "") when the picture shows nothing of
-    his there that shoots at aircraft, or is no whole screen.
+    would, in words), or (None, "") when the picture shows no aircraft
+    of his, or is no whole screen.
 
     Trial 48: with the army, the fleet was sent by a plain move to the
     middle of our troops, and before the order only the patches of his
@@ -4622,8 +4622,12 @@ def steer_trade(st, mapdata, spot, pic):
     His fighters and Battlecruisers count wherever the picture shows
     them: they fly, the picture reaches 13 tiles to each side of the
     spot, and the fleet is sent there to stay until the next look, 8 s
-    later at the soonest. His men count within their reach of the spot,
-    as in the dogfight. His turrets and bunkers are left out: the place
+    later at the soonest. With them, his men within their reach of the
+    spot count too, as in the dogfight. His men alone are left to the
+    count of three to a Scout, as before: the fleet is sent over our
+    own troops, who are fighting those men, and the simulation, which
+    sets the fleet alone against them, would hold twelve Scouts back
+    from six marines. His turrets and bunkers are left out: the place
     the fleet is sent to is pushed out of their reach as before
     (off_guns)."""
     if pic is None or tuple(getattr(pic, "size", ())) != tuple(live.SCREEN):
@@ -4633,12 +4637,12 @@ def steer_trade(st, mapdata, spot, pic):
     lamps = own_buildings_on_screen(cam)
     seen = foes.read(pic, lamps, ship_skip=lamps + wrecks_on_view(
         mapdata, live.view_after_click(*click)))
+    if not seen.fighters and not seen.ships:
+        return None, ""                 # (his men alone: the old count)
     theirs = enemy_at(seen, (), None, mapdata, live.on_screen(spot[0], spot[1], cam))
     for kind, n in (("messerschmitt", seen.fighters), ("battlecruiser", seen.ships)):
         if n:
             theirs[kind] = n
-    if not theirs:
-        return None, ""
     return air_trade(fleet_scouts(st), theirs)
 
 
@@ -4647,8 +4651,8 @@ def steer_fleet(io, watch, mapdata, st, picture):
 
     It hangs over the middle of our troops at the front, never ahead of
     them. Where there are more than three enemy (marines, mostly) to one
-    Scout round that point, or the trade there is not ours (steer_trade:
-    his fighters, mostly), it holds further back over our army, toward
+    Scout round that point, or his aircraft are there and the trade is
+    not ours (steer_trade), it holds further back over our army, toward
     the mass. Once the hit begins to fade (half its men gone) the fleet
     is pulled back to its spot to wait for the next hit."""
     if st.fleet_task is not None:
