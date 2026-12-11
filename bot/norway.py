@@ -338,6 +338,12 @@ class State:
                                         # came home (came_full: not those)
         self.turned_back = False        # the last drop came home with its men on purpose
         self.go_tried = -1e9
+        self.front_waited = None        # the word that waits for Russia's front (said once)
+        self.russia_seen = []           # looks at Russia's brown on the minimap: (when, pixels)
+        self.at_front = False           # the drop was sent to Russia's front (judge_drop)
+        self.drop_front = False         # the drop is aimed at Russia's front, and follows it
+        self.front_looked = -1e9        # when the front was last looked for in flight
+        self.ashore = None              # the men put down: [where, toward, when, looks left]
         self.men_aboard = False         # men were sent aboard since the last drop
         self.field_seats = {}           # the seats seen taken in each Dropship at the
                                         # field (with the men sent in since), by its tile
@@ -346,6 +352,8 @@ class State:
         self.cycle, self.cycle_at, self.cycle_far = "home", -1e9, 0.0
         self.drop_sent = 0              # Dropships that flew on the last drop
         self.drop_stayed = 0            # and those on the key that stayed home
+        self.home_known = 0             # of them, those whose tiles at the field
+                                        # were known when the others came home
         # the drop's reflexes (phase 3c): where it unloads, the city it is
         # for, how many flew, the most counted on the key in flight and of
         # them those still flying; where and when they set off; the key of
@@ -3597,14 +3605,36 @@ ALLY_COLOURS = ("brown", "teal", "purple")
 FRONT_CITY = {"east": "Berlin 1000", "balks": "Romania 300"}
 RUSSIA = [5]
 GO_DELAY = 25                  # seconds after "gone east" before the Dropships
-                               # leave: Russia's men must reach the front first.
+                               # may leave (Russia's men reach the front first).
                                # Counted from when the line was written, not from
                                # when the bot got round to it (the owner, 11
-                               # December 2026: "Yes.")
+                               # December 2026: "Yes."). Since trial 74 the word
+                               # waits besides until Russia's army is seen
+                               # meeting his (launch); in trial 74 the armies
+                               # met 53 s after the word was heard
 GO_STALE = 150                 # seconds after which a word not acted on lapses
-FRONT_MEN = 10                 # of Russia's minimap pixels nearest the city: the front
+FRONT_MEN = 10                 # of Russia's army's minimap pixels that stand by
+                               # his, nearest the city: its foremost men (a unit
+                               # is drawn about three pixels across: ten are more
+                               # than one unit)
 FRONT_REACH = 60               # tiles from the city within which they count
-FRONT_BACK = 2                 # tiles behind that front the drop goes
+FRONT_MEET = 8                 # tiles between a pixel of Russia's army and one of
+                               # his for the two to be meeting: what a man sees
+                               # (DROP_SIGHT), a little over what he shoots; a
+                               # pixel is 0.9 tiles. On trial 74's minimap 6
+                               # tiles found its small party of 12:40 only now
+                               # and then, 10 found it all the time, and the
+                               # big attack of 11:08 alike with any of them (a
+                               # proposal, 11 December 2026)
+FRONT_AHEAD = 2                # tiles in front of Russia's foremost men the drop
+                               # comes down, toward his, and no farther than
+                               # halfway to them (the owner, 11 December 2026:
+                               # "in front of Russia's men"; how far in front
+                               # is a proposal: the strong players' landings
+                               # with Russia were 1 to 7 tiles from a building
+                               # of his)
+FRONT_RETRY = 3                # seconds between looks for Russia's front while a
+                               # word of Russia's waits for it
 DROP_SPEED = 4.0               # tiles a second a Dropship flies
 UNLOAD_TIME = 14               # seconds to put eight men down
 TRAIN_EVERY = 20               # seconds between rounds of marines
@@ -3751,38 +3781,149 @@ def to_land(point, toward):
     return tuple(toward), int(d) + 1
 
 
-def drop_point(watch, picture, mapdata, city):
-    """Where the Dropships unload for an attack on `city` (tile point):
-    just behind the foremost of Russia's troops on the way to it, beside
-    the enemy but among our allies; the city itself if none of Russia's
-    are anywhere near. Always on land: trial 70's drop for "gone east"
-    was aimed at tile (115, 67), in the sea north of Konigsberg (the ten
-    of Russia's pixels nearest Berlin were its planes over the Baltic);
-    the nine Dropships hovered there and came home full. Only what of
-    Russia's stands on land is its front, and a point that falls in the
-    sea is moved toward the city until it is ashore."""
+ARMY_LOOK_EVERY = 5.0          # seconds between the looks kept of Russia's brown
+ARMY_STILL = 45.0              # seconds of looks kept: a pixel brown in most of
+                               # them is something of Russia's that stands
+ARMY_STILL_LOOKS = 6           # looks needed before anything is called standing
+ARMY_STILL_SHARE = 0.8         # of the looks kept (not all: the view's rectangle
+                               # hides a pixel now and then). On trial 74's
+                               # minimap the big attack lost 1 to 10 of its 150
+                               # to 230 pixels by his to this, and the small
+                               # party that stood five tiles from Berlin's edge
+                               # for 40 s was all of it standing (proposals,
+                               # 11 December 2026)
+
+
+def russia_noted(st, watch, picture, now):
+    """One look at Russia's brown on the minimap kept, every
+    ARMY_LOOK_EVERY seconds, for telling what of it stands (russia_still).
+    A picture that shows none of it (black, or the minimap covered) is
+    not kept."""
+    if watch is None or picture is None or \
+            (st.russia_seen and now - st.russia_seen[-1][0] < ARMY_LOOK_EVERY):
+        return
+    try:
+        raw = frozenset(watch.russia(picture) if hasattr(watch, "russia")
+                        else watch.others(picture, RUSSIA))
+    except Exception:
+        return
+    if raw:
+        st.russia_seen.append((now, raw))
+    while st.russia_seen and now - st.russia_seen[0][0] > ARMY_STILL:
+        st.russia_seen.pop(0)
+
+
+def russia_still(st, now):
+    """The minimap pixels where something of Russia's has stood through
+    the looks kept (brown in ARMY_STILL_SHARE of those of the last
+    ARMY_STILL seconds): buildings it has put up since the start, and men
+    who guard a place (at the start of a game its men by its border
+    bunkers stand within sight of his: no attack). Its army on the march
+    or in a fight does not keep a pixel that long. Empty until
+    ARMY_STILL_LOOKS looks are held."""
+    looks = [px for t, px in st.russia_seen if now - t <= ARMY_STILL]
+    if len(looks) < ARMY_STILL_LOOKS:
+        return frozenset()
+    import collections
+    count = collections.Counter(p for px in looks for p in px)
+    return frozenset(p for p, n in count.items() if n >= ARMY_STILL_SHARE * len(looks))
+
+
+def russia_army(watch, picture, mapdata, still=()):
+    """Russia's army on the minimap, as tile points: its own brown (read
+    strictly: the land's grey-brown fits a loose read, trial 69), less
+    the buildings the map gives it (bunkers, depots, turrets: brown on
+    the minimap as its men are; trial 74's drop for "gone east" went to
+    the ten such pixels nearest Berlin, a bunker of Russia's 40 tiles
+    from the fight), only where it stands in a block (a unit is drawn
+    about three pixels across; a pixel alone or a line a pixel thin is
+    the edge of another colour's patch in a blurred picture), and only
+    on land (trial 70: its planes over the Baltic). `still`: the pixels
+    where something of Russia's has stood through the last looks
+    (russia_still): what it has built since the start and men who guard
+    a place are no army either."""
+    if watch is None or picture is None:
+        return []
+    raw = set(watch.russia(picture) if hasattr(watch, "russia")
+              else watch.others(picture, RUSSIA))
+    own = trial.slot_building_pixels(mapdata, RUSSIA)
+    out = []
+    for c, r in raw:
+        if (c, r) in own or (c, r) in still:
+            continue
+        if not any(all((c + a + i, r + b + j) in raw for i in (0, 1) for j in (0, 1))
+                   for a in (-1, 0) for b in (-1, 0)):
+            continue
+        x, y = live.from_drawn(c, r)
+        if on_land(x / T, y / T, reach=1, need=0.5):
+            out.append((x / T, y / T))
+    return out
+
+
+def his_on_minimap(watch, picture, mapdata):
+    """Everything of his the minimap shows, units and buildings (Russia's
+    army attacks both), the beacons left out: tile points."""
+    if watch is None or picture is None or not hasattr(watch, "others"):
+        return []
+    px = set(watch.others(picture, trial.HOSTILE)) - trial.beacon_pixels(mapdata)
+    return [(x / T, y / T) for x, y in (live.from_drawn(c, r) for c, r in px)]
+
+
+def front_at(watch, picture, mapdata, city, still=()):
+    """Where Russia's army is attacking on the way to `city`: (Russia's
+    foremost men there, his that they meet, how many of its army's
+    pixels stand by his), tile points; (None, None, 0) if its army is not
+    seen meeting his (`still`: what of Russia's stands, russia_still, is
+    left out). Its army's pixels within FRONT_MEET tiles of his colour
+    and FRONT_REACH of the city are the fight; the FRONT_MEN of
+    them nearest the city are its foremost men (their middle, by the
+    median: a stray pixel does not move it), and the middle of his
+    pixels nearest each of those is what they meet. The minimap notices
+    where the fight is; it counts no men (the owner, 4 December 2026)."""
+    import numpy as np
     c = trial.place(mapdata, city)
     cx, cy = c["x"] / T, c["y"] / T
-    theirs = []
-    if watch is not None and picture is not None:
-        # (Russia's own brown: taken loosely, the land on the minimap fits
-        # it too, and trial 69's drop for Berlin went to Denmark)
-        for p in (watch.russia(picture) if hasattr(watch, "russia")
-                  else watch.others(picture, RUSSIA)):
-            x, y = live.from_drawn(*p)
-            d = ((x / T - cx) ** 2 + (y / T - cy) ** 2) ** 0.5
-            if d <= FRONT_REACH and on_land(x / T, y / T, reach=1, need=0.5):
-                theirs.append((d, x / T, y / T))
-    if len(theirs) < FRONT_MEN:
-        return (cx, cy), 0
-    front = sorted(theirs)[:FRONT_MEN]
-    fx = sum(p[1] for p in front) / len(front)
-    fy = sum(p[2] for p in front) / len(front)
-    d = ((fx - cx) ** 2 + (fy - cy) ** 2) ** 0.5 or 1.0
-    back = min(FRONT_BACK, d)
-    point, _ = to_land((fx + (fx - cx) / d * back, fy + (fy - cy) / d * back),
-                       (cx, cy))
-    return point, len(theirs)
+    ours = [p for p in russia_army(watch, picture, mapdata, still)
+            if (p[0] - cx) ** 2 + (p[1] - cy) ** 2 <= FRONT_REACH ** 2]
+    his = [p for p in his_on_minimap(watch, picture, mapdata)
+           if (p[0] - cx) ** 2 + (p[1] - cy) ** 2 <= (FRONT_REACH + FRONT_MEET) ** 2]
+    if len(ours) < FRONT_MEN or not his:
+        return None, None, 0
+    a, h = np.array(ours, dtype=float), np.array(his, dtype=float)
+    d = ((a[:, None, :] - h[None, :, :]) ** 2).sum(axis=2)
+    meets = np.nonzero(d.min(axis=1) <= FRONT_MEET ** 2)[0]
+    if len(meets) < FRONT_MEN:
+        return None, None, 0
+    order = sorted(meets.tolist(), key=lambda i: ((a[i, 0] - cx) ** 2 + (a[i, 1] - cy) ** 2,
+                                                  a[i, 0], a[i, 1]))[:FRONT_MEN]
+    front = a[order]
+    met = h[d[order].argmin(axis=1)]
+    return ((float(np.median(front[:, 0])), float(np.median(front[:, 1]))),
+            (float(np.median(met[:, 0])), float(np.median(met[:, 1]))), int(len(meets)))
+
+
+def drop_point(watch, picture, mapdata, city, still=()):
+    """Where the Dropships unload for an attack on `city` (tile point),
+    and how many of Russia's army's pixels stand by his there (0: its
+    army is not seen meeting his, and the point is the city itself). The
+    owner, 11 December 2026, after trial 74: the drop comes down "in
+    front of Russia's men", where its army is attacking, not by its
+    standing buildings and not behind its units. So: FRONT_AHEAD tiles on
+    from Russia's foremost men toward his that they meet (front_at), and
+    no farther than halfway to them: between the two lines, on the
+    enemy's side of Russia's. Always on land (trial 70: a point in the
+    sea north of Konigsberg, and the nine Dropships hovered there and
+    came home full): a point that falls in the sea is taken back toward
+    Russia's men."""
+    c = trial.place(mapdata, city)
+    front, met, seen = front_at(watch, picture, mapdata, city, still)
+    if not seen:
+        return (c["x"] / T, c["y"] / T), 0
+    gap = ((met[0] - front[0]) ** 2 + (met[1] - front[1]) ** 2) ** 0.5
+    k = min(FRONT_AHEAD, gap / 2) / gap if gap > 0 else 0.0
+    point, _ = to_land((front[0] + (met[0] - front[0]) * k,
+                        front[1] + (met[1] - front[1]) * k), front)
+    return point, seen
 
 
 DROP_GROUND = 20               # his ground units in the drop zone: too many (the
@@ -3960,6 +4101,40 @@ def zone_words(zone):
             f"{unread_words(zone)}")
 
 
+DROP_FLEET = 4                 # of his Battlecruisers seen in a look at the drop
+                               # zone: "a lot" (the owner, 11 December 2026; the
+                               # number is a proposal: four are a third of the
+                               # twelve one key holds, and one or two are met at
+                               # any front)
+DROP_FLEET_GROUND = 3          # of his men and tanks seen with them at the most
+                               # for the fleet to have "no supporting ground
+                               # units" (one or two may be misread, as with
+                               # DROP_ALLIES_SEEN; a proposal)
+
+
+def fleet_under(zone, oslo=False):
+    """The tile point just underneath his Battlecruisers as a look at the
+    drop zone shows them, if they are an opening: DROP_FLEET of them or
+    more with no more than DROP_FLEET_GROUND of his men and tanks seen
+    there (the owner, 11 December 2026: "a lot of Red Battlecruisers but
+    with no supporting ground units ... only if the opportunity provides
+    itself"; marines shoot up, his ships do not shoot well down). The
+    middle of the ships seen. At Oslo any one of his Battleships is what
+    the drop is for (the owner's Oslo rule stands): under the one nearest
+    the drop point, whatever stands below. None if there is no such
+    opening."""
+    if zone is None or not zone.ships:
+        return None
+    if oslo:
+        bx, by = zone.ships[0]          # (the one nearest the drop point)
+    elif len(zone.ships) >= DROP_FLEET and zone.men + zone.tanks <= DROP_FLEET_GROUND:
+        bx = sum(p[0] for p in zone.ships) / len(zone.ships)
+        by = sum(p[1] for p in zone.ships) / len(zone.ships)
+    else:
+        return None
+    return zone.view[0] + bx / live.TILE_PX, zone.view[1] + by / live.TILE_PX
+
+
 def judge_drop(io, mapdata, st, point, city, start=None):
     """The owner's rules for the drop zone, as the camera sees it: under
     Germany's Battlecruisers if there are any; not among many of his
@@ -3974,13 +4149,26 @@ def judge_drop(io, mapdata, st, point, city, start=None):
     counted it before misread both drop zones it was shown (trial 69:
     three of Norway's own men as Firebats; trial 70: Russia's men as his)
     and held an ordered drop 6.5 s. Returns the point to use and a word
-    for the log; the look is the drop's first (st.zone_look)."""
+    for the log; the look is the drop's first (st.zone_look). Since 11
+    December 2026 (the owner, after trial 74): his Battlecruisers move the
+    drop only where they are an opening (fleet_under: many, with no
+    ground units under them; at Oslo any, as before), and that comes
+    first; and a drop at Russia's front (st.at_front, set by launch) is
+    not moved back for his ground troops, since back from there is behind
+    Russia's men: the landing's trade still makes the Dropships wait
+    short of it."""
     zone = zone_look(io, st, mapdata, point, label="drop-zone", keep=True)
     st.zone_look = zone
     if zone is None:
         return point, "not looked at"
     said = zone_words(zone)
-    if zone.men + zone.tanks >= DROP_GROUND:
+    word = made_for(st)
+    under = fleet_under(zone, oslo=bool(word) and word[2] == "oslo")
+    if under is not None and zone.men + zone.tanks < DROP_GROUND:
+        return under, said + (": under a Battlecruiser" if len(zone.ships) < DROP_FLEET
+                              else f": under his {len(zone.ships)} Battlecruisers, "
+                                   f"no ground units with them")
+    if zone.men + zone.tanks >= DROP_GROUND and not st.at_front:
         c = trial.place(mapdata, city)
         cx, cy = c["x"] / T, c["y"] / T
         d = ((point[0] - cx) ** 2 + (point[1] - cy) ** 2) ** 0.5
@@ -4001,10 +4189,6 @@ def judge_drop(io, mapdata, st, point, city, start=None):
                 point[1] + (start[1] - point[1]) / s * k)
         return back, (said + f": too many under it, {k:.0f} tiles back toward where "
                       f"they set off from (the drop point is the city's own place)")
-    if zone.ships:
-        bx, by = zone.ships[0]          # (the one nearest the drop point)
-        under = (zone.view[0] + bx / live.TILE_PX, zone.view[1] + by / live.TILE_PX)
-        return under, said + ": under a Battlecruiser"
     return point, said
 
 
@@ -4154,21 +4338,29 @@ def launch(io, watch, mapdata, st, picture):
     ordered drop 6.5 s). If the rule gives another point and no order
     follows (ashore it is the same place, the Dropships cannot be
     selected), the line says the drop stays where it was sent (STAYS).
-    False if nobody could be sent (nobody is aboard yet)."""
+    False if nobody could be sent (nobody is aboard yet). None, with
+    nothing done, if the word is Russia's ("gone east", "gone balks") and
+    its army is not seen meeting his yet: the drop is for the front where
+    Russia attacks, and there is none yet (trial 74: Russia's army was
+    still 60 tiles east when the Dropships left, and they unloaded by a
+    bunker of Russia's on the way). An ally's order names its city: with
+    no front seen near it, the drop goes on the city."""
     city = st.go[0]
     c = trial.place(mapdata, city)
     home = (c["x"] / T, c["y"] / T)
     word = made_for(st)
     # (Oslo's: where our allies fight his Battleships, in Oslo itself; not
-    # behind Russia's front on its way there; a drop made again for Oslo
-    # too)
+    # at Russia's front on its way there; a drop made again for Oslo too)
     (px, py), seen = (home, 0) if word[2] == "oslo" else \
-        drop_point(watch, picture, mapdata, city)
+        drop_point(watch, picture, mapdata, city, russia_still(st, io.now()))
+    if not seen and word[2] in RUSSIA_WORDS:
+        return None
     sent, n, start = unload_at(io, st, px, py)
     if not sent:
         return False
     held = io.now() - st.drop_key_at <= 1.0     # (those sent still selected)
     st.zone_look = None
+    st.at_front = bool(seen)
     (qx, qy), zone = judge_drop(io, mapdata, st, (px, py), city, start=start)
     ruled = (qx, qy) != (px, py)        # (the rule gave another point)
     (qx, qy), moved = to_land((qx, qy), home)
@@ -4223,14 +4415,19 @@ def launch(io, watch, mapdata, st, picture):
     st.russia_gone = 0
     st.unread_said = set(getattr(st.zone_look, "unread", None) or ())  # (said below)
     st.hold_at, st.hold_from, st.wait_until, st.turned_back = None, None, None, False
+    # (a drop at Russia's front follows it while it flies, follow_front;
+    # not one the look's rule aimed elsewhere, under his Battlecruisers)
+    st.drop_front, st.front_looked = bool(seen) and not ruled, io.now()
+    st.ashore = None
     # (a drop made again, once, for the word before: not again after it)
     again = st.go[2] == "again"
     st.last_go, st.redrop = (st.last_go if again and st.last_go else st.go), again
     io.log(f"norway: drop {st.drops}: {n} loaded Dropships fly to "
            f"unload at {px:.0f}, {py:.0f} for {city} ({st.go[2]}; "
-           + (f"just behind Russia's front, {seen} of its pixels near"
+           + (f"in front of Russia's men, {seen} of its army's pixels within "
+              f"{FRONT_MEET} tiles of his"
               if seen else "on the city" if word[2] == "oslo" else
-              "no Russian troops seen near: on the city")
+              "Russia's army not seen meeting his near: on the city")
            + f"; the drop zone: {zone})")
     st.go = None
     return True
@@ -4834,6 +5031,147 @@ def drop_reflexes(io, st, mapdata):
     return st.drop_reflexes
 
 
+FRONT_LOOK_EVERY = 3.0         # seconds between looks for Russia's front while
+                               # the Dropships fly to it (a new aim costs the
+                               # hands about half a second: the selection, U and
+                               # a click)
+FRONT_MOVED = 5.0              # tiles the front must have moved from the drop
+                               # point for a new aim (on trial 74's minimap the
+                               # foremost of a standing fight shifts 2 to 4
+                               # tiles from look to look; its advance on Berlin
+                               # was 14 tiles in the 20 s a flight takes)
+FRONT_AIM_LAST = 2.0           # seconds before they are over the drop point
+                               # after which they are not aimed again (an order
+                               # given over it cuts the unload short)
+
+
+def follow_front(io, watch, mapdata, st, picture):
+    """A drop aimed at Russia's front follows it while it flies: the fight
+    moves on in the 15 to 25 s a flight takes (trial 74: the men of the
+    third and fourth drops came down where Russia's men had been when the
+    Dropships left, 8 to 14 tiles behind them by then). Every
+    FRONT_LOOK_EVERY seconds the front is looked for on the turn's own
+    picture of the minimap; where the drop point it gives (drop_point) is
+    FRONT_MOVED tiles or more from the one they fly to, they are aimed
+    again (Unload there), and the flight is reckoned from where they are.
+    While they wait for an opening the drop point alone moves with the
+    front (no order: they land there when the opening comes). A look
+    that finds no front changes nothing: whether Russia's attack has gone
+    is the camera's to say (the reflex above). True if aimed again."""
+    if not st.drop_front or picture is None or not st.last_go:
+        return False
+    now = io.now()
+    if now - st.front_looked < FRONT_LOOK_EVERY:
+        return False
+    st.front_looked = now
+    if st.cycle == "out" and now >= st.drop_arrive - FRONT_AIM_LAST:
+        return False
+    russia_noted(st, watch, picture, now)
+    (qx, qy), seen = drop_point(watch, picture, mapdata, st.last_go[0],
+                                russia_still(st, now))
+    far = ((qx - st.drop_at[0]) ** 2 + (qy - st.drop_at[1]) ** 2) ** 0.5
+    if not seen or far < FRONT_MOVED:
+        return False
+    said = (f"norway: drop {st.drops}: Russia's front has moved {far:.0f} tiles, to "
+            f"{qx:.0f}, {qy:.0f} ({seen} of its army's pixels within {FRONT_MEET} "
+            f"tiles of his)")
+    if st.cycle == "hold":
+        st.drop_at = (qx, qy)
+        st.zone_looked, st.zone_good = -1e9, 0
+        io.log(said + ": the drop point moves with it while the Dropships wait")
+        return False
+    here = where_flying(st, io.now())
+    took = unload_flight(io, st, qx, qy)
+    clear_modes(io)
+    st.drop_key_at = -1e9
+    if not took:
+        io.log(said + ": the Dropships could not be aimed again ("
+               + ("not selected" if took is None else "no Unload") + ")")
+        return False
+    st.drop_at, st.drop_from, st.drop_sent_at = (qx, qy), here, io.now()
+    st.drop_arrive = io.now() + ((qx - here[0]) ** 2 + (qy - here[1]) ** 2) ** 0.5 / DROP_SPEED
+    st.cycle_at = st.drop_arrive + UNLOAD_TIME
+    st.cycle_far = ((qx - DROP_RALLY[0]) ** 2 + (qy - DROP_RALLY[1]) ** 2) ** 0.5
+    # (the next look at the zone is at the new point, and what the looks
+    # at the old one counted toward a sign counts no more)
+    st.zone_looked, st.zone_bad, st.russia_gone = -1e9, 0, 0
+    io.log(said + ": the Dropships are aimed there")
+    return True
+
+
+ASHORE_LOOKS = 2               # looks at the landing for our men at the most (a
+                               # box takes twelve, and a crowd hides men: one
+                               # more look once those ordered have walked off)
+ASHORE_AGAIN = 4.0             # seconds between the two looks
+ASHORE_BOXES = 8               # boxes in one look at the most (seven Dropships
+                               # put down 56 men; a box takes about ten)
+ASHORE_NEAR = 4.0              # tiles from the city's place within which the
+                               # landing is the city itself: nothing to walk to
+ASHORE_REACH = 25              # tiles from the landing within which the nearest
+                               # of his on the minimap is gone for instead
+
+
+def ashore_toward(st, watch, mapdata, picture):
+    """Where the men put down attack on to (tile point): the city the drop
+    was for (the general direction of the enemy, and where Russia's army
+    is going); if they came down on the city itself, the nearest of his
+    units or buildings the minimap shows within ASHORE_REACH tiles. None
+    if neither."""
+    (px, py), city = st.ashore[0], st.ashore[1]
+    if city is not None and (city[0] - px) ** 2 + (city[1] - py) ** 2 > ASHORE_NEAR ** 2:
+        return city
+    his = [p for p in his_on_minimap(watch, picture, mapdata)
+           if (p[0] - px) ** 2 + (p[1] - py) ** 2 <= ASHORE_REACH ** 2]
+    if not his:
+        return None
+    return min(his, key=lambda p: ((p[0] - px) ** 2 + (p[1] - py) ** 2, p))
+
+
+def ashore_step(io, st, watch, mapdata, picture):
+    """The men a drop put down are sent on, attacking, toward the enemy
+    (the owner, 11 December 2026, after trial 74: the men of all three
+    drops stood where they were put until the game ended; the strong
+    players attack-move theirs 2 to 15 tiles on within some 8 s of the
+    unload). They are on no key: the landing is looked at, our men are
+    boxed where they are seen (as the call to the field does), of each
+    box only those who fight on foot are kept, and those attack-move
+    (A and a click on the minimap) to ashore_toward. Once when the
+    Dropships are sent home, and once more ASHORE_AGAIN seconds on if
+    that look left men unordered (a full box, more boxes than one look
+    draws, or none seen yet)."""
+    (px, py), _, _, looks = st.ashore
+    to = ashore_toward(st, watch, mapdata, picture)
+    if to is None:
+        io.log(f"norway: the men put down at {px:.0f}, {py:.0f} stay there: they are "
+               f"on the city, and none of his shows near on the minimap")
+        st.ashore = None
+        return 0
+    clear_modes(io)
+    view = look(io, px, py)
+    pic = io.shot("ashore", keep=False)
+    if window_closed(io, pic, st):
+        pic = io.shot("ashore", keep=False)
+    men = our_men(st, pic, view)
+    boxes = boxes_for(men)
+    sent, more = 0, len(boxes) > ASHORE_BOXES or not men
+    for box in boxes[:ASHORE_BOXES]:
+        shown = boxed(io, box)
+        more = more or live.frames_shown(shown) >= KEY_HOLDS
+        n, _ = take_boarders(io, alone=True, pic=shown)
+        if n:
+            io.key("a")                 # (attack-move, the target on the minimap
+            io.sleep(0.04)              # as the Unload's was)
+            io.click(*live.mm_point(*to))
+            io.sleep(0.04)
+            sent += n
+    clear_modes(io)
+    io.log(f"norway: the men put down at {px:.0f}, {py:.0f}: {len(men)} of ours seen "
+           f"there, {sent} sent on, attacking, toward {to[0]:.0f}, {to[1]:.0f}")
+    st.ashore = [st.ashore[0], st.ashore[1], io.now() + ASHORE_AGAIN, looks - 1] \
+        if more and looks > 1 else None
+    return sent
+
+
 def drop_reflex_step(io, watch, mapdata, st, picture):
     """The drop's reflexes, once a turn of the main loop while the
     Dropships fly out (until they should be over the drop point) or wait
@@ -4843,6 +5181,7 @@ def drop_reflex_step(io, watch, mapdata, st, picture):
     one); none once the Dropships are over the drop point."""
     if st.cycle not in ("out", "hold") or st.drop_at is None:
         return None
+    follow_front(io, watch, mapdata, st, picture)
     arrive = st.drop_arrive if st.drop_arrive > 0 else st.cycle_at - UNLOAD_TIME
     now = io.now()
     zone = None
@@ -4871,10 +5210,24 @@ def cycle_step(io, watch, mapdata, st, picture):
     """One step of the cycle's flying: out on the word, home after the
     unload, then loading again."""
     now = io.now()
+    russia_noted(st, watch, picture, now)
+    if st.ashore is not None and now >= st.ashore[2]:
+        ashore_step(io, st, watch, mapdata, picture)
     if st.drop_key is None or not st.drop_count:
         return
     if st.cycle == "home":
-        if st.go is None and st.came_full >= CAME_FULL and st.last_go and \
+        # (those found full: more than stayed at home when the others flew.
+        # Trial 74: seven flew and unloaded; of the three left at the field
+        # with 14 men sent aboard just before, two were found full after,
+        # and that was taken for a drop that had not unloaded: one more
+        # Dropship went out "again")
+        # (merged, 11 December 2026: those that stayed are known by their
+        # tiles at the field where the loading saw them, st.home_given, and
+        # are not counted at all; only for those it did not see there is
+        # the count raised. Raised by every one that stayed, an order that
+        # went with eight of twelve could never be made again)
+        unknown = max(0, st.drop_stayed - st.home_known)
+        if st.go is None and st.came_full >= CAME_FULL + unknown and st.last_go and \
                 not st.redrop and not st.turned_back and \
                 (st.last_go[2] != "oslo" or oslo_attacked(st) and not oslo_kept_out(st, now)):
             # (trial 70: the nine came home with every man still aboard;
@@ -4888,6 +5241,9 @@ def cycle_step(io, watch, mapdata, st, picture):
             return
         city, when, why = st.go
         if now - when > GO_STALE:
+            if st.front_waited == st.go:
+                io.log(f"norway: the word for {city} lapses: Russia's army was not "
+                       f"seen meeting his near it in {GO_STALE} s; nobody flew")
             st.go = None
             return
         if why == "again" and oslo_filling(st, now):
@@ -4923,7 +5279,16 @@ def cycle_step(io, watch, mapdata, st, picture):
                        f"for {fewest} (the Dropships did not come back)")
             return
         st.go_tried = now
-        if not launch(io, watch, mapdata, st, picture):
+        sent = launch(io, watch, mapdata, st, picture)
+        if sent is None:
+            # (Russia's word, and no front yet: looked for again shortly,
+            # with no input spent; the work at home goes on meanwhile)
+            st.go_tried = now - GO_RETRY + FRONT_RETRY
+            if st.front_waited != st.go:
+                st.front_waited = st.go
+                io.log(f"norway: the word for {city} waits: Russia's army is not "
+                       f"seen meeting his near it yet (the drop is for its front)")
+        elif not sent:
             io.log(f"norway: the word for {city} stands, but nobody is "
                    f"aboard a Dropship yet")
     elif st.cycle == "out" and now >= st.cycle_at:
@@ -4935,6 +5300,12 @@ def cycle_step(io, watch, mapdata, st, picture):
             io.sleep(0.05)
         st.cycle, st.cycle_at = "back", now + st.cycle_far / DROP_SPEED
         io.log("norway: the Dropships fly home to Finland")
+        # (the men are down and the Dropships sent home: the men attack on,
+        # toward the enemy; the owner, 11 December 2026. Not at Oslo, where
+        # they came down under his Battleships and fight where they stand)
+        if st.drop_at is not None and st.last_go and st.last_go[2] != "oslo":
+            st.ashore = [st.drop_at, st.drop_home, io.now(), ASHORE_LOOKS]
+            ashore_step(io, st, watch, mapdata, picture)
     elif st.cycle == "hold" and now >= st.cycle_at:
         # no opening while they waited: home with the men aboard (and not
         # sent again for this word: the next word is the next opening)
@@ -4953,6 +5324,7 @@ def cycle_step(io, watch, mapdata, st, picture):
         # stayed there, men sent into some of them: found full now, they
         # are not Dropships that came home loaded. came_full)
         st.home_given = list(st.field_seats) if st.drop_stayed else []
+        st.home_known = len(st.home_given)  # (of those that stayed: known by tile)
         st.field_seats = {}
         st.load_idle = 0
         st.drop_skip = set()

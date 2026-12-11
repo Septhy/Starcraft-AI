@@ -227,6 +227,9 @@ def test_the_log_gives_the_fights_the_keys_and_the_drops_in_the_recorder_s_time(
                        "too many under it, 6 tiles back toward where they set off from (the "
                        "drop point is the city's own place); the drop stays where it was "
                        "sent: the Dropships could not be selected)\n"
+                       "   8.90  norway: drop 5: 3 loaded Dropships fly to unload at 129, 91 "
+                       "for Berlin 1000 (gone east; in front of Russia's men, 16 of its "
+                       "army's pixels within 8 tiles of his; the drop zone: ...)\n"
                        "   9.00  chat [someone] key 9\n")
     os.makedirs(tmp_path / "r1")
     (tmp_path / "r1" / "log.txt").write_text(log)
@@ -239,12 +242,14 @@ def test_the_log_gives_the_fights_the_keys_and_the_drops_in_the_recorder_s_time(
     # (the first drop was on the city; the second was aimed again after the
     # bot's look, six tiles back: its point is the new one)
     assert f["drops"] == [
-        (8.00 - ahead, 3, 100, 89, "5", "Berlin 1000", "gone east", False, None, True),
-        (8.50 - ahead, 3, 139, 91, "5", "Berlin 1000", "order", True, 6, False),
+        (8.00 - ahead, 3, 100, 89, "5", "Berlin 1000", "gone east", False, None, True, False),
+        (8.50 - ahead, 3, 139, 91, "5", "Berlin 1000", "order", True, 6, False, False),
         # (the rule's word says a move, and the line that none was made:
         # the drop stays where it was sent, and no move is read)
-        (8.70 - ahead, 3, 133, 91, "5", "Berlin 1000", "order", False, None, False),
-        (8.80 - ahead, 3, 90, 54, "5", "Oslo 1000", "oslo", False, None, True)]
+        (8.70 - ahead, 3, 133, 91, "5", "Berlin 1000", "order", False, None, False, False),
+        (8.80 - ahead, 3, 90, 54, "5", "Oslo 1000", "oslo", False, None, True, False),
+        # (sent to Russia's front: the zone's rule moves no such drop back)
+        (8.90 - ahead, 3, 129, 91, "5", "Berlin 1000", "gone east", False, None, False, True)]
     assert bench.DROP_STAYS == norway.STAYS and "aimed again" not in norway.STAYS
     assert not any("chat" in x or x == "key 9" for _, x in f["inputs"])
     # what the panel shows: the fleet key after an order; a target click is
@@ -544,8 +549,9 @@ def test_the_look_made_at_launch_aims_the_drop_again_by_the_code_s_own_rule(tmp_
                                                                               monkeypatch):
     """The owner's rules for the drop zone (norway.judge_drop) on the look
     made at launch: DROP_GROUND or more of his men and tanks under the drop
-    point move it DROP_SHIFT tiles back, away from the city; a Battlecruiser
-    there moves it under the ship. The bench says where the code under test
+    point move it DROP_SHIFT tiles back, away from the city; his
+    Battlecruisers there, DROP_FLEET or more with no ground units, move it
+    under them (one alone does not). The bench says where the code under test
     would have aimed them again, reckons the flight to the new point and
     judges it on the pictures with it in their middle only. Code without
     the rule (or with another judge_drop) aims nothing."""
@@ -578,10 +584,18 @@ def test_the_look_made_at_launch_aims_the_drop_again_by_the_code_s_own_rule(tmp_
     view[0], men[0] = (lambda i: view_at(133, 91)), []
     ships[0] = [(norway.FREE_MIDDLE[0] + 3 * live.TILE_PX, norway.FREE_MIDDLE[1], 1)]
     said, _ = drop_probe(path)
+    assert len(eyes(said)) == 1         # (one, with nothing said of ground units: no opening)
+    # his fleet with no ground units under it, its middle three tiles east
+    # of the drop point: under it (the pictures of the old point have the
+    # new one near their middle: looks)
+    ships[0] = [(norway.FREE_MIDDLE[0] + (1.5 + k) * live.TILE_PX, norway.FREE_MIDDLE[1], 1)
+                for k in range(norway.DROP_FLEET)]
+    said, _ = drop_probe(path)
     assert eyes(said)[1:] == [
-        (1.5, "the drop zone at 133, 91: aimed again to 136, 91 (under a Battlecruiser)"),
-        (3.5, "the drop zone at 136, 91: 0 of his men, 0 tanks, 1 Battlecruisers, 0 fighters; "
-              "0 of Russia's men and 0 of the UK's seen")]
+        (1.5, f"the drop zone at 133, 91: aimed again to 136, 91 (under his "
+              f"{norway.DROP_FLEET} Battlecruisers, no ground units with them)"),
+        (3.5, f"the drop zone at 136, 91: 0 of his men, 0 tanks, {norway.DROP_FLEET} "
+              f"Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the UK's seen")]
     # code with another judge_drop, or none
     men[0], ships[0] = MEN, []
     monkeypatch.setattr(norway, "judge_drop", lambda watch, picture: ((0, 0), "elsewhere"))

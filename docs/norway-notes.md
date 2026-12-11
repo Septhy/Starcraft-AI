@@ -4334,3 +4334,201 @@ Dropships, between two boxes), if it can be obeyed at once, ends that
 turn there (`cut_here`). As noted with it: the mines' turn, the
 Finland attack and the Oslo jobs have no cut point, and a word read
 then is taken in when that turn ends.
+
+## Trial 74 (11 December 2026): the drop at Russia's front
+
+Build eebb92e, 13 min 32 s. The owner: on "gone east" Norway "dropped at
+brown's bunker - it should had dropped at the front where brown's army
+was attacking red"; on "@N drop Berlin", "not sure why it dropped behind
+browns units"; and once the Dropships are sent home Norway "needs to
+order attack move its dropped army in the general direction towards the
+enemy". Then, on the rule as built (land safe, just behind Russia's
+men): "No that should not be the rule. it should generally be infront of
+Russia's men or if norway sees that there a lot of Red Battlecruiers
+wbut ith no supporting ground units then it should drop just underneath
+red's Battlecruiser fleet (only if the opporunity provides itself)."
+
+### What the recording shows
+
+Read off the log and the recorder's minimap (a look every 5 to 10 s from
+10:10 to 13:30) and the frames of the three landings.
+
+- **Drop 2, "gone east" (heard 10:13, written 10:09; sent 10:38; seven
+  Dropships, unload at 135, 72).** Established: when the Dropships left,
+  Russia's army was one brown mass at tiles 162 to 191, 60 to 85, some
+  60 tiles east of Berlin, and none of it stood near any of his. The
+  code took the ten of Russia's pixels nearest Berlin within 60 tiles of
+  it, any brown: they were the bunker the map gives Russia at 134, 69
+  and part of the next at 140, 79 (the line's "273 of its pixels near"
+  are mostly buildings: Russia's 88 start buildings are brown on the
+  minimap as its men are, and only the land's grey-brown was ever
+  filtered out). The frame at 11:00 shows the seven Dropships over a
+  building of Russia's with two bunkers by it. Russia's army met his 30
+  s after the Dropships left, at about 118 to 125, 82 to 90 (first seen
+  11:06 to 11:08), 20 tiles south-west of the men, and fought on to
+  Berlin's eastern edge (100 to 106, 84 to 92) until about 12:25.
+- **Did drop 2 unload? Yes.** The minimap shows our colour at 135, 72
+  from 11:08 to the last frame (13:30), after the Dropships were home
+  (11:18). The log's "came home still loaded: the last drop did not
+  unload" at 11:33 was wrong: three Dropships had stayed at the field
+  with room, 14 men were sent aboard them at 10:37, a second before the
+  seven left, and two of those three were found full at 11:25 and 11:32.
+  Every Dropship found full within 40 s of the return counted, whichever
+  it was.
+- **Drop 3, "again" (11:35, one Dropship, unload at 117, 88).** A drop
+  that should not have been made. The ten pixels nearest Berlin were
+  then Russia's army (the look saw 44 of its men), and the point was two
+  tiles behind them. By the time the men were down (about 12:10) the
+  fight was at 101 to 104, 89 to 91: the eight men stood 13 to 16 tiles
+  behind it, and stayed.
+- **Drop 4, "@N drop Berlin" (heard 12:40, sent 12:43, one Dropship,
+  unload at 107, 83).** Russia's big attack was dead by 12:25. What was
+  left by Berlin was a party of a few units at 104 to 106, 84 to 88,
+  five tiles from his at 99, 87, which had stood there about 40 s. The
+  point was again two tiles behind the ten pixels nearest Berlin: behind
+  that party, as the owner saw. The frame of the landing (13:18) shows
+  the Dropship unloading with none of Russia's in the view, two of his
+  fighters at its western edge, and the eight men of drop 3 ten tiles
+  east.
+- **After.** At the last frame our colour stands at all three drop
+  points: none of the 72 men was given an order after he was put down.
+
+So: the first landing was by a bunker because buildings counted as men
+and nothing asked whether Russia's army had met his; the other two were
+"just behind Russia's front" by the rule as built (two tiles back from
+its foremost pixels), aimed once at the send and never again in the 20 s
+of flight.
+
+### What the replays show
+
+Seven games as Norway by two of the three players the owner named, among
+the replays already read (the third has no game as Norway there). A
+replay holds orders, not where units stood: Russia's army is taken from
+where Russia's player sent it (his attack-moves of the minute before,
+within 40 tiles), his from the buildings the map gives Germany and
+Italy.
+
+- 25 landings were made with Russia (nine or more of its attack-moves
+  near in the minute before). In Europe they came down 1 to 7 tiles from
+  a building of his (a bunker, a depot, a Command Center), 23 to 49
+  tiles from the nearest building of Russia's, and 3 to 30 tiles
+  (middle value 13) short of where Russia had sent its army: at his
+  edge, on Russia's way in. Several times at the same places: the German
+  invasion area east of Berlin (118 to 120, 90 to 93), Capital City 7,
+  the Italian draft and Hungary beyond Serbia. None by a building of
+  Russia's except one at Odessa, where the fight was.
+- After 16 of the 25 the landed men were attack-moved: other units
+  selected (up to twelve at a time, three or four selections running),
+  A and a point 2 to 17 tiles from the landing (middle value 7), the
+  first 2 to 24 s after the last Unload (middle value 8 s). After the
+  other nine they were right-clicked on (a move, or an attack on what
+  was clicked).
+
+Only where a drop goes and what the men do after is taken from them.
+
+### What was built
+
+- **Russia's army on the minimap** (`russia_army`): its brown read
+  strictly, less the buildings the map gives it (`slot_building_pixels`),
+  only in blocks of two by two pixels (a blurred picture draws a thin
+  brown line along his red: the recorder's frames had 170 such pixels at
+  Berlin), only on land, and less what has stood: a pixel brown in 80%
+  of the looks kept over the last 45 s, one every 5 s (`russia_noted`,
+  `russia_still`), is a building put up since or men guarding a place
+  (on the first picture of trial 69, Russia's men by the bunker at 134,
+  69 stand within sight of his from the start). How sure: the map's
+  buildings are certain; the rest is the minimap's colour, good to a
+  pixel (0.9 tiles). Not told apart: its planes over land, and an army
+  that stands in one place by his for 45 s or more (sieged tanks), which
+  counts as standing.
+- **The front** (`front_at`): the army's pixels within 8 tiles of his
+  colour (units and buildings, the beacons left out) and 60 of the city.
+  The ten of them nearest the city are Russia's foremost men; the
+  nearest of his to each are what they meet. Fewer than ten: no front.
+- **The drop point** (`drop_point`): two tiles on from Russia's foremost
+  men toward his, no farther than halfway, on land. On trial 74's
+  minimap: none from 10:13 to 11:04; 123, 88 at 11:06; 108, 82 at
+  11:20; 111, 93 when drop 3 left (the bot: 117, 88); 104, 85 at the
+  order (the bot: 107, 83), or none once that party counts as standing.
+- **Russia's word waits for the front** (`launch`, `cycle_step`): "gone
+  east" and "gone balks" send nobody while Russia's army is not seen
+  meeting his; it is looked for every 3 s with no input spent, the work
+  at home goes on, and after 150 s the word lapses with a line in the
+  log. The 25 s after the word stand as they were (in trial 74 the
+  armies met 53 s after it was heard). **If Russia's army cannot
+  be found, nobody flies for Russia's word.** An ally's order names its
+  city: with no front within 60 tiles of it the drop goes on the city,
+  as before.
+- **The front is followed in flight** (`follow_front`): every 3 s; moved
+  5 tiles or more, the Dropships are aimed again (Unload at the new
+  point) until 2 s before they are over it. While they wait for an
+  opening the drop point moves with the front.
+- **Under his Battlecruisers** (`fleet_under`): four or more seen in the
+  look at the drop zone with three or fewer of his men and tanks: under
+  the middle of the ships. Fewer, or with ground units: not moved. At
+  Oslo any one, as before.
+- **The men put down attack on** (`ashore_step`): when the Dropships are
+  sent home the landing is looked at, our men are boxed where they are
+  seen, of each box those who fight on foot are kept (`take_boarders`:
+  a Dropship still unloading is dropped from it), and they attack-move
+  to the city the drop was for; put down on the city itself, to the
+  nearest of his on the minimap within 25 tiles, or they stay and the
+  log says so. One more look 4 s on if a box came back full or nobody
+  was seen yet. They are known to be down by the reckoning as before
+  (over the drop point, then 14 s). Not at Oslo.
+- **"Did not unload"** now needs more Dropships found full than stayed
+  at home.
+
+Kept of the earlier safety: the look at the drop zone with the camera
+and the landing's trade (the Dropships wait short of the drop point, 12
+tiles from his men and out of every gun's reach, when the trade is not
+ours, land at an opening, go home after 90 s); the turn back when
+Dropships are lost on the way; the turn home with the men aboard when
+Russia's attack at the drop point has gone; never on the sea; the Oslo
+rule. Dropped, because they put the men behind Russia's: the two tiles
+back from its foremost men, and at Russia's front the move six tiles
+back when twenty of his men and tanks are under the drop point (a drop
+on a city is still moved back). Changed: one Battlecruiser alone no
+longer moves a drop (the owner: "a lot", "no supporting ground units").
+
+The numbers are proposals: 8 tiles for meeting (`FRONT_MEET`), 2 tiles
+in front (`FRONT_AHEAD`), 3 s and 5 tiles for following
+(`FRONT_LOOK_EVERY`, `FRONT_MOVED`), 45 s and 80% for standing
+(`ARMY_STILL`, `ARMY_STILL_SHARE`), four Battlecruisers and three ground
+units (`DROP_FLEET`, `DROP_FLEET_GROUND`), 25 tiles and two looks for
+the men ashore (`ASHORE_REACH`, `ASHORE_LOOKS`).
+
+Tests (`tests/test_norway_trial74.py`): three pictures of trial 74's
+minimap (the bunker brown and no army, no front at 10:39; the drop point
+between Russia's foremost men and his at 11:08 and at the order) and one
+of the fourth landing (our men seen and boxed in both places); in the
+simulated game the word that waits and lapses, an order on the city, no
+move back at the front, the fleet, the flight that follows the front,
+what stands, the men's attack-move, and the Dropships found full at
+home. The bench reads "in front of Russia's men" off a drop's line and
+tells the zone's rule so. Run over the 35 recordings held against
+eebb92e it lists no change: it tries the signs on the way and the
+zone's rule on the drops that were flown, and neither moved; it does not
+work out the drop point, which is new, so the minimap pictures above
+are that rule's only test on real pictures. The whole suite: 825 pass.
+
+### Untried live, and questions for the owner
+
+- None of it has been played. Least sure: the men's attack-move (the
+  boxes are drawn by eye at a landing where Russia's men and his are on
+  the screen too), and how often the front's point jumps between two
+  groups from look to look (seen on the recording: 108, 82 and 122, 85
+  four seconds apart), each jump a new aim.
+- Under a fleet the landing's trade still decides, by the owner's
+  scoring: sixteen men under four Battlecruisers is no trade of ours,
+  and the Dropships wait. Should a fleet with no ground units be landed
+  under whatever the trade says?
+- Russia's word now waits for the fight to begin, so the men land about
+  20 s into it (the flight). The strong players fly along with Russia's
+  army. Should the Dropships set off with the army and hold over it?
+- The men attack-move to the city named. Should it be only as far as
+  the nearest of his, or queued on to a second point as Russia's hit to
+  the Balkans is?
+- Is four "a lot" of Battlecruisers?
+- An army that stands by his for 45 s counts as standing. Is that right
+  for Russia's sieged tanks?
