@@ -4640,9 +4640,10 @@ aimed under the ships and wait; Italy's or Spain's colour there, no
 opening. On the real picture of 10:39 the head of Russia's army is in
 its mass 60 tiles east of Berlin, not by the bunker. The whole suite:
 880 pass, no pin moved. The bench over the 35 recordings against
-0f822cf lists no change: no recorded drop had four of his
-Battlecruisers at its zone, and the bench does not fly with Russia's
-army (it reads the drops that were flown).
+0f822cf lists no change: on the drops that were flown the fleet's
+rule answers as it did before, and the bench does not fly with
+Russia's army (it reads the drops that were flown), so it says nothing
+of that.
 
 Untried live, all of it. Least sure: what the minimap shows as Russia's
 army on the march in a live game (the still pixels are learnt from
