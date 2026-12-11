@@ -160,7 +160,7 @@ def test_an_order_with_no_front_near_goes_on_the_city_and_russia_s_word_lapses(m
     assert any("Russia's army not seen meeting his near: on the city" in l for l in w.lines)
     assert not st.drop_front and not st.at_front
     w, st = cycle_world(monkeypatch)
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
     tried = 0
     while st.go is not None:
         before = st.go_tried
@@ -169,7 +169,7 @@ def test_an_order_with_no_front_near_goes_on_the_city_and_russia_s_word_lapses(m
         assert not norway.go_ready(w, st) or st.go is None     # (the work at home goes on)
         w.sleep(1.0)
     assert not w.orders and st.cycle == "home"
-    assert tried >= norway.GO_STALE / norway.FRONT_RETRY - 2   # looked for every few seconds
+    assert tried >= (norway.GO_STALE - norway.GO_DELAY) / norway.FRONT_RETRY - 2   # looked for every few seconds
     assert sum("waits: Russia's army is not seen meeting his" in l for l in w.lines) == 1
     assert sum("lapses: Russia's army was not seen meeting his" in l for l in w.lines) == 1
 
@@ -187,7 +187,7 @@ def test_a_drop_at_russia_s_front_is_not_moved_back_for_his_ground_troops(monkey
     point, _ = norway.drop_point(allies, "pic", m, BERLIN)
     put(w, m, "his", point, norway.DROP_GROUND)
     put(w, m, "brown", point, 30)
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and st.drop_at == point and st.at_front and st.drop_front
     line = next(l for l in w.lines if "fly to unload" in l)
@@ -248,7 +248,7 @@ def test_what_of_russia_s_stands_by_his_for_long_is_not_its_attack(monkeypatch):
     still = norway.russia_still(st, w.t)
     assert still == allies.px
     assert norway.drop_point(allies, "pic", m, BERLIN, still)[1] == 0
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert not w.orders and st.cycle == "home"          # the word waits
     allies.px |= px(FRONT)                              # its army arrives by Warsaw,
@@ -370,7 +370,7 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     berlin = trial.place(m, BERLIN)
     w, st = cycle_world(monkeypatch)
     allies = Allies(FRONT, HIS_BY_WARSAW)
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and not any(u["inside"] for u in w.units)
     assert not [o for o in w.orders if o[0] == "attack"]
@@ -424,7 +424,7 @@ def test_men_put_down_on_the_city_go_for_the_nearest_of_his_or_stay(monkeypatch)
     # none of ours seen at the landing yet: one more look, a little later
     w, st = cycle_world(monkeypatch)
     allies = Allies(FRONT, HIS_BY_WARSAW)
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     for u in w.units[3:19]:
         u["inside"] = True                              # (still coming down)

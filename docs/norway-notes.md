@@ -3628,7 +3628,7 @@ Read off the log and the recorder's minimap (a look every 5 to 10 s from
   that should not have been made. The ten pixels nearest Berlin were
   then Russia's army (the look saw 44 of its men), and the point was two
   tiles behind them. By the time the men were down (about 12:10) the
-  fight was at 103 to 106, 88 to 91: the eight men stood 12 to 14 tiles
+  fight was at 101 to 104, 89 to 91: the eight men stood 13 to 16 tiles
   behind it, and stayed.
 - **Drop 4, "@N drop Berlin" (heard 12:40, sent 12:43, one Dropship,
   unload at 107, 83).** Russia's big attack was dead by 12:25. What was
@@ -3703,7 +3703,8 @@ Only where a drop goes and what the men do after is taken from them.
   east" and "gone balks" send nobody while Russia's army is not seen
   meeting his; it is looked for every 3 s with no input spent, the work
   at home goes on, and after 150 s the word lapses with a line in the
-  log. The fixed 25 s after the word are gone. **If Russia's army cannot
+  log. The 25 s after the word stand as they were (in trial 74 the
+  armies met 53 s after it was heard). **If Russia's army cannot
   be found, nobody flies for Russia's word.** An ally's order names its
   city: with no front within 60 tiles of it the drop goes on the city,
   as before.

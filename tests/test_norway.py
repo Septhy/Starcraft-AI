@@ -2741,7 +2741,7 @@ def test_on_the_word_the_dropships_unload_in_front_of_russia_s_men_and_come_home
     front = [(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
     mass = [(160 + (i % 6), 76 + (i // 6)) for i in range(30)]
     allies = Allies(front + mass)
-    st.go = ("Berlin 1000", w.t, "gone east")
+    st.go = ("Berlin 1000", w.t - norway.GO_DELAY, "gone east")
     for _ in range(3):                                  # none of his near them yet:
         norway.cycle_step(w, allies, m, st, "pic")      # the word waits, no input spent
         w.sleep(norway.GO_RETRY)

@@ -3585,12 +3585,13 @@ GONE = re.compile(r"\bgone\s+(east|balks)\b(?!\s+in\b)", re.I)
 ALLY_COLOURS = ("brown", "teal", "purple")
 FRONT_CITY = {"east": "Berlin 1000", "balks": "Romania 300"}
 RUSSIA = [5]
-GO_DELAY = 0                   # seconds after "gone east" before the Dropships
-                               # may leave. It was 25, so that Russia's men
-                               # reached the front first; since trial 74 the
-                               # word waits until its army is seen meeting his
-                               # (launch), however long that takes, and when
-                               # the fight is already on nothing is waited for
+GO_DELAY = 25                  # seconds after "gone east" before the Dropships
+                               # may leave (Russia's men reach the front first).
+                               # Since trial 74 the word waits besides until
+                               # Russia's army is seen meeting his (launch);
+                               # the 25 s are kept as they were: `go_ready`
+                               # reads them, and in trial 74 the armies met
+                               # 53 s after the word was heard
 GO_STALE = 150                 # seconds after which a word not acted on lapses
 FRONT_MEN = 10                 # of Russia's army's minimap pixels that stand by
                                # his, nearest the city: its foremost men (a unit
