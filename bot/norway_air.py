@@ -950,8 +950,8 @@ def ping_step(io, st, mapdata, a, picture, now):
         a.ping = None
         st.answers.append(("air", "no ping"))
         io.log("norway air: no ping seen on the minimap")
-    else:
-        a.next = now                    # (looked for at every pass)
+    # (else it is looked for again at the next pass, by the job's own
+    # test: no turn is taken for it)
 
 
 def heard_word(io, mapdata, st, said, name, clock):
