@@ -4638,7 +4638,11 @@ the last flies home; under four ships with sixteen aboard to eight of
 his they land though the trade is against it; one to one they are not
 aimed under the ships and wait; Italy's or Spain's colour there, no
 opening. On the real picture of 10:39 the head of Russia's army is in
-its mass 60 tiles east of Berlin, not by the bunker.
+its mass 60 tiles east of Berlin, not by the bunker. The whole suite:
+880 pass, no pin moved. The bench over the 35 recordings against
+0f822cf lists no change: no recorded drop had four of his
+Battlecruisers at its zone, and the bench does not fly with Russia's
+army (it reads the drops that were flown).
 
 Untried live, all of it. Least sure: what the minimap shows as Russia's
 army on the march in a live game (the still pixels are learnt from
