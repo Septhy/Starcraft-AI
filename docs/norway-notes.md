@@ -2147,8 +2147,10 @@ Dropships for Oslo.
     Dropship on the key is full, or 60 s have gone with some full;
     then they go to Oslo at once, to its middle (and under a
     Battlecruiser if the drop zone's first look sees one there, the
-    drop zone's own rule). Another word (Russia's "gone east") waits
-    while they are filled and is then set aside. The allies read
+    drop zone's own rule). Another word (Russia's "gone east") waited
+    while they were filled and was then set aside; since the owner's
+    answer of 5 December 2026 an ally's word goes first (below, "The
+    owner's answers", 6). The allies read
     "Norway: Battlecruisers at Oslo; our Dropships come full."
   - *Germany's Battleships at Oslo, none of our allies there*: the
     defence is held and no Dropship flies to Oslo; the loading goes
@@ -2171,7 +2173,8 @@ Dropships for Oslo.
 
 Tested in the simulated game: Battlecruisers and the UK's units at
 Oslo (nobody walks, the Dropships filled while the loading otherwise
-waits, all twelve to Oslo, Russia's word heard meanwhile set aside);
+waits, all twelve to Oslo; Russia's word heard meanwhile was set
+aside then, and goes first now);
 Battlecruisers alone (nobody walks or flies, the loading goes on);
 Battlecruisers alone and then the UK's units (filled within two
 looks); the Battlecruisers gone (the men walk, the loaded drop at
@@ -3722,7 +3725,93 @@ word is waiting is answer 6.)
 aside. Should Russia's word go first?" The owner: "Russia word should
 go first."
 
-Not built yet.
+**Built.** An ally's word to go (`ALLY_WORDS`: Russia's "gone east" and
+"gone balks", and an "@N drop <city>") is no longer held back or set
+aside while the Dropships are filled for Oslo (`word_waiting`,
+`_oslo_drop_due`, `_oslo_drop`, `cycle_step`):
+
+- While the word waits for its time (Russia's goes 25 s after its line
+  was written, so that its hit is on its way) the filling goes on, and
+  no word for Oslo is given, also if every Dropship is full by then.
+  The log says once "the word for Berlin 1000 (gone east) goes first:
+  the Dropships go there with what is loaded, and to Oslo after".
+- At its time the drop cycle sends them where the word says with what
+  is loaded, as step 7b.2 has it; an order goes at once, and the
+  Dropships still being filled stay at the field.
+- Home again, the enemy still at our buildings by Oslo and his
+  Battleships and our allies still believed there: "the Dropships are
+  home from the word that went first: Oslo is taken up again". They
+  are filled afresh (the 60 s count from then) and drop at Oslo, once
+  in the attack as before.
+- With none of his Battleships seen (walk and drop) a waiting word
+  went first already, and still does.
+
+A drop made again (the Dropships came home still loaded) is no ally's
+word: it waits while they are filled for Oslo and is set aside when
+they go there, as it was built ("the drop made again for Berlin 1000
+waits: the Dropships are filled for Oslo"). An order that waits for
+four Dropships (the row "the Dropships did not come back") holds Oslo
+back with it until it lapses, 150 s after it was written; with fewer
+than four on the key Oslo is little helped either way.
+
+Tested in the simulated game: "gone east" heard while they are filled
+(no word for Oslo though all twelve are full 20 s before its time, the
+twelve fly for Berlin 25 to 33 s after the word, home again Oslo is
+taken up, filled afresh with the men made meanwhile, twelve drop at
+Oslo); an order while they are filled (off within 5 s with the nine
+or so that are loaded, Oslo taken up again; three that came home with
+their men are a drop made again, which waits and is set aside for
+Oslo).
+
+For the owner: a drop for Russia's word that came home still loaded,
+while his Battleships are at Oslo: made again first, or Oslo first?
+Built: Oslo first, as it was.
+
+#### Found on the way: Dropships filled at home taken for a drop that did not unload
+
+The rule of trial 70 (two Dropships found full within 40 s of a
+homecoming: the drop did not unload, and is made again once) counted
+every Dropship found full in that time. Two kinds were counted that
+had not come home loaded:
+
+- those that men were sent into after the homecoming: men walk in in
+  2.5 s and a Dropship is read again after that, so with men waiting
+  at the field two are full well inside the 40 s;
+- those that stayed at the field when the full ones flew (an order
+  goes at once with what is loaded), the men sent into them before
+  then aboard.
+
+Either way whatever was full flew back to the city of the last word,
+with no word from an ally: in the simulated game six to eleven
+Dropships, about 15 s after the homecoming. It was found when a drop
+that had unloaded was first loaded again in the simulated game (the
+World's Dropships could not be loaded a second time until now: its
+unload did not free their seats). No game held shows it: the three
+homecomings held are older than the rule, and one of them is the drop
+that had not unloaded.
+
+Now only a Dropship that flew, and that nobody was sent into since it
+came home, is counted (`st.home_given`: the tiles of those that stood
+at the field with room when the others flew, and of those given men
+within the 40 s; a Dropship is known again by its tile, within 0.7 of
+a tile, as the loading knows it). What this can miss: a Dropship that
+came home loaded and came to rest within 0.7 tiles of one of those. Two
+are needed, and a drop that did not unload brings most home loaded.
+Tested in the simulated game: an order obeyed with eight of twelve, the
+four that stayed full, forty men waiting at the homecoming: nine or
+more found full within 40 s, none counted, no drop made again; and
+three that came home with their men, while men are sent into the
+others beside them: counted, and the drop made again.
+
+Seen in the same work, and left as it is: the count of the Dropships'
+key (`gather_dropships`) is read a fixed 0.2 s after its key, not once
+the panel shows the key. In the simulated game with the screen 0.2 s
+late it once read the one Dropship picked alone a moment before as the
+whole key ("1 Dropships out", and the row "the Dropships did not come
+back" believed). No game held shows a count that dips and comes back
+(ten games, about forty counts), so the wait seems to be enough in the
+game; the new long tests run with the screen 0.15 s late for this
+reason.
 
 ### 7. With the enemy at Murmansk the new Starport is built at home
 

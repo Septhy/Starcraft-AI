@@ -1146,6 +1146,8 @@ class World:
                 self.orders.append(("unload", tuple(self.sel), (tx, ty)))
                 for j in self.sel:              # there at once, everyone out
                     self.units[j].update(x=tx + 1.0, y=ty + 1.0, cargo=0)
+                    self.units[j].pop("seats", None)    # (and its seats free again:
+                    self.units[j].pop("aboard", None)   # it can be loaded once more)
                 for u in self.units:
                     if u["inside"]:
                         u.update(inside=False, x=tx + 1.0, y=ty + 1.0)
@@ -8503,6 +8505,93 @@ def said_when(w, start):
     return next(t for t, l in w.said_at if l.startswith(start))
 
 
+def more_men(w, n):
+    """`n` more marines at the loading field (made while the Dropships
+    were out)."""
+    fx, fy = norway.HOME_FIELD
+    for i in range(n):
+        w.units.append(dict(kind="marine", x=fx - 7 + 0.55 * (i % 14),
+                            y=fy - 2.2 + 0.6 * (i // 14), busy=0.0, inside=False))
+
+
+def to_their_places(w):
+    """The twelve Dropships back at their places by the rally point. In
+    the World what flies comes to rest on the very point it was sent to,
+    all on one; in the game Dropships sent home do not."""
+    rx, ry = norway.DROP_RALLY
+    for i in range(12):
+        w.units[i].update(x=rx + 1.3 * (i % 4), y=ry - 1.5 + 1.2 * (i // 4))
+
+
+def passes_till(io, st, ctx, done, most):
+    """The opening's loop until `done()` says so, `most` seconds at most."""
+    while io.now() < most and not done():
+        ctx.picture = io.shot("watch", keep=False)
+        st.jobs.one_pass(ctx)
+        io.sleep(0.5)
+    assert done(), f"not within {most} s"
+
+
+LATE = 0.15     # seconds the screen answers late in the long games below. Not
+                # the 0.2 s of the home world: the count of the Dropships' key
+                # (gather_dropships) is read a fixed 0.2 s after its key, and
+                # in a world late by just that much the last digit of the
+                # clock's sum decides which selection it sees (one Dropship,
+                # picked alone a moment before, was read as the whole key).
+                # No game held shows a count that dips so.
+
+
+def test_dropships_filled_at_home_are_not_taken_for_a_drop_that_did_not_unload(monkeypatch):
+    """Dropships found full just after a homecoming say the drop did not
+    unload, and it is made again (trial 70). Not those that stayed at the
+    field when the full ones flew (an order goes at once with what is
+    loaded), the men sent into them before then aboard; and not those men
+    were sent into after the homecoming, which with men waiting at the
+    field are full within seconds. Both were counted, and whatever was
+    full flew back to the city of the last word with no word given."""
+    w, st, io, ctx = home_world(monkeypatch, 1e9)       # (nobody comes to our buildings)
+    w.lag = LATE
+    passes(io, st, ctx, 20.0)
+    st.go = ("Berlin 1000", w.t, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 40.0)
+    assert 2 <= st.drop_flew < 12                       # with what was loaded
+    stayed = [u for u in w.units[:12] if u.get("cargo")]
+    assert len([u for u in stayed if u["cargo"] == 8]) >= norway.CAME_FULL
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 120.0)
+    to_their_places(w)
+    more_men(w, 40)                                     # made meanwhile
+    home = st.home_at
+    passes(io, st, ctx, home + norway.CAME_FULL_WITHIN)
+    assert st.sent_full >= norway.CAME_FULL + len(stayed)   # (found full in that time:
+    assert st.came_full == 0 and st.go is None              # those that stayed, and more)
+    passes(io, st, ctx, home + 60.0)
+    assert not any("came home still loaded" in l for l in w.lines)
+    assert len([l for l in w.lines if l.startswith("norway: drop ")]) == 1
+
+
+def test_dropships_that_came_home_with_their_men_are_found_so_while_others_are_filled(monkeypatch):
+    """The drop that did not unload is still known: Dropships that flew,
+    found full at their first reading after the homecoming, while men are
+    sent into the others beside them."""
+    w, st, io, ctx = home_world(monkeypatch, 1e9)
+    w.lag = LATE
+    passes(io, st, ctx, 45.0)                           # (every Dropship full by then)
+    st.go = ("Berlin 1000", w.t, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 60.0)
+    assert st.drop_flew == 12
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 140.0)
+    to_their_places(w)
+    for u in w.units[:3]:                               # (the World's unload puts everyone
+        u.update(cargo=8, seats=8)                      # down: three kept their men)
+    more_men(w, 24)
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + norway.CAME_FULL_WITHIN)
+    assert "norway: the Dropships came home still loaded: the last drop did not unload; " \
+        "they go again for Berlin 1000" in w.lines
+    drops = [l for l in w.lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and "for Berlin 1000 (again;" in drops[1]
+
+
 def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_oslo(monkeypatch):
     """Step 7b.4, the owner (4 December 2026): "If Norway notices that Red
     Battlecruisers are in Oslo, fully load the drops (however it must make
@@ -8511,11 +8600,8 @@ def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_osl
     Battlecruisers there and the UK's units with them: nobody walks into
     them (the defence is held), the loading goes on for Oslo (it waits
     while he is at home otherwise) until every Dropship is full, and then
-    they drop at Oslo. Russia's word heard meanwhile waits while they are
-    filled, and is set aside for Oslo."""
+    they drop at Oslo."""
     w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
-    passes(io, st, ctx, 26.0)
-    st.go = ("Berlin 1000", w.t, "gone east")       # (heard while they are filled)
     passes(io, st, ctx, 70.0)
     lines = w.lines
     assert not [o for o in w.orders if o[0] == "attack"]          # nobody walks
@@ -8534,15 +8620,98 @@ def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_osl
     assert [t for t in w.boardings.at if believed < t < go]
     assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
         ["norway: the Dropships go to Oslo (every Dropship full)"]
-    # Russia's word waited, and was set aside for Oslo
-    assert "norway: the word for Berlin 1000 waits: the Dropships are filled for Oslo" in lines
-    assert "norway: the word for Berlin 1000 (gone east) is set aside" in lines
-    assert said_when(w, "norway: the word for Berlin 1000 waits") < go
+    assert not [l for l in lines if "goes first" in l or "is set aside" in l]
     drops = [l for l in lines if l.startswith("norway: drop ")]
     assert len(drops) == 1 and drops[0].startswith(
         "norway: drop 1: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
         "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
     assert st.russia_most == 6 and st.last_go[2] == "oslo"
+
+
+def test_russia_s_word_goes_first_while_the_dropships_are_filled_for_oslo(monkeypatch):
+    """The owner, 5 December 2026, asked whether Russia's word should go
+    first while the Dropships are filled for Oslo (it waited, and was set
+    aside): "Russia word should go first." Russia's "gone east" heard
+    while they are filled: no word for Oslo is given though every
+    Dropship is full before its time has come, the filling goes on
+    meanwhile, and they fly for Russia's word at its time. Home again,
+    his Battleships and our allies still at Oslo: Oslo is taken up again,
+    the Dropships filled afresh with the men made meanwhile, and then
+    they drop at Oslo. The quick filling after the homecoming is not
+    taken for a drop that did not unload."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
+    w.lag = LATE
+    passes(io, st, ctx, 26.0)
+    heard = w.t
+    st.go = ("Berlin 1000", heard, "gone east")     # (heard while they are filled)
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 80.0)
+    lines = w.lines
+    assert "norway: the word for Berlin 1000 (gone east) goes first: the Dropships go " \
+        "there with what is loaded, and to Oslo after" in lines
+    left = said_when(w, "norway: drop 1: 12 loaded Dropships fly to unload at 100, 89 for "
+                        "Berlin 1000 (gone east;")
+    assert norway.GO_DELAY <= left - heard < norway.GO_DELAY + 8
+    full = next(t for t, l in w.said_at if l.endswith("(12 of 12 loaded)"))
+    assert heard < full < left - 10                 # filled on meanwhile: every one full
+    assert not [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")]
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 160.0)
+    to_their_places(w)
+    more_men(w, 96)                                 # made while they were out
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + 90.0)
+    assert said_when(w, "norway: the Dropships are home from the word that went first: "
+                        "Oslo is taken up again") - home < 2.0
+    filled = [l for l in lines if l.startswith(
+        "norway: his Battleships at Oslo and our allies there: the Dropships are filled")]
+    assert len(filled) == 2 and filled[1].endswith("(0 of 12 full)")    # (afresh)
+    assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
+        ["norway: the Dropships go to Oslo (every Dropship full)"]
+    assert said_when(w, "norway: the Dropships go to Oslo (") > home
+    drops = [l for l in lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and drops[1].startswith(
+        "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
+        "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert not [l for l in lines if "came home still loaded" in l or "is set aside" in l
+                or "did not come back" in l]
+
+
+def test_an_ally_s_order_goes_at_once_while_the_dropships_are_filled_for_oslo(monkeypatch):
+    """An ally's "@N drop <city>" given while the Dropships are filled for
+    Oslo goes first as Russia's word does: at once, with what is loaded
+    (those still being filled stay). Home again, Oslo is taken up again.
+    A drop made again is no ally's word: Dropships that came home with
+    their men wait while they are filled for Oslo and go there with the
+    rest, as it was built."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
+    w.lag = LATE
+    passes(io, st, ctx, 26.0)
+    ordered = w.t
+    st.go = ("Berlin 1000", ordered, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 40.0)
+    lines = w.lines
+    assert "norway: the word for Berlin 1000 (order) goes first: the Dropships go " \
+        "there with what is loaded, and to Oslo after" in lines
+    assert said_when(w, "norway: drop 1: ") - ordered < 5.0
+    assert 2 <= st.drop_flew < 12 and "for Berlin 1000 (order;" in \
+        [l for l in lines if l.startswith("norway: drop 1: ")][0]
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 120.0)
+    to_their_places(w)
+    flew = [u for u in w.units[:12] if not u.get("cargo")]
+    for u in flew[:3]:                              # (three of those that flew kept
+        u.update(cargo=8, seats=8)                  # their men: the unload failed them)
+    more_men(w, 96)
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + 90.0)
+    assert "norway: the Dropships are home from the word that went first: Oslo is " \
+        "taken up again" in lines
+    assert "norway: the Dropships came home still loaded: the last drop did not unload; " \
+        "they go again for Berlin 1000" in lines
+    assert "norway: the drop made again for Berlin 1000 waits: the Dropships are filled " \
+        "for Oslo" in lines
+    assert "norway: the word for Berlin 1000 (again) is set aside" in lines
+    drops = [l for l in lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and drops[1].startswith(
+        "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 (oslo;")
 
 
 def test_battlecruisers_at_oslo_and_none_of_our_allies_there_keep_norway_out(monkeypatch):

@@ -866,6 +866,10 @@ Each part with its tests, the bench, and a build:
    out of Oslo and its plan goes on. None: the men walk and the loaded
    Dropships drop at Oslo too. Two rows of the table; the numbers are
    proposals.
+   Since 5 December 2026 an ally's word to go heard meanwhile goes
+   first, also while the Dropships are filled, and Oslo is taken up
+   again when they are home (the owner's answer 6 after step 7b,
+   below).
 5. A lost Barracks, Command Center or Starport rebuilt (11): what the
    map needs for each is checked first (money, a place, an SCV, and
    for the Starport whether a Factory must stand).
@@ -921,7 +925,12 @@ short:
 5. With no Battlecruisers at Oslo the loaded Dropships drop there:
    confirmed as built.
 6. Russia's word goes first while the Dropships are filled for Oslo.
-   Not built yet.
+   Built: an ally's word (Russia's, or an "@N drop") is not set aside;
+   the Dropships go where it says with what is loaded, and Oslo is
+   taken up again when they are home. A drop made again still waits
+   for Oslo. Found on the way and corrected: Dropships filled at home,
+   or left there full when the others flew, were taken for a drop that
+   had not unloaded, and flew back to the last city.
 7. With the enemy at Murmansk the new Starport is built at home with
    its own tower: yes. Not built yet.
 8. A lost Factory is rebuilt, and a new Barracks repaired: yes. Not

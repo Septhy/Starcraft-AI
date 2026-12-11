@@ -324,6 +324,9 @@ class State:
         self.ally_names = set()         # names read in an ally's colour
         self.last_go, self.redrop = None, False   # the last word obeyed; tried again
         self.home_at, self.came_full = -1e9, 0    # home from a drop; found full after
+        self.home_given = []            # the tiles of the Dropships that stayed at the
+                                        # field or were given men just after the others
+                                        # came home (came_full: not those)
         self.turned_back = False        # the last drop came home with its men on purpose
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
@@ -2966,8 +2969,11 @@ def load_step(io, st, watch=None, picture=None):
             io.click(*live.mm_point(*FULL_SPOT), button="right")
             io.sleep(0.05)
             st.sent_full = min(st.sent_full + 1, st.drop_count)
-            if io.now() - st.home_at <= CAME_FULL_WITHIN:
-                st.came_full += 1
+            if io.now() - st.home_at <= CAME_FULL_WITHIN and not any(
+                    abs(t[0] - tile[0]) <= SAME_SHIP and abs(t[1] - tile[1]) <= SAME_SHIP
+                    for t in st.home_given):
+                st.came_full += 1       # (it came home so: it flew, and nobody
+                                        # was sent into it since)
             st.load_orders = 0
             acted = True
             off += 1
@@ -3004,6 +3010,8 @@ def load_step(io, st, watch=None, picture=None):
             io.click(p[0] + dx, p[1] + dy, button="right")
             io.sleep(0.05)
         st.load_memory.append({"tile": tile, "at": io.now(), "sent": count})
+        if io.now() - st.home_at <= CAME_FULL_WITHIN:
+            st.home_given.append(tile)  # (full soon: filled here, not come home so)
         seats_at(st, tile, min(DROP_SEATS - 1, aboard + count))    # (walking in)
         st.drop_boardings += 1
         st.load_orders += 1
@@ -4217,6 +4225,20 @@ def launch(io, watch, mapdata, st, picture):
 
 CAME_FULL = 2                  # Dropships found full just after a drop: it did not unload
 CAME_FULL_WITHIN = 40          # seconds after they are home in which that is judged
+# Only a Dropship that flew, and that nobody was sent into since it came
+# home, is counted (st.home_given: the tiles of the others, a Dropship
+# known again by its tile at the field as the loading knows it: SAME_SHIP).
+# Not one men were sent into after the homecoming: they walk in in
+# BOARD_TIME (2.5 s) and it is read again after that, so with men waiting
+# at the field two are filled well inside the 40 s. And not one that
+# stayed at the field when the full ones flew (an order goes at once with
+# what is loaded), the men sent into it before then aboard. Both were
+# taken for a drop that had not unloaded, and whatever was full flew back
+# to the city of the last word with no word from an ally: seen in the
+# simulated game when a drop that had unloaded was first loaded again
+# there (5 December 2026). No game held shows it: the three homecomings
+# held are older than the rule, one of them the drop that had not unloaded
+# (two found full 5 s after it was home, four in 11 s, no men at the field).
 
 
 def go_ready(io, st):
@@ -4492,7 +4514,10 @@ def before_landing(io, st):
 
 
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
-ATTACK_WATCHED = RUSSIA_WORDS + ("order",)   # the drops that turn home when Russia's
+ALLY_WORDS = RUSSIA_WORDS + ("order",)       # the words an ally gives: Russia's, and
+                               # an "@N drop <city>" (not Oslo's own word, and not
+                               # a drop made again)
+ATTACK_WATCHED = ALLY_WORDS    # the drops that turn home when Russia's
                                # attack at the drop point has gone: those made for
                                # its word, and those an ally orders ("@N drop
                                # <city>": the owner, 5 December 2026, asked whether
@@ -4852,11 +4877,16 @@ def cycle_step(io, watch, mapdata, st, picture):
         if now - when > GO_STALE:
             st.go = None
             return
-        if why != "oslo" and oslo_filling(st, now):
-            if st.go_held != st.go:     # (the Dropships are filled for Oslo: the
-                st.go_held = st.go      # word waits, and lapses if it is old)
-                io.log(f"norway: the word for {city} waits: the Dropships are "
-                       f"filled for Oslo")
+        if why == "again" and oslo_filling(st, now):
+            # (the Dropships are filled for Oslo: a drop made again waits,
+            # and lapses if it is old. An ally's word does not wait: the
+            # owner, 5 December 2026, "Russia word should go first";
+            # until then every word waited here and was set aside.
+            # word_waiting, _oslo_drop)
+            if st.go_held != st.go:
+                st.go_held = st.go
+                io.log(f"norway: the drop made again for {city} waits: the "
+                       f"Dropships are filled for Oslo")
             return
         # an ally's order at once; Russia's "gone east" a little later, so
         # its hit is on its way. With whoever is aboard by then: the count
@@ -4906,6 +4936,10 @@ def cycle_step(io, watch, mapdata, st, picture):
         st.drop_full, st.field_ship = set(), None
         st.sent_full, st.load_memory = 0, []
         st.men_aboard = False
+        # (those that stood at the field with room when the others flew
+        # stayed there, men sent into some of them: found full now, they
+        # are not Dropships that came home loaded. came_full)
+        st.home_given = list(st.field_seats) if st.drop_stayed else []
         st.field_seats = {}
         st.load_idle = 0
         st.drop_skip = set()
@@ -8661,10 +8695,12 @@ def oslo_over(st):
     or has not begun): the last look, when the last was taken and how many
     in this attack, when his Battleships and when our allies' units were
     last seen there, since when the Dropships are filled for Oslo, whether
-    they were sent there in this attack, and the words last written."""
+    they were sent there in this attack, the words last written, and the
+    ally's word last said to go first."""
     st.oslo_look, st.oslo_looked, st.oslo_looks = None, -1e9, 0
     st.oslo_ships_at = st.oslo_allies_at = -1e9
     st.oslo_fill_from, st.oslo_sent, st.oslo_said = None, False, None
+    st.oslo_word = None
 
 
 def oslo_area(mapdata):
@@ -8702,8 +8738,20 @@ def oslo_words(st, now):
         "his Battleships and none of our allies"
 
 
+def word_waiting(st, now):
+    """An ally's word to go that still stands (ALLY_WORDS), not lapsed. It
+    goes before a drop at Oslo (the owner, 5 December 2026, asked whether
+    Russia's word should go first while the Dropships are filled for
+    Oslo: "Russia word should go first"). Not Oslo's own word, and not a
+    drop made again ("again": no ally gave it; it waits while they are
+    filled for Oslo and is set aside when they go there, as it was
+    built)."""
+    go = st.go
+    return go is not None and go[2] in ALLY_WORDS and now - go[1] <= GO_STALE
+
+
 def oslo_filling(st, now):
-    """The Dropships are being filled for Oslo (any other word waits)."""
+    """The Dropships are being filled for Oslo (a drop made again waits)."""
     return oslo_attacked(st) and st.oslo_fill_from is not None and \
         not st.oslo_sent and all(oslo_believed(st, now))
 
@@ -8744,19 +8792,26 @@ def _oslo_drop_due(c):
     Battleships are there and none of our allies': the loading's turn, as
     if Oslo were not attacked (the owner: "Norway would continue normal
     plan"). With none of his Battleships seen, and none sent there yet:
-    they go with whoever is aboard (a word already waiting goes first, as
-    it did)."""
+    they go with whoever is aboard. An ally's word that stands goes first
+    in every case (word_waiting): once it can be obeyed this job gives
+    way to the drop cycle, which sends them where the word says with what
+    is loaded, as a word comes before any other work on the Dropships
+    (_at_home_due); until then they are filled, and not sent to Oslo."""
     st = c.st
     if not (st.extras and st.cycle == "home" and oslo_attacked(st) and st.oslo_looks
             and st.drop_key is not None and st.drop_count):
         return False
-    ships, allies = oslo_believed(st, c.io.now())
+    now = c.io.now()
+    ships, allies = oslo_believed(st, now)
     if ships and not allies:
         return _at_home_due(c)
     if st.oslo_sent:
         return False
     if ships:
-        return True
+        # (an ally's word that can be obeyed now: the drop cycle's turn,
+        # once this job has said that the word goes first)
+        return not (word_waiting(st, now) and go_ready(c.io, st)) or \
+            st.oslo_word is not st.go
     return (st.go is None or st.go[2] == "oslo") and \
         bool(st.sent_full or st.drop_full or st.men_aboard)
 
@@ -8769,7 +8824,12 @@ def _oslo_drop(c):
     then the word to go to Oslo, obeyed at once (the drop's reflexes then
     turn it home if our allies there are gone). While his Battleships are
     there alone, the loading's turn only. With none of his Battleships
-    seen, the word at once, with whoever is aboard."""
+    seen, the word at once, with whoever is aboard. An ally's word that
+    stands is never set aside for Oslo (the owner, 5 December 2026:
+    "Russia word should go first"): while it waits for its time the
+    filling goes on and no word for Oslo is given; the Dropships then go
+    where it says with what is loaded; and when they are home again, the
+    enemy still at Oslo, Oslo is taken up again, filled afresh."""
     io, st = c.io, c.st
     now = io.now()
     ships, allies = oslo_believed(st, now)
@@ -8777,14 +8837,27 @@ def _oslo_drop(c):
     if ships and not allies:
         _at_home(c)                     # (Norway keeps out of Oslo: its plan goes on)
         return
+    if st.oslo_fill_from is not None and st.oslo_fill_from < st.home_at:
+        # (they have flown and come home since the filling began: a word
+        # went first. The filling for Oslo, and its time, begin afresh)
+        st.oslo_fill_from = None
+        io.log("norway: the Dropships are home from the word that went first: "
+               "Oslo is taken up again")
     if ships:
         if st.oslo_fill_from is None:
             st.oslo_fill_from = now
             io.log(f"norway: his Battleships at Oslo and our allies there: the "
                    f"Dropships are filled for Oslo ({loaded} of {st.drop_count} full)")
+        word = st.go if word_waiting(st, now) else None
+        if word is not None and st.oslo_word is not word:
+            st.oslo_word = word         # (said once a word)
+            io.log(f"norway: the word for {word[0]} ({word[2]}) goes first: the "
+                   f"Dropships go there with what is loaded, and to Oslo after")
+        if word is not None and go_ready(io, st):
+            return                      # (the drop cycle sends them, in this pass)
         full = loaded >= st.drop_count
-        if not full and not (now - st.oslo_fill_from >= OSLO_FILL_MOST and
-                             (loaded or st.men_aboard)):
+        if word is not None or (not full and not (
+                now - st.oslo_fill_from >= OSLO_FILL_MOST and (loaded or st.men_aboard))):
             _at_home(c)
             return
         why = "every Dropship full" if full else \
@@ -8792,6 +8865,7 @@ def _oslo_drop(c):
     else:
         why = f"none of his Battleships seen there; {loaded} of {st.drop_count} full"
     if st.go is not None and st.go[2] != "oslo":
+        # (a drop made again, or a word that lapsed while they were filled)
         io.log(f"norway: the word for {st.go[0]} ({st.go[2]}) is set aside")
     st.go, st.oslo_sent = (OSLO, now, "oslo"), True
     io.log(f"norway: the Dropships go to Oslo ({why})")
