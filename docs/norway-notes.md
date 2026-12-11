@@ -4729,6 +4729,39 @@ unchanged; the new job looks again 0.3 s later and picks once more.
    too? Should "@N status" also say how many men are aboard or how
    many marines wait at the field?
 
+## The owner's answers, 11 December 2026 (evening)
+
+Seven questions were put after the build of trial 74's fixes (0f822cf).
+The answers, with the questions in short:
+
+1. Russia's Scouts shot at by a lone gun with nothing to shoot: step
+   back (as kept), or stay? "i don't understand it - just take a note
+   for it later". Open; the step back stays.
+2. Should the Dropships leave with Russia's army and hold over it,
+   instead of waiting at home until it meets his? "Yes, the dropships
+   should leave with the army and hold over it." To build (the drop's
+   own section).
+3. Under a fleet of his Battlecruisers with no ground units the
+   landing's trade still decided: land regardless? "It should land
+   anyways." And is four a lot, three ground units none? "Four or more
+   sounds good. Red's ground assessment should be relative (based on
+   how many units norway plans to drop) - so maybe if its 1 Axis Marine
+   (Red, Blue, Yellow) : 1 Orange Marine (inside dropship) don't drop.
+   if its more like 1 : 1.75 instead then it should be advised to
+   drop." To build (the drop's own section).
+4. The first attack on Finland, won or lost within seconds of the map's
+   24 Veteran Infantry at 1:07: leave it, or one of three changes? "do
+   nothing for now." Nothing changed.
+5. The SCV for the depot by the Heavy Industry: sets off with the
+   retake (as built), or only once Finland is clear? "Now." Confirmed
+   as built.
+6. Dropships home still loaded from Russia's word while his
+   Battlecruisers are at Oslo: Oslo first (as built), or Russia's front
+   first? "Olso first." Confirmed as built.
+7. Russia's air: see `docs/air-overhaul-plan.md`, "Open after trial
+   48", point 3 (the dogfight may take over when the trade is ours;
+   the fleet waits behind the army when it is not).
+
 ## Trial 74 (11 December 2026): where the three pieces of work meet
 
 The owner's answers, the drop at Russia's front, and Finland with the

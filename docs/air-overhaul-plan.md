@@ -1174,7 +1174,12 @@ passed as ours). The test pictures are saved without subsampling
    the trade is asked there, the proposal is that a trade that is ours
    with his aircraft in the picture starts the dogfight instead of the
    plain move. For the owner to say: it takes the hands from the
-   ground for as long as it lasts.
+   ground for as long as it lasts. **The owner, 11 December 2026:**
+   "yes the bot should control the fighters to fight them." To build.
+   And asked whether, when the trade is not ours, the fleet should
+   wait behind the army (as built: 4 to 16 tiles back) or fly home
+   until it is larger: "they should wait behind the army." Confirmed
+   as built.
 4. **The place where his fighters gather is known before the fleet
    goes** (the schedule said Germany's twelve Messerschmitts 28 s
    before they came; the board saw 25 fighters by Munich). Russia's
