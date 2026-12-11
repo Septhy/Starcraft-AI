@@ -48,6 +48,12 @@ from bot import reflexes as reflex_rules
 from bot import trade as trades
 from bot import schedule as timetable
 from bot import team as team_rules
+from bot.air import (CENTRED_AT, ENGAGE, MEN_SHOOT_AIR, PING_BAR, PING_EDGE,
+                     PING_HOLLOW, PING_LEAST, PING_SIDE, TRADE_HOLD, TRADE_KEEP,
+                     TRADE_LOOKS, TRADE_MARGIN, TRADE_TAKE, UNTYPED_NEAR, _land,
+                     enemy_middle, find_ping, flying_groups, ping_seen, screen_to_map,
+                     view_centred_on, yellow_on_minimap)
+from bot import air as fleets
 
 SLOT = "5"                     # Russia
 # The first hit goes to Berlin. Later hits go to Berlin again, or south
@@ -5370,12 +5376,6 @@ ENEMY_NEAR = 4                 # minimap pixels: how close an enemy building cou
 WAYPOINT_EVERY = 25            # minimap pixels between the stops of the way
 
 
-def _land():
-    import numpy as np
-    from PIL import Image
-    return np.asarray(Image.open(live.data_path("land.png")).convert("L")) > 127
-
-
 ALLY_AIR = {"orange": ("Wraith", 5), "purple": ("Scout", 5),
             "teal": ("Wraith", 5)}   # the repository owner (trial 31): an air
                                # mass is 5 allied Wraiths or Scouts at least,
@@ -5392,17 +5392,10 @@ def air_places(io, watch, slot):
     """Where an ally's colour shows on the minimap and may be their air:
     over the sea, and what moved between two looks a second apart
     (buildings do not move). Groups, the biggest first."""
-    land = _land()
     a = watch.others(io.shot("ally-air", keep=False), [slot])
-    sea = {p for p in a if 0 <= p[1] < land.shape[0] and 0 <= p[0] < land.shape[1]
-           and not land[p[1], p[0]]}
     io.sleep(1.0)
     b = watch.others(io.shot("ally-air", keep=False), [slot])
-    moved = (a ^ b) & b
-    moved = {p for p in b if any((p[0] + i, p[1] + j) in moved
-                                 for i in (-2, 0, 2) for j in (-2, 0, 2))}
-    groups = [g for g in live.clusters(sea | moved, 12, 12) if len(g) >= 2]
-    return sorted(groups, key=len, reverse=True)
+    return flying_groups(a, b, _land())
 
 
 def count_ally_air(io, st, picture, colour):
@@ -5800,7 +5793,6 @@ def follow_ally_air(io, watch, mapdata, st):
 # no longer followed or checked on; the mass cycle goes on throughout.
 PING_WAIT = 10                 # seconds to wait for the ping (the repository
                                # owner: then "can't find ping")
-PING_LEAST = 24                # new yellow minimap pixels that make a ping
 PING_ALLY_AIR = 5              # allied planes there (all allies' Wraiths and
                                # Scouts) that mean "follow them" (trial 31)
 PING_ENEMY = 4                 # enemy there that mean "attack them"
@@ -5808,97 +5800,14 @@ PING_CLEAR = 1                 # enemy left there: cleared
 PING_LOOK = 10                 # tiles round the ping looked at on the screen
 
 
-def yellow_on_minimap(picture):
-    """The drawn minimap's bright yellow pixels (Spain's colour, and a
-    ping)."""
-    import numpy as np
-    d = live.DRAWN
-    a = np.asarray(picture.convert("RGB")).astype(int)[
-        d["top"]:d["top"] + d["height"], d["left"]:d["left"] + d["width"]]
-    ys, xs = np.nonzero((a[..., 0] > 200) & (a[..., 1] > 200) & (a[..., 2] < 120))
-    return set(zip(xs.tolist(), ys.tolist()))
+PING_SETTLE = 2                # seconds to wait after the bars for the square
 
 
 def watch_for_ping(st, picture):
     """Called on every look while a ping is awaited: yellow on the
     minimap that was not there when Russia asked is the ping."""
-    ask = st.air_ping
-    if ask is None or ask.get("at") is not None or picture is None:
-        return
-    found = find_ping(picture, ask["base"], with_kind=True)
-    now = st.clock.time() if st.clock else 0
-    if found is None:
-        if ask.get("bars") and now - ask["bars"][1] >= PING_SETTLE:
-            ask["at"] = ask["bars"][0]  # the square never showed: the bars'
-        return
-    at, kind = found
-    if kind == "square":
-        ask["at"] = at                  # the square: exactly where it is
-    elif not ask.get("bars"):
-        ask["bars"] = (at, now)         # the bars: wait a moment for the square
-
-
-PING_SIDE = (8, 45)            # minimap pixels: how wide the ping's square is
-PING_HOLLOW = 0.6              # at most this share of its box is yellow
-PING_EDGE = 0.8                # at least this share of it on the box's edge
-PING_BAR = (7, 25)             # a bar: at most this thick, at least this long
-PING_SETTLE = 2                # seconds to wait after the bars for the square
-
-
-def find_ping(picture, base, with_kind=False):
-    """Where a ping is on the minimap (map pixels), or None. A ping is a
-    hollow yellow square (the repository owner's recording): new yellow,
-    joined up, about as wide as tall, empty inside. Spain's units are
-    yellow too but are dots and blobs; the lines a ping starts with sweep
-    across the whole map and are not a square yet."""
-    from collections import deque
-    new = {p for p in yellow_on_minimap(picture)
-           if not any((p[0] + i, p[1] + j) in base
-                      for i in (-1, 0, 1) for j in (-1, 0, 1))}
-    seen, best, bars = set(), None, []
-    for p in new:
-        if p in seen:
-            continue
-        part, todo = [], deque([p])
-        seen.add(p)
-        while todo:
-            c, r = todo.popleft()
-            part.append((c, r))
-            for i in (-2, -1, 0, 1, 2):
-                for j in (-2, -1, 0, 1, 2):
-                    q = (c + i, r + j)
-                    if q in new and q not in seen:
-                        seen.add(q)
-                        todo.append(q)
-        xs, ys = [q[0] for q in part], [q[1] for q in part]
-        w, h = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-        if min(w, h) <= PING_BAR[0] and max(w, h) >= PING_BAR[1]:
-            # one of the four bars a ping starts with
-            bars.append(("v" if h > w else "h", (min(xs) + max(xs)) / 2,
-                         (min(ys) + max(ys)) / 2))
-            continue
-        if not (PING_SIDE[0] <= w <= PING_SIDE[1] and
-                PING_SIDE[0] <= h <= PING_SIDE[1]):
-            continue
-        if max(w, h) > 1.5 * min(w, h) or len(part) > PING_HOLLOW * w * h:
-            continue                    # not square, or filled in
-        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-        edge = sum(1 for c, r in part if min(c - x0, x1 - c, r - y0, y1 - r) <= 5)
-        if edge < PING_EDGE * len(part) or len(part) < PING_LEAST:
-            continue                    # not an outline: units, not a ping
-        if best is None or len(part) > best[0]:
-            best = (len(part), ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
-    if best:
-        at = live.from_drawn(*best[1])
-        return (at, "square") if with_kind else at
-    # the start of a ping: two upright bars and two lying ones closing
-    # in on it from all sides; it is between them
-    ups = sorted(b[1] for b in bars if b[0] == "v")
-    flats = sorted(b[2] for b in bars if b[0] == "h")
-    if len(ups) >= 2 and len(flats) >= 2:
-        at = live.from_drawn((ups[0] + ups[-1]) / 2, (flats[0] + flats[-1]) / 2)
-        return (at, "bars") if with_kind else at
-    return None
+    ping_seen(st.air_ping, picture, lambda: st.clock.time() if st.clock else 0,
+              PING_SETTLE)
 
 
 def fleet_left(io, st):
@@ -6135,12 +6044,6 @@ def air_report(io, st):
     a.reported = now
 
 
-def screen_to_map(sx, sy, camera):
-    """The map point shown at a screen pixel (on_screen turned round)."""
-    return (camera[0] + (sx - live.CENTRE[0]) / live.ZOOM,
-            camera[1] + (sy - live.CENTRE[1]) / live.ZOOM)
-
-
 # Where the fleet is, asked of the game itself (plan phase 1). The owner's
 # recording for phase 0 showed two things. Pressing a fleet key twice
 # moves the view to the average place of everything on the key, and the
@@ -6149,7 +6052,6 @@ def screen_to_map(sx, sy, camera):
 # by its small picture, then Ctrl+C, puts that Scout in the middle of the
 # view (to half a tile). The Scout and the artillery are told apart by
 # their pictures (no mistake in 564 of them).
-CENTRED_AT = (966, 424)        # screen point Ctrl+C puts the picked unit on
 FIND_GOLD = 200                # screen pixels round it a gold Scout must show
 FIND_HOVER = 0.08              # seconds the mouse rests on the picture first
 FIND_TRIES = 3                 # looks in a row without a Scout: the fleet is gone
@@ -6244,13 +6146,6 @@ def where_is_fleet(io, st, quiet=False):
                    f"{took:.2f} s)")
         return mid
     return None
-
-
-def view_centred_on(xy):
-    """The camera (as live.on_screen takes it) of the view Ctrl+C gives
-    with the unit at map point `xy` selected: that unit at CENTRED_AT."""
-    return (xy[0] - (CENTRED_AT[0] - live.CENTRE[0]) / live.ZOOM,
-            xy[1] - (CENTRED_AT[1] - live.CENTRE[1]) / live.ZOOM)
 
 
 AA_KEEP = 8                    # tiles the fleet's hops keep from an Axis Missile
@@ -6453,7 +6348,6 @@ LOOK_EVERY = 0.15              # seconds between quick looks while a hop waits
 BURST = 6                      # orders in a burst, then a short pause
 HOP = 2                        # tiles a hop goes toward the enemy
 STANDOFF = 3                   # tiles the Scouts keep from the nearest enemy
-ENGAGE = 9                     # tiles round the fleet where enemies are fought
 ANCHOR_REACH = 6               # tiles the fleet may go from over our army
 HOLD_EVERY = 3                 # every third hop, then Hold (they stop and shoot)
 TARGET_EVERY = 9               # every ninth order, a click on the enemy
@@ -6961,14 +6855,7 @@ def covered(cover):
 # standing on the minimap; and losses on the keys that nothing seen
 # explains are put down to an enemy the eyes cannot read (Goliaths,
 # Dragoons, Italy's men).
-TRADE_TAKE = 1.2               # what he would lose for what we would: to go in
-TRADE_KEEP = 1.0               # and to stay in
-TRADE_LOOKS = 2                # looks running that agree before backing off
-TRADE_HOLD = 4.0               # seconds the fleet then waits for another opening
 TRADE_BACK = 3 * HOP           # tiles it goes back, away from the enemy
-TRADE_MARGIN = 2               # tiles beyond a unit's own reach it counts in a fight
-MEN_SHOOT_AIR = 0.7            # of his men on the screen, the share that shoot at
-                               # what flies (marines, not Firebats): a proposal
 HIDDEN_KEEP = 8.0              # seconds losses no seen enemy explains are kept in mind
 FOCUS_ORDER = ("messerschmitt", "battlecruiser", "marine")   # what our Scouts shoot first
 # The strike on a Battlecruiser keeps its own branch (before the reflex);
@@ -7016,8 +6903,6 @@ def gun_kind(mapdata, g):
     return "turret" if tuple(g) in set(axis_turrets(mapdata)) else "bunker"
 
 
-UNTYPED_NEAR = 60              # screen pixels: a patch of his colour this near
-                               # a unit the eyes named is that unit
 _building_px = None
 _slot_building_px = {}
 
@@ -7059,101 +6944,27 @@ def enemy_units_px(watch, pic, mapdata):
 
 def enemy_at(seen, guns, cam, mapdata, point, others=()):
     """{kind: how many} of the enemy that would be in a fight with the
-    fleet at a screen point: his fighters, Battlecruisers and men read
-    off the picture, each within its own reach of it and a margin (of
-    his men only those that shoot at what flies); patches of an enemy's
-    colour the eyes named nothing at (`others`: Italy's men, for one)
-    counted as men too; and his turrets and bunkers seen standing (map
-    points) within their reach. Men are counted only where the camera
-    sees them, never from the minimap (the owner, 4 December 2026:
-    "don't count men from mini map dots")."""
-    tile, out = live.TILE_PX, {}
-    near_men = (trades.unit("marine")["air"][4] + TRADE_MARGIN) * tile
-    men = 0
-    if seen is not None:
-        # (his fighters on the screen are Germany's: Messerschmitts)
-        for kind, count in (("messerschmitt", seen.fighters_near),
-                            ("battlecruiser", seen.ships_near)):
-            out[kind] = count(point[0], point[1],
-                              (trades.unit(kind)["air"][4] + TRADE_MARGIN) * tile)
-        men = seen.men_near(point[0], point[1], near_men)
-    named = [(x, y) for x, y, *_ in (seen.flyers + seen.bodies + seen.soldiers + seen.machines)] \
-        if seen is not None else []
-    men += sum(1 for x, y in others
-               if (x - point[0]) ** 2 + (y - point[1]) ** 2 <= near_men ** 2
-               and not any((x - a) ** 2 + (y - b) ** 2 <= UNTYPED_NEAR ** 2 for a, b in named))
-    out["marine"] = int(round(men * MEN_SHOOT_AIR))
-    if cam is not None and guns:
-        x, y = screen_to_map(point[0], point[1], cam)
-        for g in guns:
-            kind = gun_kind(mapdata, g)
-            reach = (trades.unit(kind)["air"][4] + TRADE_MARGIN) * 32
-            if (g[0] - x) ** 2 + (g[1] - y) ** 2 <= reach ** 2:
-                out[kind] = out.get(kind, 0) + 1
-    return {k: n for k, n in out.items() if n}
-
-
-def enemy_middle(seen, cam, point):
-    """Where the enemy near a screen point stands, on the map (his
-    fighters, ships and men within ENGAGE of it); None if none."""
-    if seen is None or cam is None:
-        return None
-    reach = ENGAGE * live.TILE_PX
-    pts = [(x, y) for x, y, _ in seen.flyers + seen.bodies + seen.soldiers
-           if (x - point[0]) ** 2 + (y - point[1]) ** 2 <= reach ** 2]
-    if not pts:
-        return None
-    return screen_to_map(sum(p[0] for p in pts) / len(pts),
-                         sum(p[1] for p in pts) / len(pts), cam)
+    fleet at a screen point (bot/air.py), his turrets and bunkers named
+    by the map."""
+    return fleets.enemy_at(seen, guns, cam, point, lambda g: gun_kind(mapdata, g), others)
 
 
 def air_trade(scouts, theirs, focus=FOCUS_ORDER, hidden=0.0):
     """(what he would lose for what we would, in words) for a fight of
-    our Scouts with `theirs` taken now (bot/trade.py)."""
-    ours = {"scout": max(int(scouts or 0), 0)}
-    if not ours["scout"]:
-        return 0.0, "no Scouts of ours"
-    if not theirs and not hidden:
-        return 99.0, "nothing of his there"
-    r = trades.engage(ours, theirs, focus, unseen=hidden)
-    return trades.ratio(r), trades.words(ours, theirs, r)
+    our Scouts with `theirs` taken now (bot/air.py, bot/trade.py)."""
+    return fleets.air_trade(scouts, theirs, focus, hidden)
 
 
 def shot_at_for_nothing(scouts, theirs, focus=FOCUS_ORDER, hidden=0.0):
     """True when the fleet stands under his fire and the fight would kill
-    nothing on either side: his guns alone by it, and nothing of his for
-    the Scouts to shoot. The trade calls that even (1.0), since the hurt
-    to a hull is no loss (the owner, 5 December 2026), and an even trade
-    is stayed in; but here there is no trade to be had, and staying only
-    wears the hulls down until Scouts do die. So the fleet steps back
-    from it as it did while the hull's hurt counted (kept so on 11
-    December 2026 until the owner says otherwise)."""
-    scouts = max(int(scouts or 0), 0)
-    if not scouts or not (theirs or hidden):
-        return False
-    shoots = hidden or any(n and trades.unit(k).get("air") for k, n in theirs.items())
-    if not shoots:
-        return False
-    r = trades.engage({"scout": scouts}, theirs, focus, unseen=hidden)
-    return r["ours"] <= 0 and r["theirs"] <= 0
+    nothing on either side (bot/air.py): the fleet steps back from it."""
+    return fleets.shot_at_for_nothing(scouts, theirs, focus, hidden)
 
 
 def away_from(fleet_xy, enemy_xy, tiles):
     """A map point `tiles` from the fleet, away from the enemy and toward
-    the massing place (half each); toward the massing place alone when
-    the enemy's place is not known."""
-    fx, fy = fleet_xy
-    hx, hy = MASS[0] - fx, MASS[1] - fy
-    d = (hx * hx + hy * hy) ** 0.5 or 1.0
-    hx, hy = hx / d, hy / d
-    if enemy_xy is not None:
-        ax, ay = fx - enemy_xy[0], fy - enemy_xy[1]
-        e = (ax * ax + ay * ay) ** 0.5
-        if e > 0:
-            hx, hy = (hx + ax / e) / 2, (hy + ay / e) / 2
-            d = (hx * hx + hy * hy) ** 0.5 or 1.0
-            hx, hy = hx / d, hy / d
-    return fx + hx * tiles * 32, fy + hy * tiles * 32
+    the massing place (bot/air.py)."""
+    return fleets.away_from(fleet_xy, enemy_xy, tiles, MASS)
 
 
 def air_reflexes(io, st, mapdata, watch):

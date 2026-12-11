@@ -4227,6 +4227,11 @@ docs/adaptive-plan.md ("The owner's answers of 11 December 2026"). What
 Norway's air is to do (its priorities and tasks) is still to be asked
 of the owner.
 
+Since built (11 December 2026, the owner's second answer: the UK's air
+near Norway, a player's call, the escort of far drops): the job "air",
+`bot/norway_air.py`, described in docs/air-overhaul-plan.md ("Norway's
+air: as built"). Untried live.
+
 ### B. Twenty-four men and a count every 20 s
 
 "Are 24 men and a count every 20 s right for going again?" The owner:
