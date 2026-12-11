@@ -112,7 +112,7 @@ def test_a_retake_brings_an_scv_and_builds_a_depot_by_the_heavy_industry(monkeyp
     assert [o[1] for o in w.orders if o[0] == "depot"] == [(scv,)]  # the one that walked
     assert st.hi_stage == "built" and norway.guarded(st, w.t)
     assert norway.scvs_held(w, st)                                  # no repair order meanwhile
-    assert any(s[0] == "depot by the Heavy Industry" for s in st.sites)
+    assert any(s[0] == "Heavy Industry depot" for s in st.sites)
     turns(w, c, 60)
     assert len(w.depots) == 1                                       # not placed twice
     mm.red, mm.ours = set(), block(spot, norway.HI_REACH)           # the map gave it

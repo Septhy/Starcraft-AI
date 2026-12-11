@@ -3677,8 +3677,9 @@ gains the few seconds the race is lost by was not found.
   minimap watch: trial 74 as above; trial 72 Germany's at ten looks of
   fourteen from 1:30 on and never ours. The recorder's frames blur a
   block this small; the bot's own pictures should read it better.
-- **What was built**: the job "depot by the Heavy Industry"
-  (`_hi_depot`, `_hi_depot_due`), a look every `HI_EVERY` = 6 s once a
+- **What was built**: the job "Heavy Industry depot" (`_hi_depot`,
+  `_hi_depot_due`; a longer name would not fit the catch-all's chat
+  line), a look every `HI_EVERY` = 6 s once a
   retake has gone (`st.finland_again_at`). Germany's: one SCV (picked
   alone, `one_scv_sure`) walks to Kiruna and is left alone `HI_WALK` =
   40 s. When no red shows within `HI_QUIET_REACH` = 7 minimap pixels of

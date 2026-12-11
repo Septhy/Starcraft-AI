@@ -5736,7 +5736,7 @@ def norway_jobs(io, st):
                     "all ordered"),
           failed=flag(lambda s: s.depots_ordered and s.depots_placed < DEPOTS,
                       "given up")),
-        J("depot by the Heavy Industry", _hi_depot, applies=_hi_depot_due, whole=True,
+        J("Heavy Industry depot", _hi_depot, applies=_hi_depot_due, whole=True,
           done=flag(lambda s: s.hi_stage == "ours", "the Heavy Industry is ours"),
           failed=flag(lambda s: s.hi_stage == "given up", "given up after its tries")),
         J("Barracks landing", _barracks_land, applies=_barracks_land_due, whole=True,
@@ -6193,7 +6193,7 @@ def _hi_depot(c):
         if tile is not None:
             st.hi_stage, st.hi_at = "built", io.now()
             st.scv_busy[i] = io.now() + HI_BUILD
-            site_placed(st, "depot by the Heavy Industry", "build",
+            site_placed(st, "Heavy Industry depot", "build",
                         (tile[0] + DEPOT_SIZE[0] / 2, tile[1] + DEPOT_SIZE[1] / 2),
                         io.now() + HI_BUILD)
             say(f"a supply depot ordered next to the Heavy Industry "
