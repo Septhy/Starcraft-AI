@@ -275,7 +275,12 @@
         {
           "do": "hold",
           "job": "defend home",
-          "says": "nobody walks to Oslo: the men are put into the Dropships instead (men already sent are not called back)"
+          "says": "nobody walks to Oslo: the men are put into the Dropships instead (men already sent are called back: the job \"Oslo recall\")"
+        },
+        {
+          "do": "start",
+          "job": "Oslo recall",
+          "says": "the men already sent to Oslo are called back to the field in Finland (the owner, 5 December 2026, asked whether men already walking to Oslo should be called back when Battlecruisers are first seen there: \"Yes.\"): the army keys by a move, the men of the field, who are on no key, where they are seen on the way and at Oslo. Not the men at Oslo once the Dropships have dropped there in this attack"
         },
         {
           "do": "say",
@@ -295,7 +300,12 @@
         {
           "do": "hold",
           "job": "defend home",
-          "says": "nobody walks to Oslo (men already sent are not called back); the Dropships are not sent there, and the loading goes on as if Oslo were not attacked (the job \"Oslo drop\" gives it its turns): Norway carries on with its plan, and a word to go is obeyed as before"
+          "says": "nobody walks to Oslo (men already sent are called back: the job \"Oslo recall\"); the Dropships are not sent there, and the loading goes on as if Oslo were not attacked (the job \"Oslo drop\" gives it its turns): Norway carries on with its plan, and a word to go is obeyed as before"
+        },
+        {
+          "do": "start",
+          "job": "Oslo recall",
+          "says": "the men already sent to Oslo are called back to the field in Finland (the owner, 5 December 2026, asked whether men already walking to Oslo should be called back when Battlecruisers are first seen there: \"Yes.\"): the army keys by a move, the men of the field, who are on no key, where they are seen on the way and at Oslo. Not the men at Oslo once the Dropships have dropped there in this attack"
         },
         {
           "do": "say",

@@ -3825,7 +3825,8 @@ def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
                 abs(shown[1] - view[1]) <= VIEW_SLACK:
             zone = read_zone(pic, view, point, mapdata, area, centre)
             zone.at = at
-            return zone
+            zone.pic, zone.view = pic, view     # (for one who looks for more in
+            return zone                         # it: our own men at Oslo)
         io.sleep(0.1)
     return None
 
@@ -5701,6 +5702,8 @@ def norway_jobs(io, st):
         J("Oslo look", _oslo_look, applies=_oslo_look_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("defend home", _defend, applies=_defend_due, on=False,
+          done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
+        J("Oslo recall", _oslo_recall, applies=_oslo_recall_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("Dropships at home", _at_home, applies=_at_home_due),
         J("Oslo drop", _oslo_drop, applies=_oslo_drop_due, on=False,
@@ -8688,6 +8691,18 @@ OSLO_ALLIES = 3                # of our allies' units seen there at a look: they
 OSLO_ALLIES_KEEP = 12          # seconds they are believed after the look that saw them
 OSLO_FILL_MOST = 60            # seconds the Dropships are filled for Oslo; then
                                # those full by then go
+RECALL_BOXES = DEFEND_BOXES    # boxes of men in one turn of the call back, at
+                               # most: as many as the defence sends in a turn
+RECALL_REST = 12               # seconds the men at Oslo are not looked for again
+                               # after a call that could send none of them (the
+                               # Vultures at their mines, a man alone): three
+                               # looks; a man who walks in meanwhile is under
+                               # his guns that much longer (a proposal)
+RECALL_BODIES = 4              # bodies of ours on the way called back, at most,
+                               # the nearest to Oslo first: the defence sends
+                               # one lot from the field and one from the keys
+                               # every 6 s, and each look there is a second or
+                               # two of the hands' time (a proposal)
 
 
 def oslo_over(st):
@@ -8701,6 +8716,11 @@ def oslo_over(st):
     st.oslo_ships_at = st.oslo_allies_at = -1e9
     st.oslo_fill_from, st.oslo_sent, st.oslo_said = None, False, None
     st.oslo_word = None
+    # (the call back of the men sent to Oslo: the defence's turn whose men
+    # were called, the bodies on the way still to call, how many of ours a
+    # look at Oslo saw and when, and the look whose men were called)
+    st.recall_for, st.recall_bodies, st.recall_oslo_last = None, None, False
+    st.oslo_ours, st.oslo_ours_at, st.recall_oslo_at = 0, -1e9, -1e9
 
 
 def oslo_area(mapdata):
@@ -8777,12 +8797,151 @@ def _oslo_look(c):
             st.oslo_ships_at = zone.at
         if zone.brown + zone.teal >= OSLO_ALLIES:
             st.oslo_allies_at = zone.at
+        if recall_wanted(st, io.now()) and not st.oslo_sent:
+            # (men of ours among them: called back, the job "Oslo recall")
+            st.oslo_ours = len(our_men(st, zone.pic, zone.view))
+            st.oslo_ours_at = zone.at
     words = oslo_words(st, io.now())
     if words != st.oslo_said:
         st.oslo_said = words
         io.log("norway: Oslo looked at: "
                + (zone_words(zone) if zone is not None else "no picture showed it")
                + f"; believed there: {words}")
+
+
+def recall_wanted(st, now):
+    """His Battleships are believed at Oslo and the defence has sent men
+    there in this attack: they are called back (the owner, 5 December
+    2026, asked whether men already walking to Oslo should be called back
+    when Battlecruisers are first seen there: "Yes."). The defence looks
+    at Oslo before it sends anyone, so with his Battleships there from the
+    start nobody was sent and nothing is called."""
+    return oslo_attacked(st) and st.defend_at > -1e9 and oslo_believed(st, now)[0]
+
+
+def oslo_men_seen(st):
+    """A look at Oslo has seen men of ours there since they were last
+    called back. Not once the Dropships were sent to Oslo in this attack:
+    the men they put down fight there with our allies, and cannot be told
+    from those who walked."""
+    return not st.oslo_sent and st.oslo_ours > 0 and st.oslo_ours_at > st.recall_oslo_at
+
+
+def _oslo_recall_due(c):
+    """Something of the call back is still to do: the keys' men, the men
+    at the field and the bodies on the way, once for each time the
+    defence has sent men; and the men of ours a look at Oslo has seen
+    there (oslo_men_seen)."""
+    st = c.st
+    if not recall_wanted(st, c.io.now()):
+        return False
+    return st.recall_for != st.defend_at or st.recall_bodies is None or \
+        bool(st.recall_bodies) or oslo_men_seen(st)
+
+
+def call_back(io, st, x, y, label="recall"):
+    """The men of ours seen at a tile point sent back to the field in
+    Finland, as call_men sends those found standing elsewhere: a look
+    there, a picture that shows that view, a box only round men seen,
+    each box cut down to those who can board (every small picture named:
+    take_boarders), and a right-click on the field on the minimap, a
+    plain move. RECALL_BOXES boxes at most. (how many were sent, how many
+    of ours were seen, what the boxes held, whether more boxes were left
+    undrawn); None if no picture showed the place or a window of the
+    game's lay over it."""
+    clear_modes(io)
+    view = look(io, x, y)
+    for _ in range(DROP_LOOK_TRIES):    # (the game moves the view a little late:
+        pic = io.shot(label, keep=False)    # as zone_look has it)
+        shown = live.view_shown(pic) if pic is not None else None
+        if shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
+                abs(shown[1] - view[1]) <= VIEW_SLACK:
+            break
+        io.sleep(0.1)
+    else:
+        return None                     # (never a box on a picture of somewhere else)
+    if window_closed(io, pic, st):
+        return None
+    men = our_men(st, pic, view)
+    boxes = boxes_for(men)
+    sent, held_all = 0, []
+    for k, box in enumerate(boxes[:RECALL_BOXES]):
+        if k and cut_here(io, st):
+            break                       # (a cut point: between two boxes)
+        count, held = take_boarders(io, alone=False, pic=boxed(io, box))
+        held_all.append(held)
+        if count:
+            io.click(*live.mm_point(*HOME_FIELD), button="right")
+            io.sleep(0.05)
+            sent += count
+    clear_modes(io)
+    return sent, len(men), held_all, len(boxes) > len(held_all)
+
+
+def _oslo_recall(c):
+    """The men sent to Oslo called back to the field in Finland, his
+    Battleships being there (recall_wanted). One short thing a turn.
+    First the army keys that show men, a plain move to the field (a key
+    that shows none is not ordered, as the defence has it). Then the men
+    seen at the field itself (those the defence sent last have not left
+    its view yet). Then, by turns, the men of ours a look at Oslo has
+    seen there, under his guns (again at each later look that sees
+    some), and the bodies of ours the minimap shows away from the field,
+    walking ones too, the nearest to Oslo first: each looked at, and its
+    men boxed where they are seen (call_back). The men of the field sent
+    by the defence are on no key: they are found by eye only."""
+    io, st = c.io, c.st
+    mapdata = c.mapdata or trial.load_map()
+    point, _ = oslo_area(mapdata)
+    if st.recall_for != st.defend_at:
+        st.recall_for, st.recall_bodies = st.defend_at, None
+        clear_modes(io)
+        men = keys = 0
+        ordered = panel_of(io.shot("count", keep=False))
+        for key in st.army_keys:
+            n, panel = men_on_key(io, key, ordered)
+            if not n:
+                continue
+            io.click(*live.mm_point(*HOME_FIELD), button="right")
+            io.sleep(0.05)
+            men, keys, ordered = men + n, keys + 1, panel
+        io.log(f"norway: his Battleships at Oslo: the men sent there are called back "
+               f"to the field: {men} men on {keys} of the {len(st.army_keys)} army keys")
+        return
+    first = st.recall_bodies is None
+    if first:
+        # (the field, then the bodies away from it as the minimap shows
+        # them now, those who walk too: one picture)
+        places = men_places(c.watch, c.picture, st) or []
+        far = [(x, y) for x, y, n in places
+               if abs(x - HOME_FIELD[0]) > CALL_NEAR or abs(y - HOME_FIELD[1]) > CALL_NEAR]
+        far.sort(key=lambda p: (p[0] - point[0]) ** 2 + (p[1] - point[1]) ** 2)
+        st.recall_bodies = [tuple(LOAD_VIEW)] + far[:RECALL_BODIES]
+    # (the field first: its men leave its view in seconds. Then Oslo and
+    # the bodies on the way by turns, so that neither waits for the other)
+    at_oslo = not first and oslo_men_seen(st) and \
+        (not st.recall_bodies or not st.recall_oslo_last)
+    st.recall_oslo_last = at_oslo
+    if at_oslo:
+        (x, y), where = point, "Oslo"
+    elif st.recall_bodies:
+        x, y = st.recall_bodies.pop(0)
+        where = "the field" if (x, y) == tuple(LOAD_VIEW) else f"{x:.0f}, {y:.0f}"
+    else:
+        return
+    done = call_back(io, st, x, y)
+    if at_oslo and (done is None or not done[3]):
+        # (until a later look sees some there; where none could be sent,
+        # Vultures at their mines or a man alone, not for a while)
+        st.recall_oslo_at = st.oslo_ours_at if done is not None and done[0] else \
+            io.now() + RECALL_REST
+    if done is None:
+        io.log(f"norway: no picture showed {where}: nobody called back from there")
+    elif done[0]:
+        io.log(f"norway: {done[0]} men seen at {where} called back to the field")
+    else:
+        io.log(f"norway: at {where}: {done[1]} of ours seen, none who can board "
+               f"({'; '.join(done[2]) or 'no box drawn'}): left there")
 
 
 def _oslo_drop_due(c):

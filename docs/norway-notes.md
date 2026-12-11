@@ -3705,7 +3705,64 @@ the 4 s are still proposals (question 12).
 "Should men already walking to Oslo be called back when Battlecruisers
 are first seen there? Now they are not." The owner: "Yes."
 
-Not built yet.
+**Built.** The two rows of his Battleships at Oslo (with our allies
+there, and with none) now start a job "Oslo recall" beside holding the
+defence. It has work when his Battleships are believed at Oslo and the
+defence has sent men in this attack (`recall_wanted`; the defence
+looks at Oslo before it sends anyone, so with his Battleships there
+from the start nobody was sent and nothing is called). One short thing
+a turn (`_oslo_recall`, `call_back`):
+
+1. The army keys that show men: a plain move to the field in Finland
+   (a key that shows none is not ordered, as the defence has it). In
+   the simulated game 1 s after the look that saw his Battleships.
+2. The men seen at the field itself: those the defence sent last have
+   not left its view yet.
+3. By turns: the men of ours a look at Oslo has seen there (the look
+   counts them, `st.oslo_ours`; again at each later look that still
+   sees some), and the bodies of ours the minimap shows away from the
+   field, walking ones too, the four nearest to Oslo (`men_places`
+   with one picture; `RECALL_BODIES`).
+
+The men of the field are on no key (the defence boxes them where they
+stand), so they are found by eye only: a look at the place, a picture
+that shows that view (the minimap's view box; no box on a picture of
+somewhere else), a box only round men seen, every small picture named
+and only those who can board sent (`take_boarders`: no fighter, no
+Vulture at its mines, no SCV, nothing unknown), and a right-click on
+the field on the minimap. Four boxes a turn at most (`RECALL_BOXES`).
+A call at Oslo that could send nobody rests 12 s (`RECALL_REST`).
+
+What it does not do:
+
+- Once the Dropships have been sent to Oslo in this attack, the men
+  seen at Oslo are left: those the Dropships put down fight there with
+  our allies and cannot be told from those who walked. The keys and
+  the bodies on the way are still called.
+- A drop already flying to Oslo (walk and drop, begun before his
+  Battleships were seen) is not turned home by this; the drop's own
+  reflexes decide, as before.
+- Men strung out along the way in bodies too small for the minimap to
+  show as one (`MEN_PIXELS`) are caught only when a look at Oslo sees
+  them there.
+- The bodies on the way are taken from one picture, when his
+  Battleships are first seen; a body called back is not looked at
+  again.
+
+The numbers (four boxes, four bodies, 12 s) are proposals. Tested in
+the simulated game: none of his Battleships at first, the men walk;
+two are seen: no attack order after, the keys' 24 men moved to the
+field within 2 s, the field looked at, the men at Oslo called within
+6 s and a body on the way (eight men at 121, 44) too, only marines
+sent, and nobody called from Oslo once they have left; the men at Oslo
+left alone once the Dropships have dropped there; no box on a picture
+of somewhere else. Not played live.
+
+For the owner: (a) after Norway's Dropships have dropped at Oslo and
+his Battleships come with none of our allies, should the men on the
+ground there be called back too? Now they are left. (b) Should a drop
+already on its way to Oslo be turned home when his Battleships are
+first seen (to be filled first)? Now it flies on.
 
 ### 5. With no Battlecruisers at Oslo the loaded Dropships drop there
 

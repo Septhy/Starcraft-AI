@@ -8714,6 +8714,114 @@ def test_an_ally_s_order_goes_at_once_while_the_dropships_are_filled_for_oslo(mo
         "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 (oslo;")
 
 
+def walk_home(w):
+    """The men of ours away from the field are back at it (the World
+    moves nobody who walks: a man ordered to the field stays where he
+    was)."""
+    fx, fy = norway.HOME_FIELD
+    away = [u for u in w.units if u["kind"] == "marine" and not u.get("side")
+            and not u["inside"] and u["x"] < 135]
+    for i, u in enumerate(away):
+        u.update(x=fx - 7 + 0.55 * (i % 14), y=fy - 2.2 + 0.6 * (i // 14))
+
+
+def to_the_field(order):
+    return order[0] == "move" and abs(order[2][0] - norway.HOME_FIELD[0]) <= 2 and \
+        abs(order[2][1] - norway.HOME_FIELD[1]) <= 2
+
+
+def test_men_sent_to_oslo_are_called_back_when_his_battlecruisers_are_first_seen(monkeypatch):
+    """The owner, 5 December 2026, asked whether men already walking to
+    Oslo should be called back when Battlecruisers are first seen there
+    (they were not): "Yes." None of his Battleships at Oslo at first: the
+    men walk. Then two are seen there: the defence is held, and the men
+    sent are called back to the field in Finland by a plain move: those
+    on the army keys by their keys; those of the field, who are on no
+    key, where they are seen: at the field still, at Oslo, and on the
+    way. Only men are sent. Once they have left Oslo nobody is called
+    from there any more."""
+    w, st, io, ctx = oslo_world(monkeypatch, allies=6, came=2.0)
+    ctx.watch = st.watch = Minimap(w)
+    st.drop_key, st.drop_count, st.drop_stage = None, 0, "done"     # (no Dropships out
+    w.groups.pop("5")                                   # yet: nobody is dropped at Oslo)
+    way = list(range(len(w.units), len(w.units) + 8))   # (a body of ours on the way)
+    for i in range(8):
+        w.units.append(dict(kind="marine", x=120.0 + 0.5 * (i % 4), y=44.0 + 0.5 * (i // 4),
+                            busy=0.0, inside=False))
+    passes(io, st, ctx, 14.0)
+    walked = [o for o in w.orders if o[0] == "attack"]
+    assert walked and all(at_him(o) for o in walked)    # (the men walk)
+    put(w, ctx.mapdata, "his", (89.5, 54.0), 2, kind="battlecruiser")
+    lines = w.lines
+
+    def called(where):
+        return [t for t, l in w.said_at
+                if l.endswith(f"men seen at {where} called back to the field")]
+    passes_till(io, st, ctx, lambda: called("Oslo") and called("121, 44"), w.t + 20.0)
+    seen = said_when(w, "norway: Oslo looked at: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert "jobs: defend home: held while 'Germany's Battleships at Oslo, our allies " \
+        "there' stands" in lines
+    assert "jobs: Oslo recall: started (Germany's Battleships at Oslo, our allies there)" \
+        in lines
+    assert not [t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack" and t > seen + 1]
+    # the keys first, within two seconds of the look that saw them
+    keys = said_when(w, "norway: his Battleships at Oslo: the men sent there are called "
+                        "back to the field: 24 men on 2 of the 2 army keys")
+    assert keys - seen < 2.0
+    back = [o for t, o in zip(w.orders.at, w.orders) if o[0] == "move" and t > seen]
+    assert all(to_the_field(o) for o in back)
+    assert [set(o[1]) for o in back[:2]] == [set(w.groups["1"]), set(w.groups["2"])]
+    # then the field, and Oslo and the body on the way by turns; men only
+    assert len([l for l in lines if l.startswith("norway: at the field: ")
+                or l.endswith("men seen at the field called back to the field")]) == 1
+    assert called("Oslo")[0] - seen < 6.0
+    assert set(way) in [set(o[1]) for o in back]
+    assert all(w.units[j]["kind"] == "marine" for o in back for j in o[1])
+    # they walk home: nobody is called from Oslo any more
+    walk_home(w)
+    passes(io, st, ctx, w.t + 2 * norway.OSLO_LOOK_EVERY)   # (the looks that see them gone)
+    n = len(called("Oslo"))
+    passes(io, st, ctx, w.t + 12.0)
+    assert len(called("Oslo")) == n and st.oslo_ours == 0
+
+
+def test_the_men_the_dropships_put_down_at_oslo_are_not_called_back(monkeypatch):
+    """With none of his Battleships seen the men walk and the loaded
+    Dropships drop at Oslo. When his Battleships are then seen there, the
+    men on the keys and on the way are called back; the men at Oslo are
+    left: those the Dropships put down fight there with our allies, and
+    they cannot be told from those who walked."""
+    w, st, io, ctx = oslo_world(monkeypatch, allies=6, came=2.0)
+    ctx.watch = st.watch = Minimap(w)
+    passes(io, st, ctx, 14.0)
+    assert st.oslo_sent and [l for l in w.lines if l.startswith("norway: drop 1: ")
+                             and "for Oslo 1000 (oslo;" in l]
+    put(w, ctx.mapdata, "his", (89.5, 54.0), 2, kind="battlecruiser")
+    passes(io, st, ctx, w.t + 20.0)
+    assert [l for l in w.lines if l.startswith(
+        "norway: his Battleships at Oslo: the men sent there are called back to the field: ")]
+    assert not [l for l in w.lines if "seen at Oslo called back" in l or
+                l.startswith("norway: at Oslo: ")]
+
+
+def test_a_call_back_draws_no_box_on_a_picture_of_somewhere_else(monkeypatch):
+    """The men called back are boxed where they are seen, on a picture
+    that shows the place looked at (the minimap's view box says so): with
+    none, nothing is boxed or ordered. Fighters and a Vulture among the
+    men are not sent."""
+    eyes_on(monkeypatch)
+    w, st = air_world([("marine", 120.0 + 0.5 * (i % 4), 44.0 + 0.5 * (i // 4))
+                       for i in range(8)] + [("fighter", 121.0, 45.5), ("vulture", 119.0, 45.0)])
+    w.box_hidden = True
+    assert norway.call_back(w, st, 120.5, 44.5) is None
+    assert not w.boxes and not w.orders
+    w.box_hidden = False
+    sent, ours, held, more = norway.call_back(w, st, 120.5, 44.5)
+    assert (sent, ours, more) == (8, 10, False)
+    assert all(to_the_field(o) for o in w.orders) and \
+        sorted(j for o in w.orders for j in o[1]) == list(range(8))
+
+
 def test_battlecruisers_at_oslo_and_none_of_our_allies_there_keep_norway_out(monkeypatch):
     """Step 7b.4, the owner: "otherwise don't get involved in defending
     Oslo"; "Norway would continue normal plan". His Battlecruisers at

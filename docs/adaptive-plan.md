@@ -921,7 +921,10 @@ short:
    gone).
 3. At Oslo the UK's planes count as allies: confirmed as built.
 4. Men already walking to Oslo are called back when Battlecruisers are
-   first seen there: yes. Not built yet.
+   first seen there: yes. Built: the job "Oslo recall", started by the
+   two rows of his Battleships at Oslo: the army keys by a move, the
+   men of the field (on no key) where they are seen, at the field, at
+   Oslo and on the way.
 5. With no Battlecruisers at Oslo the loaded Dropships drop there:
    confirmed as built.
 6. Russia's word goes first while the Dropships are filled for Oslo.
