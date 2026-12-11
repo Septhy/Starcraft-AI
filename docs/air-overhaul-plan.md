@@ -1191,3 +1191,97 @@ passed as ours). The test pictures are saved without subsampling
    before the rule (the head and two comments of `bot/trial.py`, one
    log line there, one line of `bot/general.py`). Not changed here;
    for the owner to say.
+
+
+## Norway's air (11 December 2026): the plan
+
+The owner, 11 December 2026, asked whether Norway's fighters should go
+with a retake of Finland: "No - it needs to control its air similar to
+Russia. Its air has its own priorities and tasks." And: "Norway air
+should generally support, teals air fleet but only if its air is in
+proximity around Norway's terriority. Players should be also to call
+air support for it similar to russia. Norway air priorities are to
+escort dropships (when drop locations are far away: like france, or
+spain areas)".
+
+### What Norway's air is, on this map
+
+- The map's "Standard Fighter": a Wraith. 180 hit points, armour 2, no
+  shields; at aircraft one missile of 40 (explosive) every 22 frames,
+  at the ground 10 every 30, both at 5 tiles (the map's unit settings
+  with Norway's upgrades at the start; the UK's plain ones are the
+  same, its "English Spitfire" is a hero Wraith of 46).
+- Four come with the "New Army" at the camp ("Norwegian Military",
+  tiles 126.5, 19.5) at 225 game seconds, 2:31 on the clock. Two more
+  come every round at the tax by Sweden's Heavy Industry ("Factory 4",
+  tiles 109.5, 40) while Norway holds it. Norway cannot build any (its
+  Starport makes Dropships).
+- In the recordings (trials 72 to 74) they never moved: the gathering
+  for Finland boxed them, named them and left them, "4 fighter" at
+  125 to 128, 18 again and again, and "4 fighter" then "6 fighter" at
+  112, 40 to 42 once the Heavy Industry was Norway's. They hang over
+  the camp's buildings in one clump, among the men and the tanks.
+- The eyes name a fighter's small picture in a selection
+  (`live.frame_kinds`: "fighter"). Nothing reads Norway's own fighters
+  off the game screen: `live.men_seen` sees the orange of whatever is
+  Norway's, a fighter's too.
+- Every number key was in use in those games (the army 1 to 4, the
+  Dropships 5, the Vultures 6, the Starport 7, the flight 8, the SCVs
+  9, the Shetland Dropship 0).
+
+### What of Russia's air is general, and what is Russia's own
+
+General, and moved to `bot/air.py` (both countries use it):
+
+- The place on the map of a screen point, and the view Ctrl+C gives
+  with one unit picked (`screen_to_map`, `CENTRED_AT`,
+  `view_centred_on`): how a fleet's place is asked of the game.
+- The trade by a fleet: who of his would be in the fight at a point
+  (`enemy_at`), where he stands (`enemy_middle`), the fight played out
+  (`air_trade`, with the kind of our aircraft given), shot at with
+  nothing to shoot (`shot_at_for_nothing`), the step back away from him
+  and toward home (`away_from`), and the numbers a fight is taken and
+  left by (`TRADE_TAKE`, `TRADE_KEEP`, `TRADE_LOOKS`, `TRADE_HOLD`,
+  `TRADE_MARGIN`, `MEN_SHOOT_AIR`).
+- An ally's ping on the minimap (`yellow_on_minimap`, `find_ping`).
+- An ally's colour on the minimap that may be its air: over the sea,
+  or moved between two looks (`flying_groups`, the reckoning inside
+  `air_places`), with the land's picture (`land`).
+
+Already modules of their own, used as they are: the fight's simulation
+(`bot/trade.py`, which gets the Wraith's numbers), the reflexes
+(`bot/reflexes.py`), the eye that names his units (`eyes/foes.py`),
+the chat reader (`bot/team.py`, `eyes/chat.py`).
+
+Russia's own, left in `bot/trial.py`: the Scouts' keys with the Heavy
+Artillery on them and their count, the gold of a Scout on the screen,
+the massing place and the fleet's park beside it, the hits, the guard,
+the steering with the army, the dogfight's loop with its hops, strikes
+and targets, "@R bring air" with the model's count of an ally's
+planes. The map's turrets and bunkers (`guns_standing`, `gun_kind`,
+`off_guns`) stay there too for now: Norway's drops already use them by
+trial's names, the tests patch them there, and moving them is a step
+of its own.
+
+### The steps
+
+1. `bot/air.py`: the move above, Russia's play and tests as they are.
+2. The fighters on a key of their own (`bot/norway_air.py`): a look at
+   the camp, and at the Heavy Industry once it is Norway's; a box
+   round units of ours seen there; every small picture named; a
+   Ctrl+click on a fighter's picture keeps the fighters; they go on
+   the key. A box that held no fighter is remembered. The key: the
+   Shetland Dropship's (0) once Shetland is over, else a spare one.
+   The fleet's place: the key, one fighter's picture clicked, Ctrl+C,
+   the view read off the minimap.
+3. The job "air" under Norway's chooser, short turns, in this order:
+   the escort of a far drop; a player's call; the UK's air near
+   Norway; else home at the camp. At every look at the fleet the trade
+   is asked: a fight taken at `TRADE_TAKE`, left under `TRADE_KEEP` on
+   `TRADE_LOOKS` looks, a step back from guns with nothing to shoot.
+4. The chat: "@N bring air" (a ping is asked for), "@N air <city>",
+   "@N air back"; each confirmed in one line.
+5. The numbers as named constants, the notes, the tests
+   (`tests/test_norway_air.py`).
+
+Untried live, all of it.
