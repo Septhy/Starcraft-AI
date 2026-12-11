@@ -941,7 +941,10 @@ short:
    Starport's button when a Starport is to be rebuilt (it floats over
    Shetland on no key); the Starport then waits, a new row "the
    Factory lost" has an SCV build one beside the SCVs, and the
-   Starport follows. The Barracks repaired: not built yet.
+   Starport follows. The Barracks repaired: built without seeing
+   damage (nothing reads a building's): a rebuilt Barracks gets one
+   repair order when it stands, and one more each time the board has
+   seen the enemy by it and he is gone.
 9. At a tax the rebuild takes the money before marines and Dropships,
    also while the enemy is at home: confirmed as built.
 10. A building left half-built is finished by another SCV: yes.

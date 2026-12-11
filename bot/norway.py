@@ -233,6 +233,9 @@ class State:
         self.port_gone = False
         self.repaired = 0
         self.last_repair = -1e9
+        self.barracks_new = False       # the Barracks is a rebuilt one (repaired
+                                        # after the enemy has been at it)
+        self.barracks_enemy = None      # when the board last saw him at it
         self.chain, self.chain_at = [], -1e9
         self.depot_look = -1e9
         self.depot_fails = 0
@@ -5685,7 +5688,8 @@ def norway_jobs(io, st):
           done=flag(lambda s: "Starport" in s.landed, "our Starport down at Murmansk"),
           failed=_port_failed),
         J("Barracks repair", _repair, applies=_repair_due,
-          done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
+          done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES and
+                    not s.barracks_new,     # (a rebuilt one is watched on)
                     "repaired, or given up after its tries")),
     ] + [
         # (step 7b.5: each started by its row of the table when the
@@ -5999,10 +6003,72 @@ def _port(c):
                        "spot again")
 
 
+NEW_BARRACKS_QUIET = 10        # seconds with no enemy seen by the new Barracks,
+                               # after he was seen there, before an SCV is sent to
+                               # repair it (not into his fire). A proposal
+
+
+def new_barracks_watch(c):
+    """A rebuilt Barracks (the owner, 5 December 2026: "a new Barracks
+    repaired"): whether it is damaged cannot be read (no picture held
+    shows a damaged building selected, and nothing reads one). What can
+    be told is that the enemy has been at it: the board saw him by its
+    place (enemy_at, as the rebuild's places are judged). Once it has
+    seen none there for NEW_BARRACKS_QUIET, the repair is due again
+    (st.repaired back to none). A repair ordered on a building that is
+    whole is refused by the game: it costs the order's four inputs."""
+    io, st = c.io, c.st
+    at = st.at.get("Barracks")
+    if at is None or "Barracks" not in st.landed:
+        return
+    if enemy_at(st, at):
+        if st.barracks_enemy is None:
+            io.log("norway: the board sees the enemy by the new Barracks: it is "
+                   "repaired once he is gone")
+        st.barracks_enemy = io.now()
+    elif st.barracks_enemy is not None and \
+            io.now() - st.barracks_enemy >= NEW_BARRACKS_QUIET:
+        st.barracks_enemy, st.repaired = None, 0
+        io.log(f"norway: no enemy seen by the new Barracks for {NEW_BARRACKS_QUIET} s: "
+               f"an SCV is to repair it")
+
+
+def repair_new_barracks(io, st):
+    """One SCV repairs the rebuilt Barracks: one alone by its key and seen
+    alone (scv_alone, each read taken once the game has answered), the
+    view on the Barracks, R, and, once the card shows the order asking for
+    its target (only Cancel), a click on the Barracks where it stands.
+    True if the order was given; whether the game took it (it refuses one
+    on a whole building) is not read."""
+    now = io.now()
+    i = free_scv(st, now)
+    if i is None:
+        return False
+    catch_up(io)
+    clear_modes(io)
+    if not scv_alone(io, st, i, "repair"):
+        io.log("norway: no SCV seen alone to repair the new Barracks")
+        return False
+    bx, by = st.at["Barracks"]
+    view = look(io, bx, by)
+    io.key("r")
+    if not live.placing_shown(card_until(io, live.placing_shown, "repair")):
+        io.log("norway: R did not show the repair asking for its target: no click "
+               "on the new Barracks")
+        return False
+    io.click(*on_view(bx, by, view))
+    io.sleep(0.05)
+    st.scv_busy[i] = now + BARRACKS_REPAIR_TIME
+    io.log("norway: an SCV goes to repair the new Barracks")
+    return True
+
+
 def _repair_due(c):
     # an SCV comes and repairs the Barracks (the owner, trial 50), once
     # the SCVs have reached Arkhangelsk and one of them is free
     io, st = c.io, c.st
+    if st.barracks_new:
+        new_barracks_watch(c)           # (the board only: due again after the enemy)
     return "Barracks" in st.landed and st.repaired < BARRACKS_REPAIR_TRIES and \
         st.scv_count and st.scvs_sent is not None and \
         io.now() - st.scvs_sent >= SCV_WALK and \
@@ -6013,7 +6079,10 @@ def _repair_due(c):
 def _repair(c):
     io, st = c.io, c.st
     st.last_repair = io.now()
-    if repair_barracks(io, st):
+    if st.barracks_new and (scvs_held(io, st) or st.barracks_enemy is not None):
+        return                          # (not while an SCV builds: its key is
+                                        # given no order then; and not into his fire)
+    if (repair_new_barracks if st.barracks_new else repair_barracks)(io, st):
         st.repaired = BARRACKS_REPAIR_TRIES
     else:
         st.repaired += 1
@@ -7200,6 +7269,8 @@ def building_lost(st, kind):
     st.rebuild[kind] = Rebuild(kind, st.at.get(kind))
     if kind == "Factory":
         st.factory_lost = True          # (a Starport's rebuild waits for it)
+    if kind == "Barracks":
+        st.barracks_new, st.barracks_enemy = False, None
     if kind == "Starport":
         st.starport_lost = True         # (no Dropships ordered until it stands)
         st.drop_queued = 0              # (its queue went with it)
@@ -8102,6 +8173,14 @@ def rebuilt(c, kind, r):
     jobs, name = st.jobs, REBUILT_JOB.get(kind)
     if jobs is not None and name in jobs.by_name:
         jobs.start(jobs.by_name[name], f"the {kind} rebuilt")
+    if kind == "Barracks":
+        # (the owner, 5 December 2026: a new Barracks is repaired. Built
+        # with the enemy about, it may stand damaged: one repair order now,
+        # as the first Barracks had when it came down, and one more each
+        # time the enemy has been at it: new_barracks_watch)
+        st.barracks_new, st.barracks_enemy, st.repaired = True, None, 0
+        if jobs is not None and "Barracks repair" in jobs.by_name:
+            jobs.start(jobs.by_name["Barracks repair"], "the Barracks rebuilt")
     other, why = REVIVES.get(kind, (None, None))
     b = st.rebuild.get(other)
     if b is not None and b.stage == "given up" and b.why == why:

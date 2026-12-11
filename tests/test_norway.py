@@ -9377,6 +9377,91 @@ def test_a_black_picture_lets_no_esc_through(monkeypatch):
     assert not live.unreadable(card_of(hud("hud_placing.jpg")))
 
 
+WITH_REPAIR = REBUILD_JOBS + ("marines", "Barracks repair")
+
+
+def repairs_of(w):
+    return [o for o in w.orders if o[0] == "repair"]
+
+
+def test_a_new_barracks_is_repaired_when_it_stands_and_after_the_enemy_was_at_it(monkeypatch):
+    """The owner, 5 December 2026: "Should ... a new Barracks [be]
+    repaired?" "Yes." Whether a building is damaged is not read; what is
+    known is that the enemy has been at it. The rebuilt Barracks gets one
+    repair order when it stands (built with the enemy about, as the first
+    one came down under fire): one SCV alone, R, and a click on it once
+    the card shows the order asking for its target. Later the board sees
+    the enemy by it: no SCV is sent into his fire; 10 s after the board
+    last saw him there, one SCV is sent again. The job stays to watch."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 90, names=WITH_REPAIR)
+    assert "Norway: our Barracks is rebuilt." in st.to_say and st.barracks_new
+    (what, who, tile), = repairs_of(w)
+    bx, by = st.at["Barracks"]
+    assert len(who) == 1 and w.units[who[0]]["kind"] == "scv"
+    assert abs(tile[0] - bx) <= 2 and abs(tile[1] - by) <= 1.5
+    assert jobs.by_name["Barracks repair"].state != "done"
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1                          # (nothing more: no enemy seen)
+    st.board.enemy = [(bx, by)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 20, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1                          # (not into his fire)
+    assert sum("the board sees the enemy by the new Barracks" in l for l in w.lines) == 1
+    st.board.enemy = []
+    gone_at = w.t
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 2
+    again = next(l for l in w.lines if "an SCV is to repair it" in l)
+    assert "no enemy seen by the new Barracks for 10 s" in again
+    assert st.esc_held == 0 and w.touched == []
+
+
+def test_a_new_barracks_is_not_repaired_while_an_scv_builds(monkeypatch):
+    """While one SCV builds, the SCVs' key is given no order (the game
+    halts a building whose SCV is given another): the repair that is due
+    after the enemy was at the new Barracks waits until the Starport
+    being rebuilt stands."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 90, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1
+    st.drop_key, st.drop_count, st.drop_stage = "5", 3, "done"
+    w.money = 2800
+    w.destroy("Starport")
+    while not w.when("started", "Starport"):
+        run_jobs(w, jobs, ctx, 0.5, names=WITH_REPAIR)
+        assert w.t < 200
+    bx, by = st.at["Barracks"]
+    st.board.enemy = [(bx, by)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 3, names=WITH_REPAIR)
+    st.board.enemy = []
+    run_jobs(w, jobs, ctx, 40, names=WITH_REPAIR)
+    assert not w.when("stands", "Starport") and len(repairs_of(w)) == 1
+    assert st.repaired == 0 and w.halted == []
+    while not w.when("stands", "Starport"):
+        run_jobs(w, jobs, ctx, 0.5, names=WITH_REPAIR)
+        assert len(repairs_of(w)) == 1 and w.t < 400
+    run_jobs(w, jobs, ctx, 60, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 2 and w.halted == []
+    assert "Norway: our Starport is rebuilt." in st.to_say
+
+
+def test_the_first_barracks_is_repaired_once_as_before_and_its_job_ends(monkeypatch):
+    """The Barracks of the opening (not a rebuilt one): one repair order,
+    by repair_barracks as before, and the job is done; the enemy seen by
+    it later changes nothing."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=150)
+    st.repaired = 0                     # (the helper's world begins with it repaired)
+    jobs.start(jobs.by_name["Barracks repair"], "not repaired yet")
+    run_jobs(w, jobs, ctx, 60, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1 and not st.barracks_new
+    assert jobs.by_name["Barracks repair"].state == "done"
+    st.board.enemy = [st.at["Barracks"]] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 10, names=WITH_REPAIR)
+    st.board.enemy = []
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1
+
+
 def half_built(monkeypatch, after=15.0):
     """A Barracks being rebuilt, `after` seconds into its building."""
     m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))

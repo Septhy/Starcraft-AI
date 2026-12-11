@@ -3968,7 +3968,53 @@ Not sure, and to be seen live:
 
 #### A new Barracks repaired
 
-Not built yet.
+**Built**, with one thing it cannot do: it does not see damage.
+
+- **What can and cannot be told.** The Dropships' damage is read off
+  the small pictures of their key (green, or yellow and red). A
+  building is selected alone and has no such picture; no picture held
+  shows a damaged building selected, and nothing in the eyes reads
+  one. So "when damaged" is not seen. What the code can tell is that
+  the enemy has been at the Barracks: the board saw him by its place
+  (`enemy_at`: three of his minimap pixels within four tiles, the test
+  the rebuild's places are judged by).
+- **What is done** (`rebuilt`, `new_barracks_watch`,
+  `repair_new_barracks`; the job "Barracks repair"). A rebuilt
+  Barracks gets one repair order as soon as it stands, as the first
+  Barracks had when it came down (it was built with the enemy about,
+  and a building shot at while it is built stands damaged). After
+  that, each time the board has seen the enemy by it and then none for
+  10 s (`NEW_BARRACKS_QUIET`: no SCV is sent into his fire), one SCV is
+  sent again. The job is not done after its order, as the first
+  Barracks' is: it stays to watch for as long as that Barracks stands.
+- **The order.** One SCV, selected alone by its key and seen alone
+  (`scv_alone`, each read taken once the game has answered), the view
+  on the Barracks, R, and a click on the Barracks only once the card
+  shows the order asking for its target (only Cancel). Not while an
+  SCV builds (the SCVs' key is given no order then: `scvs_held`). A
+  repair ordered on a building that is whole is refused by the game;
+  that costs the order's four inputs and nothing else.
+- The Barracks of the opening is repaired as before (one order after
+  it lands, `repair_barracks`), and the play with nothing lost is input
+  for input as it was (the pins).
+
+Tests (the simulated game): a rebuilt Barracks repaired when it
+stands, not while the board sees the enemy by it, again 10 s after he
+is gone, the job still watching; no repair order while the Starport is
+being rebuilt, and one once it stands; the first Barracks one order
+and its job done, whatever the board sees after.
+
+Not sure, and questions for the owner:
+
+- Damage that comes without the board seeing the enemy by the
+  Barracks (a few units, or guns out of the four tiles) is not
+  repaired. Reading a selected building's damage off the screen needs
+  a picture of one: none is held.
+- Should the first Barracks be repaired again after the enemy has
+  been at it, as the new one is? Not built: the owner's answer was
+  about a new Barracks, and it would change the play that the pins
+  hold.
+- Whether the game took the repair is not read.
 
 ### 9. At a tax the rebuild takes the money first
 
