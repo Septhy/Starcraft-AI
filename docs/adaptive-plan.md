@@ -990,6 +990,32 @@ Six more, about the retake of Finland and the chat (docs/norway-notes.md,
   chooser. What its priorities and tasks are for Norway is still to be
   asked of the owner; nothing of it is built or begun.
 
+### Oslo after trial 74
+
+Three of the owner's points after trial 74 (docs/norway-notes.md,
+"Trial 74 (11 December 2026): Oslo: the mines, the depot that retakes
+the city, the men aboard again").
+
+- Built: a new sign, `oslo_cleared` (the enemy has been at our
+  buildings by Oslo and the board sees him there no more), and a row
+  of the table, "Oslo cleared of the enemy", confirmed since it only
+  carries out the owner's words. It starts two jobs. "Oslo reload":
+  Oslo looked at every 6 s, and once it is seen clear of his units the
+  men of ours seen there are boxed and sent back to the field in
+  Finland, where the loading puts them aboard. "Oslo depot": with
+  none of our buildings at Oslo believed standing (none of our colour
+  at any of their places for four looks of the board running), one
+  SCV builds a supply depot inside "Oslo 1000", which retakes the city
+  by the map's rule.
+- Built: the mines at Oslo are ordered on ground seen free in the
+  trial's pictures, and each is checked by the number of mines on its
+  Light Tank's panel; one seen not laid is ordered again elsewhere.
+- Not done: the Dropships flying to Oslo to load the men there (they
+  walk back); the map's line "Oslo 1000" used as the sign that the
+  city is held or lost; a building of ours hidden under units of ours
+  standing on its ruin is still believed standing. Every number is a
+  proposal. Untried live.
+
 ## Phase 4: Russia on the same pieces
 
 - Massing, the hit, the air, tax, defending home and the upgrades as
