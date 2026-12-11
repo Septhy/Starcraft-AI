@@ -3676,7 +3676,11 @@ now says twelve marines where it said six (twelve Scouts lose none to
 six).
 
 A question for the owner: is that right, or should Scouts that are only
-shot at (his guns, nothing of his to shoot) stay where they are?
+shot at (his guns, nothing of his to shoot) stay where they are? Put to
+the owner on 11 December 2026 (evening); the answer: "i don't understand
+it - just take a note for it later". So it is open, the step back stays
+as built, and it is to be asked again with a picture or an example from
+a game.
 
 ### 2. An "@N drop" also turns home when the attack there has gone
 
