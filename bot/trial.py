@@ -1924,11 +1924,12 @@ def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
         elif not live.units_selected(io.card()):
             st.empty += 1               # (the small look at the buttons:
             continue                    # quick, and enough to tell nobody)
-            # the next boxes are sized from what this one took
-            if n >= FULL:
-                st.screen_per_box = max(6, st.screen_per_box - 1)
-            elif n < GOOD_BOX and men:
-                st.screen_per_box = min(24, st.screen_per_box + 2)
+        # (The boxes are planned for st.screen_per_box men each, and that
+        # stays 12. Lines that changed it from what a box took stood
+        # here behind the `continue` since 28 November and never ran;
+        # they are taken out, not mended: by the end of a game a box
+        # had held 6.5 units on average in the trial that still ran
+        # them (40), and 6.6 to 8.0 in the eight trials after it.)
         if dest is not None:
             attack_move(io, *dest)
         else:
