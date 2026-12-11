@@ -3607,17 +3607,17 @@ all six, box for box, to within half a second.
   Germany then has a building in the "Helsinki 400" place (tiles 130 to
   144 by 33 to 46: the two bunkers, the four turrets and the depot at
   137, 43; the Barracks and the three northern depots lie outside it).
-  In the four games won the last of them fell at 61 to 68 s by the
-  bot's log (the minimap: at about 62 s), six seconds or less before
-  the trigger. In trial 74 three turrets and the depot stood at 1:07,
+  In the four games won the last of them was crossed off at 66 to 68 s
+  by the bot's log (on the minimap of trials 71 and 73 the last red
+  went at about 62 s), six seconds or less before the trigger. In trial 74 three turrets and the depot stood at 1:07,
   in trial 72 a bunker and the turrets; the Veterans came (the minimap:
   red by Helsinki from 41 to 68 pixels at 69 s) and the men left were
   killed (failed at 79 s and 82 s).
 - **Germany's forward men come north in every game.** Its men standing
   north of its Barracks (tile rows 24 to 29) walk up to rows 19 to 24,
   just south of Kiruna, while the army is being keyed and gathered
-  there: at 10.7 to 11.0 s in trials 71 and 73, at 14.4 to 15.1 s in
-  trials 69, 70, 72 and 74. They were all dead by 19 s in trials 71 and
+  there: at 10.7 to 11.0 s in trials 71 and 73, at about 15 s (14.4 to
+  15.2) in trials 69, 70, 72 and 74. They were all dead by 19 s in trials 71 and
   73, by about 25 s in 69 and 72, and by 27 s in 70 and 74: in those
   four they were still fighting when the attack went out at 22 to 25 s.
   So the owner's reading is seen in trial 74, to the second, and it is
@@ -3625,16 +3625,16 @@ all six, box for box, to within half a second.
   the lost games from the won.
 - **Where the games part.** Men of ours seen on the screen by the
   Heavy Industry (`live.men_seen` on the recorder's frames): at 38 to
-  41 s 23 to 25 in the lost games and 23 to 31 in the won; at 45 to
+  41 s 21 to 25 in the lost games and 23 to 31 in the won; at 45 to
   50 s 14 falling to 8 in the lost, 15 held in trials 69 and 70, 18 to
   28 in trials 71 and 73. The supply read off the screen is no count
   of men (16 or 17 of 58 in every game at 35 to 40 s). In trial 73
   Germany's Barracks and the depots by it were rubble at 32 s and the
-  army went at the bunkers in one crowd; in trials 69, 70, 72 and 74
-  they still stood at 33 s, the army walked up beside them by the two
-  plain moves (30 s and 34 s) and shot them down at 37 to 41 s on its
-  way to the bunkers. Two of those four were won with 15 men left at
-  50 s, two lost with 8.
+  army went at the bunkers in one crowd; in the five others they still
+  stood at 33 s (burning in trials 71 and 72), the army walked up
+  beside them by the two plain moves (30 s and 34 s) and shot them down
+  at 37 to 41 s on its way to the bunkers. Of those five, one was won
+  with 21 men left at 50 s, two with 15, and two were lost with 8.
 - The bunker's garrison outlives the bunker: in trial 74 four of
   Germany's men stood in the west bunker's wreck at 46 s, and the bot
   took the bunker for standing until 55 s (red on the minimap at its
@@ -3662,10 +3662,13 @@ gains the few seconds the race is lost by was not found.
   given six Veteran Infantry, every round, with the line "Factory 10
   --> Soldiers" on his screen.
 - **How the bot tells**: the minimap draws it in its holder's colour.
-  Trial 74: Germany's red to 0:38, ours from 0:45 on (the Barracks
-  flying in over Finland took it while the first attack was being
-  lost; "Factory 10 --> Soldiers" came every round), so the retake at
-  3:52 found it ours and needed no depot. Trial 72: red to the end of
+  Trial 74: Germany's red to 0:30, our colour from about 0:50 on (at
+  first our men standing on it; from 1:26, with those men dead, the
+  building itself), and "Factory 10 --> Soldiers" came every round
+  from 2:08: so the retake at 3:52 found it ours and needed no depot.
+  What took it is a guess: most likely the Barracks, sent from (143,
+  28) to (149, 39) at 1:01, crossing the corner of Factory 10 once
+  Germany's buildings there were down. Trial 72: red to the end of
   the game. `heavy_industry_holder` reads the 25 minimap pixels round
   its middle: `HI_RED` = 3 or more red and none of ours is Germany's,
   `HI_LEAST` = 6 or more of ours and no red is ours, anything else

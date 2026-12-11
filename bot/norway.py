@@ -5988,9 +5988,9 @@ def _depots(c):
 # has a building at Factory 10 (tiles 135 to 144 by 31 to 38) when none
 # of his foes has one there; at 2:00 its holder is given six Veteran
 # Infantry, every round. The minimap draws it in its holder's colour
-# (trial 74: ours from 0:50 on, the Barracks flying in had taken it, and
-# the map's line "Factory 10 --> Soldiers" came every round; trial 72:
-# Germany's red to the end of the game, and no such line).
+# (trial 74: ours from about 0:50 on, most likely taken by the Barracks
+# flying in, and the map's line "Factory 10 --> Soldiers" came every
+# round; trial 72: Germany's red to the end of the game).
 HI_REACH = 2                   # minimap pixels round its middle that are looked at
 HI_LEAST = 6                   # of those 25 in our colour, and none red: ours
                                # (trials 73 and 74, the recorder's frames: 11 to 21
