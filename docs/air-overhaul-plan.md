@@ -969,9 +969,10 @@ What the evidence shows of the causes:
    be compared with: 13 on the keys at 2:46 and 7 at 3:00 said nothing,
    and the fleet stayed out until 3:54.
 5. **With the army, the fleet is steered by a plain move to the
-   army's middle**, wherever that is, every 10 to 60 s. Before the
-   order only his men near the spot are counted (`enemy_near_fleet`),
-   not his fighters, and the trade is not asked. Twice the army's
+   army's middle** (the trade is asked first now, below), wherever
+   that is, every 10 to 60 s. Before the order only the patches of his
+   colour near the spot were counted (`enemy_near_fleet`), three to a
+   Scout, and the trade was not asked. Twice the army's
    middle was Munich, where Germany's fighters gather; 23 of the 43
    Scouts were lost there. The board knew both times (the schedule at
    9:55; "25 fighters" in view at 16:39), and Russia's play does not
@@ -1015,7 +1016,7 @@ What the evidence shows of the causes:
 ### Faults found outside the air
 
 - **The SCV for a tax depot: three tries of three failed, and each
-  failure had made units.** `start_scv` read the minerals 0.15 s after
+  failure had made units** (fixed, below). `start_scv` read the minerals 0.15 s after
   the key and again 0.15 s after a click on the button. The game
   answers later than that (0.3 to 0.6 s here) and the number then
   rolls down over about half a second. So both readings showed no
@@ -1023,7 +1024,7 @@ What the evidence shows of the causes:
   was written off ("did not start an SCV") with two SCVs in the queue
   (the kept pictures of 9:46 and 17:04 show the centre selected and
   both). The same line is in trials 40, 41 and 47.
-- **At 7:53 the order went to the wrong building.** A building that
+- **At 7:53 the order went to the wrong building** (fixed, below). A building that
   had just landed at Warsaw was still selected; `pick_building` takes
   any building selected for the one it clicked. The command centre at
   157, 51 is never hit by its clicks: they are aimed with the older
@@ -1044,8 +1045,9 @@ What the evidence shows of the causes:
 - **The hit's boxes are not sized from what they take.** The lines
   that did it have been unreachable since 28 November (after a
   `continue`); `screen_per_box` stays at 12. It made no difference
-  that can be shown: 6.0 to 6.6 units a box in trial 40, when the
-  lines ran, 5.2 to 8.4 since.
+  that can be shown: by the end of a game a box had held 6.5 units on
+  average in trial 40, when the lines ran, and 6.6 to 8.0 in the eight
+  trials since. The lines are taken out (below).
 - **Boxes at the screen's right edge** (mended on main since, by the
   edge guard): 43 boxes ended at x 1916 or 1917. After 29 of them the
   view was a tile or more from where it had been, a dozen times
@@ -1060,3 +1062,132 @@ What the evidence shows of the causes:
   its own nine times. Nothing was done on them, and no order was there
   to miss, as far as the log and the new eye's reading of the frames
   show.
+
+### Built (11 December 2026)
+
+Three faults whose cause the log and the frames settle, each with its
+tests; and lines that never ran, taken out.
+
+1. **The guard's counts start afresh on every way home and out**
+   (cause 4). `guard_afresh` is called wherever the fleet is sent home
+   or out (parked by the guard, a hit given up, the army recalled,
+   every Scout lost, `return_air`, sent with a hit, staged beside the
+   mass), not only where the guard itself parks it. The first count of
+   a sortie is held against what the keys held when they were last
+   counted, so 13 on the keys and 7 at the first count now says "six
+   lost"; and new Scouts that join while the fleet is out are added to
+   the last count (`guard_grew`), so Scouts joining do not hide a
+   loss. Tests: three in `tests/test_fleet.py`.
+2. **The SCV for a depot.** `start_scv` waits for the game's answer:
+   the minerals are read until they stand still (`steady_money`), the
+   key is pressed, and a fall of the SCV's price is looked for during
+   `SCV_ANSWER` = 1.2 s, a look every 0.1 s (`money_fell`); only when
+   none comes is the button clicked, and waited on the same way. (1.2 s
+   rests on this game: the answer came 0.3 to 0.6 s after the key and
+   the number rolled for about half a second more.) And only a command
+   centre is asked: `select_building` clicks it where it stands by the
+   exact view (`view_after_click`, Norway's work) and takes the
+   selection only when the first command button is the SCV's
+   (`live.centre_selected`, `data/centre_card.png`). That button's
+   cell was the same in five frames, with the centre idle and with it
+   training; the nearest other first button (a build menu) differs by
+   18, the building that was taken for the centre at 7:53 by 20; the
+   limit is 12. Tests: five in `tests/test_tax.py`, one of them the old
+   test rewritten on a game that answers late and whose minerals roll.
+3. **The trade is asked before the fleet is steered to the army's
+   middle** (cause 5). The picture the steering already takes of the
+   spot is read by the eye that names his units, and the fight
+   simulation is asked as in the dogfight (`steer_trade`): where the
+   trade is under `TRADE_TAKE` the fleet holds further back, toward
+   the massing place, four tiles at a time (as it did for too many
+   men), and the log says "the trade by ... is not ours". It is asked
+   only when that picture shows aircraft of his. His fighters and
+   Battlecruisers count wherever the picture shows them (they fly, and
+   the fleet is sent there to stay until the next look); with them,
+   his men within their reach of the spot count too. His men alone
+   stay with the count of three to a Scout: the fleet is sent over our
+   own troops, who are fighting those men, and the simulation sets the
+   fleet alone against them (it would hold twelve Scouts back from six
+   marines, at 0.9). His turrets and bunkers are left to `off_guns` as
+   before. On the frames of the two looks at Munich the eye reads ten
+   fighters (10:10) and fourteen (16:28); the old count was 8 and 9
+   patches against limits of 33 and 36; the trade for the 11 and 12
+   Scouts the fleet had is 0.8 and 0.5 (a fight is taken from 1.2).
+   Run over all steering orders of trials 47 and 48 that have a frame
+   of their look (16), the rule speaks at these two and refuses both;
+   at the other fourteen it says nothing. It costs about 90 ms a look.
+   Tests: three in `tests/test_fleet.py`, two of them on the pictures
+   of those two looks.
+4. **The unreachable box-sizing lines in the hit's view are taken
+   out.** Nothing the bot does changes.
+
+What the steering trade does not do: when the trade there is ours the
+fleet still flies in by a plain move and shoots only what its Scouts
+pick themselves; and a fleet held back is still out, four to sixteen
+tiles behind the army's middle, until the hit ends.
+
+The whole suite passes (822 tests, ten of them new). The test bench
+over the 34 recordings held, against the base (eebb92e): 0 changed.
+The bench replays the eyes and the board; the steering's trade is not
+among what it replays, and was checked by the run over the steering
+orders above.
+
+A caution for test pictures, found while making these: the eye's count
+of his fighters rests on colour at the scale of a few pixels. Saved
+again as JPEG with the usual colour subsampling, the two frames read 6
+and 10 fighters, not 10 and 14 (with which the first trade would have
+passed as ours). The test pictures are saved without subsampling
+(they read 10 and 13).
+
+### Open after trial 48, with what each rests on
+
+1. **The dogfight takes a stray Scout's place for the fleet's, and
+   reckons with the keys' count** (causes 1 and 2; the 12 Scouts of
+   the first sortie). Established: in hit 1 the fleet was told to wait
+   at 151, 64. That is 9 tiles west and 12 north of the mass's
+   middle, on the mass's own grid (its outer spots are 12 tiles out),
+   so the hit's boxes were drawn over it; 18 s later the dogfight's
+   first find put "the fleet" 33 tiles from there, where the frames
+   show one or two Scouts, and all three keys were ordered to it. In
+   hit 3 the parked fleet (by Smolensk's beacon, 20 tiles east of the
+   mass's middle) was inside a hit's view at 14:32 and the first box
+   planned in that view was drawn round its six Scouts; they flew
+   toward Romania until the fleet's own order at 15:07, and none was
+   lost by it. So the owner's rule of trials 40 and 44 (Scouts in a
+   box go along; the fleet's next order calls them back) holds when
+   that next order is a plain move to a place, and fails when it is a
+   dogfight that begins where one Scout is. Proposed: at a dogfight's
+   start, a find far from where the fleet was told to wait, or with
+   far fewer Scouts on its picture than the keys hold, is a stray: the
+   keys are first gathered by a plain move at the waiting place, and
+   the trade is reckoned with the Scouts seen there. And the waiting
+   place beside the mass is put outside the mass's grid. Not built:
+   the first needs an eye that counts our own Scouts on the game
+   screen (Germany's fighters are gold Scouts too).
+2. **After a dogfight ends the fleet gets no order** (cause 3): 34 s
+   in hit 1, while the rest of the hit was boxed. Proposed: the
+   dogfight's last act is the plain move to its waiting spot behind
+   the army's front, which it already works out.
+3. **With the army the fleet never gets a dogfight** after the hit's
+   first one, and in a Balkan hit not before the army is sent on into
+   Serbia: his aircraft over our army are met by plain moves. Now that
+   the trade is asked there, the proposal is that a trade that is ours
+   with his aircraft in the picture starts the dogfight instead of the
+   plain move. For the owner to say: it takes the hands from the
+   ground for as long as it lasts.
+4. **The place where his fighters gather is known before the fleet
+   goes** (the schedule said Germany's twelve Messerschmitts 28 s
+   before they came; the board saw 25 fighters by Munich). Russia's
+   play does not read the board (the adaptive plan, phase 3); the
+   steering trade sees only what one picture of the spot shows.
+5. **"A body has not moved after 3 orders"** is said of the mass's own
+   outer spots and of a place where new men keep coming. Proposed:
+   what counts as "at the mass" covers the grid the mass is spread on,
+   and a body is the same body only while its number does not grow.
+6. **Whether the count of 0 Scouts at 16:58 was all dead or some out
+   of the count** is not settled by the kept pictures; at 18:14 the
+   keys held none.
+7. **Players' names stand in a few strings of the code** written
+   before the rule (the head and two comments of `bot/trial.py`, one
+   log line there, one line of `bot/general.py`). Not changed here;
+   for the owner to say.
