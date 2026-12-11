@@ -565,6 +565,8 @@ DROP_FOR = re.compile(r" for (.+?) \(([^;)]*)[;)]")    # the city and the word (
 DROP_BACK = re.compile(r"\b(\d+) tiles back\b")         # the rule moved it back, away from the city
 DROP_STAYS = "the drop stays where it was sent"         # the rule gave another point, and no
                                                         # order followed (norway.STAYS): no move
+DROP_FRONT = "in front of Russia's men"                 # the drop was sent to Russia's front
+                                                        # (launch: no move back there)
 DROP_KEY = re.compile(r"Dropships out, on key (\d)")
 CLICK = re.compile(r"^click (\S+) (\d+),(\d+)")
 
@@ -580,8 +582,8 @@ def read_fights(path, slot):
     tiles the line says the drop zone's rule moved it back, None if it
     does not say, or if it says the drop stayed where it was sent
     (DROP_STAYS: the rule's word is there, the move never happened, and
-    nothing is undone for it), and whether it says the drop was made on
-    the city) (Norway)."""
+    nothing is undone for it), whether it says the drop was made on the
+    city, and whether it says it was sent to Russia's front) (Norway)."""
     out = {"inputs": [], "fights": [], "air_keys": [], "scouts": [], "focus": [], "drops": [],
            "hidden": []}
     log = os.path.join(path, "log.txt")
@@ -629,7 +631,7 @@ def read_fights(path, slot):
                                      drop_key, w.group(1) if w else None,
                                      w.group(2).strip() if w else None,
                                      "aimed again" in text, int(b.group(1)) if b else None,
-                                     "on the city" in text))
+                                     "on the city" in text, DROP_FRONT in text))
     return out
 
 
@@ -1227,6 +1229,7 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     city, why = drop[5:7] if len(drop) >= 7 else (None, None)
     aimed = len(drop) >= 8 and bool(drop[7])
     back, on_city = drop[8:10] if len(drop) >= 10 else (None, False)
+    at_front = len(drop) >= 11 and bool(drop[10])
     counts["drops"] += 1
     t0, (fx, fy) = drop_sent(fights["inputs"], t_line,
                              getattr(norway, "FULL_SPOT", norway.DROP_RALLY),
@@ -1234,6 +1237,7 @@ def probe_drop(drop, fights, frames, picture, watch, mapdata, zoned, said, count
     # (where they set off from is known only if their U is found)
     start = (fx, fy) if _unload(fights["inputs"], t_line)[1] is not None else None
     st = norway.State()
+    st.at_front = at_front              # (as launch tells the zone's rule: no move back there)
 
     def aim(point):
         # (the drop point, and the flight to it from where and when they
