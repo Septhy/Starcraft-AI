@@ -253,9 +253,10 @@ def test_the_log_gives_the_fights_the_keys_and_the_drops_in_the_recorder_s_time(
     assert shows == [(0.60 - ahead, "0")]
 
 
-def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True):
+def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True, guns=1):
     """The fleet where Ctrl+C puts it, a camera, and what the eyes read
-    off each recorded picture (the recordings here are made up)."""
+    off each recorded picture (the recordings here are made up). `gun`:
+    tiles from the fleet to his turrets, `guns` of them side by side."""
     from eyes import foes
     cam = (4000, 2000)
     monkeypatch.setattr(live, "camera_from_minimap", lambda pic: cam)
@@ -263,9 +264,9 @@ def fight_eyes(monkeypatch, reading=None, gun=None, seen_gun=True):
     monkeypatch.setattr(foes, "read", lambda pic, skip=(), ship_skip=None: reading or foes.Reading())
     if gun is not None:
         fx, fy = trial.screen_to_map(trial.CENTRED_AT[0], trial.CENTRED_AT[1], cam)
-        g = (fx + gun * 32, fy)
-        monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: ([g], [g] if seen_gun else []))
-        monkeypatch.setattr(trial, "axis_turrets", lambda m: [g])
+        g = [(fx + gun * 32, fy + k * 32) for k in range(guns)]
+        monkeypatch.setattr(trial, "guns_standing", lambda w, pic, m: (g, g if seen_gun else []))
+        monkeypatch.setattr(trial, "axis_turrets", lambda m: g)
 
 
 def test_a_trade_against_us_is_found_in_a_recorded_dogfight(tmp_path, monkeypatch):
@@ -284,13 +285,27 @@ def test_a_trade_against_us_is_found_in_a_recorded_dogfight(tmp_path, monkeypatc
     assert any(l.startswith("# reflexes probed: the trade against us 2 (") for l in lines)
 
 
-def test_a_turret_with_nothing_to_fight_is_found_and_one_hidden_is_not(tmp_path, monkeypatch):
+def test_turrets_that_would_cost_a_scout_are_found_and_hidden_ones_are_not(tmp_path, monkeypatch):
+    """Three turrets by the fleet in a recorded dogfight and nothing of
+    his to shoot: a Scout would die as they pull out, and the reflex's
+    sign fires. One turret costs no Scout in that time, and since the
+    hull's hurt is no loss (the owner, 5 December 2026) the trade is
+    even; the sign fires all the same, said as shot at with nothing to
+    gain (the fleet steps back from guns it has nothing to shoot by).
+    Guns only under the view's rectangle never were a sign."""
     path = fight_recording(str(tmp_path / "r4"), "5", [our_screen("5")] * 10, FIGHT_LOG)
-    fight_eyes(monkeypatch, gun=4)
+    fight_eyes(monkeypatch, gun=4, guns=3)
     lines, _ = bench.bench_one("r4", path)
     fired = [l for l in lines if " reflex " in l]
-    assert len(fired) == 2 and all("5 scout against 1 turret" in l for l in fired), fired
-    fight_eyes(monkeypatch, gun=4, seen_gun=False)       # only under the view's rectangle
+    assert len(fired) == 2 and all("5 scout against 3 turret: we would lose 1 scout (1.0), "
+                                   "they none (0.0)" in l for l in fired), fired
+    fight_eyes(monkeypatch, gun=4)                       # one: hurt, and no Scout lost
+    lines, _ = bench.bench_one("r4", path)
+    fired = [l for l in lines if " reflex " in l]
+    assert len(fired) == 2 and all(
+        "(shot at with nothing to gain): 5 scout against 1 turret: we would lose none (0.0), "
+        "they none (0.0)" in l for l in fired), fired
+    fight_eyes(monkeypatch, gun=4, guns=3, seen_gun=False)   # only under the view's rectangle
     lines, _ = bench.bench_one("r4", path)
     assert not [l for l in lines if " reflex " in l]
 

@@ -759,13 +759,15 @@ def test_his_men_alone_are_left_to_the_old_count(monkeypatch):
     """The fleet is sent over our own troops, who are fighting his men
     there: without aircraft of his on the picture the trade is not
     asked (it sets the fleet alone against them, and would hold twelve
-    Scouts back from six marines), and three to a Scout stays the
-    limit. With a fighter of his there, his men count too."""
+    Scouts back from twelve marines; from six no longer, since the hurt
+    to a hull is no loss: the owner, 5 December 2026), and three to a
+    Scout stays the limit. With a fighter of his there, his men count
+    too."""
     m = trial.load_map()
     pic, spot = munich_look("a")
     st = trial.State()
     st.fleet = [{"key": "9", "scouts": 12, "ha": None}]
-    assert trial.air_trade(12, {"marine": 6})[0] < trial.TRADE_TAKE
+    assert trial.air_trade(12, {"marine": 12})[0] < trial.TRADE_TAKE
     men = [(960, 420, 6)]               # (six of his men by the spot)
     monkeypatch.setattr(trial, "enemy_at", lambda *a, **k: {"marine": 6})
     monkeypatch.setattr(trial.foes, "read",
@@ -2156,22 +2158,75 @@ def test_one_look_against_us_is_no_reason(monkeypatch):
     assert not any(l.startswith("reflex: the trade against us") for l in io.lines)
 
 
-def test_a_turret_by_the_fleet_with_nothing_to_fight_is_a_trade_against_us(monkeypatch):
-    """A turret of his seen standing by the fleet, and nothing there to
-    shoot: Scouts lost for nothing; the fleet goes back out of its reach."""
+def test_turrets_by_the_fleet_that_would_cost_a_scout_are_a_trade_against_us(monkeypatch):
+    """Three turrets of his seen standing by the fleet, and only a man of
+    his there to shoot: a Scout lost for a marine; the fleet goes back out
+    of their reach."""
     m = trial.load_map()
     st, io = reflex_fight(monkeypatch)
     fleet_xy = trial.fleet_spot()
-    gun = (fleet_xy[0] + 4 * 32, fleet_xy[1])
-    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([gun], [gun]))
-    monkeypatch.setattr(trial, "axis_turrets", lambda mapdata: [gun])
+    guns = [(fleet_xy[0] + 4 * 32, fleet_xy[1] + dy * 32) for dy in (-1, 0, 1)]
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: (guns, guns))
+    monkeypatch.setattr(trial, "axis_turrets", lambda mapdata: guns)
     sent = []
     real = trial.order_fleet
     monkeypatch.setattr(trial, "order_fleet", lambda io_, st_, point, hold=False:
                         (sent.append(point), real(io_, st_, point, hold)))
     trial.dogfight(io, None, m, st, "Warsaw 200")
     fired = [l for l in io.lines if l.startswith("reflex: the trade against us")]
-    assert fired and "1 turret" in fired[0] and "the trade is against us (" in fired[0]
+    assert fired and "3 turret" in fired[0] and "the trade is against us (" in fired[0]
+    assert "we would lose 1 scout (1.0), they 1 marine (0.1)" in fired[0]
+    cam = trial.view_centred_on(fleet_xy)
+    first = trial.screen_to_map(sent[0][0], sent[0][1], cam)
+    assert all(((first[0] - gx) ** 2 + (first[1] - gy) ** 2) ** 0.5 >= trial.AA_KEEP * 32
+               for gx, gy in guns)
+
+
+def test_a_turret_by_the_fleet_that_costs_no_scout_is_no_trade_against_us(monkeypatch):
+    """The owner, 5 December 2026: "No hull damage should not count". One
+    turret of his by the fleet and a man of his there to shoot: the man
+    dies and no Scout does, so the trade is ours and the fleet is not
+    backed off. While the hull's hurt counted this was a trade against us
+    (0.5: a quarter of a Scout's hull for a marine), and the fleet went
+    back out of the turret's reach."""
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch)
+    fleet_xy = trial.fleet_spot()
+    gun = (fleet_xy[0] + 4 * 32, fleet_xy[1])
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([gun], [gun]))
+    monkeypatch.setattr(trial, "axis_turrets", lambda mapdata: [gun])
+    q, said = trial.air_trade(5, {"marine": 1, "turret": 1})
+    assert q == 99.0 and "we would lose none (0.0), they 1 marine (0.1)" in said
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert not any(l.startswith("reflex: the trade against us") for l in io.lines)
+    assert not trial.shot_at_for_nothing(5, {"marine": 1, "turret": 1})
+
+
+def test_a_gun_by_the_fleet_with_nothing_to_shoot_is_stepped_back_from(monkeypatch):
+    """One turret of his by the fleet and nothing of his there to shoot:
+    no Scout dies in the seconds of pulling out, so the trade is even
+    (1.0) now that the hull's hurt is no loss; but nothing is to be
+    gained there and the hulls only wear down, so the fleet still goes
+    back out of the turret's reach, as it did before 5 December 2026
+    (the bench: thirteen such looks in four of Russia's games)."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    st, io = reflex_fight(monkeypatch, reading=Reading([], []))
+    fleet_xy = trial.fleet_spot()
+    gun = (fleet_xy[0] + 4 * 32, fleet_xy[1])
+    monkeypatch.setattr(trial, "guns_standing", lambda w, pic, mapdata: ([gun], [gun]))
+    monkeypatch.setattr(trial, "axis_turrets", lambda mapdata: [gun])
+    assert trial.air_trade(5, {"turret": 1})[0] == 1.0 == trial.TRADE_KEEP
+    assert trial.shot_at_for_nothing(5, {"turret": 1})
+    assert not trial.shot_at_for_nothing(5, {"tank": 1})    # (it cannot shoot up)
+    assert not trial.shot_at_for_nothing(0, {"turret": 1})
+    sent = []
+    real = trial.order_fleet
+    monkeypatch.setattr(trial, "order_fleet", lambda io_, st_, point, hold=False:
+                        (sent.append(point), real(io_, st_, point, hold)))
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    fired = [l for l in io.lines if l.startswith("reflex: the trade against us")]
+    assert fired and "shot at with nothing to gain" in fired[0] and "1 turret" in fired[0]
     cam = trial.view_centred_on(fleet_xy)
     first = trial.screen_to_map(sent[0][0], sent[0][1], cam)
     assert ((first[0] - gun[0]) ** 2 + (first[1] - gun[1]) ** 2) ** 0.5 >= trial.AA_KEEP * 32

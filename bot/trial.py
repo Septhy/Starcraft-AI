@@ -4627,7 +4627,7 @@ def steer_trade(st, mapdata, spot, pic):
     count of three to a Scout, as before: the fleet is sent over our
     own troops, who are fighting those men, and the simulation, which
     sets the fleet alone against them, would hold twelve Scouts back
-    from six marines. His turrets and bunkers are left out: the place
+    from twelve marines. His turrets and bunkers are left out: the place
     the fleet is sent to is pushed out of their reach as before
     (off_guns)."""
     if pic is None or tuple(getattr(pic, "size", ())) != tuple(live.SCREEN):
@@ -7119,6 +7119,25 @@ def air_trade(scouts, theirs, focus=FOCUS_ORDER, hidden=0.0):
     return trades.ratio(r), trades.words(ours, theirs, r)
 
 
+def shot_at_for_nothing(scouts, theirs, focus=FOCUS_ORDER, hidden=0.0):
+    """True when the fleet stands under his fire and the fight would kill
+    nothing on either side: his guns alone by it, and nothing of his for
+    the Scouts to shoot. The trade calls that even (1.0), since the hurt
+    to a hull is no loss (the owner, 5 December 2026), and an even trade
+    is stayed in; but here there is no trade to be had, and staying only
+    wears the hulls down until Scouts do die. So the fleet steps back
+    from it as it did while the hull's hurt counted (kept so on 11
+    December 2026 until the owner says otherwise)."""
+    scouts = max(int(scouts or 0), 0)
+    if not scouts or not (theirs or hidden):
+        return False
+    shoots = hidden or any(n and trades.unit(k).get("air") for k, n in theirs.items())
+    if not shoots:
+        return False
+    r = trades.engage({"scout": scouts}, theirs, focus, unseen=hidden)
+    return r["ours"] <= 0 and r["theirs"] <= 0
+
+
 def away_from(fleet_xy, enemy_xy, tiles):
     """A map point `tiles` from the fleet, away from the enemy and toward
     the massing place (half each); toward the massing place alone when
@@ -7158,10 +7177,13 @@ def air_reflexes(io, st, mapdata, watch):
             st.trade_bad = 0
             return None
         q, said = air_trade(look.scouts, theirs, look.focus_order, look.hidden)
-        st.trade_bad = getattr(st, "trade_bad", 0) + 1 if q < TRADE_KEEP else 0
+        idle = shot_at_for_nothing(look.scouts, theirs, look.focus_order, look.hidden)
+        st.trade_bad = getattr(st, "trade_bad", 0) + 1 if q < TRADE_KEEP or idle else 0
         if st.trade_bad < TRADE_LOOKS:
             return None
         st.trade_bad = 0
+        if idle and q >= TRADE_KEEP:
+            return f"the trade is against us (shot at with nothing to gain): {said}"
         return f"the trade is against us ({q:.1f}): {said}"
 
     def back_off(look):

@@ -1146,6 +1146,8 @@ class World:
                 self.orders.append(("unload", tuple(self.sel), (tx, ty)))
                 for j in self.sel:              # there at once, everyone out
                     self.units[j].update(x=tx + 1.0, y=ty + 1.0, cargo=0)
+                    self.units[j].pop("seats", None)    # (and its seats free again:
+                    self.units[j].pop("aboard", None)   # it can be loaded once more)
                 for u in self.units:
                     if u["inside"]:
                         u.update(inside=False, x=tx + 1.0, y=ty + 1.0)
@@ -4283,9 +4285,8 @@ def test_a_drop_says_once_what_the_eyes_cannot_read_near_it(monkeypatch):
 def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monkeypatch):
     """Russia's men gone from the drop point but standing farther on
     toward the city (its front has moved on): the drop goes on. Nor does
-    a drop turn home for want of Russia's men when none were seen there,
-    or when it was made on an ally's order (whether it should is the
-    owner's to say)."""
+    a drop turn home for want of Russia's men when none were seen there:
+    not one made for Russia's word, and not one an ally ordered."""
     m, w, st, allies = flying_drop(monkeypatch)
     px, py = st.drop_at
     cx, cy = st.drop_home
@@ -4294,13 +4295,67 @@ def test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home(monke
     put(w, m, "brown", (px + (cx - px) * k, py + (cy - py) * k), 16, most=1.5)
     assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
     assert st.zone_look.brown < norway.DROP_RUSSIA_LEFT      # (none at the drop point)
-    # an ally's order
-    m, w, st, allies = flying_drop(monkeypatch, why="order")
-    gone(w, "brown")
-    assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
     # none of Russia's men ever seen at the drop point
-    m, w, st, allies = flying_drop(monkeypatch, russia=0)
+    for why in ("gone east", "order"):
+        m, w, st, allies = flying_drop(monkeypatch, why=why, russia=0)
+        assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
+
+
+def test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone(monkeypatch):
+    """The owner, 5 December 2026, asked whether an "@N drop" should also
+    turn home when the attack there has gone (until then only drops for
+    Russia's "gone east" did): "Yes." A drop an ally ordered is put behind
+    Russia's front as one for Russia's word is; Russia's men seen at the
+    drop point at this drop and then gone from it, and from DROP_AHEAD
+    tiles on toward the city, on two looks running: the Dropships turn
+    home at once with the men aboard, nobody is put down, and they are
+    not sent again for that order. While Russia's men are there, and when
+    its front has only moved on, the ordered drop goes on."""
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    assert st.last_go[2] == "order"
+    assert steps(w, allies, m, st, 2) == [None, None]       # Russia's men there
+    gone(w, "brown")
+    assert steps(w, allies, m, st, 2) == [None, "Russia's attack at the drop point gone"]
+    assert st.cycle == "back" and st.turned_back
+    what, who, (x, y) = w.orders[-1]
+    rx, ry = norway.DROP_RALLY
+    assert what == "move" and set(who) == {0, 1, 2} and abs(x - rx) <= 2 and abs(y - ry) <= 2
+    assert not [o for o in w.orders if o[0] == "unload"][1:]       # nobody put down
+    said = [l for l in w.lines
+            if l.startswith("reflex: Russia's attack at the drop point gone: ")]
+    assert said and said[0].startswith(
+        "reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the "
+        f"drop point and 0 {norway.DROP_AHEAD} tiles on toward Berlin 1000, on 2 looks "
+        "running (16 were seen there at this drop); the Dropships turn home with the "
+        "men aboard")
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.go is None and st.cycle == "home"              # not made again
+    # its front moved on toward the city, not gone: the ordered drop goes on
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    px, py = st.drop_at
+    cx, cy = st.drop_home
+    k = 10.5 / ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
+    gone(w, "brown")
+    put(w, m, "brown", (px + (cx - px) * k, py + (cy - py) * k), 16, most=1.5)
     assert steps(w, allies, m, st, 3) == [None] * 3 and st.cycle == "out"
+    # a drop made again for an order (the Dropships came home still
+    # loaded) is watched as the order's was: launch keeps the word
+    m, w, st, allies = flying_drop(monkeypatch, why="order")
+    home_again(w, allies, m, st)
+    st.came_full = norway.CAME_FULL
+    for i in (0, 1):
+        w.units[i]["cargo"] = 8
+    st.drop_full = {0, 1}
+    norway.cycle_step(w, allies, m, st, "pic")
+    assert st.cycle == "out" and st.redrop and st.last_go[2] == "order"
+    for i in (0, 1):                                        # (still aboard, in the game)
+        w.units[i]["cargo"] = 8
+    assert st.russia_most >= norway.DROP_RUSSIA_THERE
+    gone(w, "brown")
+    assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
+    assert st.cycle == "back" and st.turned_back
 
 
 def test_those_flying_are_on_a_key_of_their_own(monkeypatch):
@@ -4677,9 +4732,16 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     of Germany's Battleships at Oslo (step 7b.4, the owner's answer that
     day). The owner confirmed the rows that day, but for the lost
     Starport and Barracks, which are rebuilt instead (step 7b.5, with
-    the lost Command Center):
-    proposals still. So is the row that sends the army at Finland again
-    after every failure (trial 72)."""
+    the lost Command Center): those three are confirmed since his
+    answers of 5 December 2026 to the questions put after that step (the
+    rebuild's money first at a tax, also while the enemy is at home:
+    "Yes"; the 12 s and three looks before a building is named gone:
+    "Acceptable"), and with them the row for a lost Factory ("Should a
+    lost Factory be rebuilt?" "Yes."). The row that sends the army at
+    Finland again after every failure (trial 72) is confirmed since his
+    answers of 11 December 2026 ("Are 24 men and a count every 20 s right
+    for going again?" "Yes."): no row is a proposal now, though numbers
+    in the rows still are, and each row says which."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4687,17 +4749,15 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
-    assert {s["name"] for s in rows if s.get("proposed")} == {
-        "the Starport lost", "the Barracks lost", "the Command Center lost",
-        "Finland not taken again"}
+    assert not [s["name"] for s in rows if s.get("proposed")]
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
-                      "the Barracks lost", "the Command Center lost", "home attacked",
-                      "nothing listed fits",
+                      "the Barracks lost", "the Command Center lost", "the Factory lost",
+                      "home attacked", "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 4 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)
@@ -4792,7 +4852,8 @@ def test_the_signs_of_the_table_are_read_off_norway_s_state():
 
 
 # ------------------------------------------- Finland not taken (step 7.5)
-def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_after=()):
+def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_after=(),
+                 followers=None):
     """The opening in the small game with Germany's red in Finland for
     good and the army lost there at 1:00: its keys then hold nothing (the
     game leaves the old selection shown) and the minimap shows none of
@@ -4804,7 +4865,11 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_a
     the men seen at the gathering places at each count, in turn (the
     last for good); the gathering takes them all. `lost_after`: the
     seconds after each gathering at which that army is lost too (None,
-    or none given: it lives)."""
+    or none given: it lives). `followers`: the men seen at the gathering
+    places at each count while a retake runs, in turn (the last for
+    good); None: nobody is looked for then (the men who follow a retake
+    have their own tests), so the counts in `men` are the counts for
+    going again, as before."""
     game, m, watch, st = setup(monkeypatch, red_looks=10 ** 6)
     game.lost_at = 60.0
     monkeypatch.setattr(norway, "OPENING_TIME", seconds)
@@ -4830,15 +4895,25 @@ def finland_lost(monkeypatch, seconds=420, taken_late=False, men=(50, 0), lost_a
     monkeypatch.setattr(norway, "train_marines", train)
 
     counts = list(men)
-    game.counted = []
+    game.counted, game.follow_counted, game.followed = [], [], []
+    coming = list(followers or ())
+    if followers is None:
+        monkeypatch.setattr(norway, "_follow_due", lambda c: False)
 
-    def standing(io, st_, places):
-        n = counts.pop(0) if len(counts) > 1 else counts[0]
-        game.counted.append((io.now(), n, tuple(places)))
+    def standing(io, st_, places, left=()):
+        if norway.retake_running(st_):
+            n = coming.pop(0) if len(coming) > 1 else coming[0]
+            game.follow_counted.append((io.now(), n, tuple(places)))
+        else:
+            n = counts.pop(0) if len(counts) > 1 else counts[0]
+            game.counted.append((io.now(), n, tuple(places)))
         return {p: (n if i == 0 else 0) for i, p in enumerate(places)}
     monkeypatch.setattr(norway, "men_standing", standing)
 
-    def gather(io, st_, places, way, mapdata=None):
+    def gather(io, st_, places, way, mapdata=None, follow=False):
+        if follow:                      # (the army's keys are left as they are)
+            game.followed.append((io.now(), tuple(places), tuple(way)))
+            return 0, game.follow_counted[-1][1], True
         keyed.append((io.now(), tuple(places)))
         after = lost_after[len(keyed) - 1] if len(keyed) <= len(lost_after) else None
         game.lost_at = None if after is None else io.now() + after
@@ -5023,7 +5098,8 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     """Trial 72: "Finland again" was a job for once; after its failure
     nothing gathered anybody, and for the last 100 s the men at Kiruna,
     the Light Tanks at the camp and the new marines stood idle. Now the
-    table starts the job afresh after every failure (a proposed row): the
+    table starts the job afresh after every failure (the row confirmed
+    by the owner on 11 December 2026): the
     men at the gathering places are counted by eye every
     AGAIN_LOOK_EVERY seconds, and with AGAIN_ENOUGH or more they go
     again. A retake whose army keys show no men any more ends at once:
@@ -5036,8 +5112,7 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     assert len(keyed) == 2 and len(fails) == 3
     # the first retake lived and was given its 150 s
     assert fails[1] >= keyed[0][0] + norway.AGAIN_MOST
-    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken again' "
-                                              "(a proposed answer)")]
+    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken again': ")]
     assert len(acted) == 2
     # the counts after it: 10, 10, then 30 who go
     counts = [(t, n) for t, n, places in game.counted]
@@ -5070,6 +5145,193 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     assert counts[-1][0] > 520 - norway.AGAIN_LOOK_EVERY - 5
     assert lines.count("norway: 0 men seen at the gathering places: Finland is tried "
                        f"again with {norway.AGAIN_ENOUGH} or more") == 1
+
+
+def test_men_made_while_a_retake_runs_follow_it_in_groups_and_its_time_is_kept(monkeypatch):
+    """The owner, 11 December 2026: "While a retake is running, should
+    marines made meanwhile follow in groups? Now they wait at Kiruna for
+    the next go." "Yes." The opening in the small game, Finland not
+    taken, the retake given its 150 s: while it runs the gathering places
+    are counted every FOLLOW_LOOK_EVERY seconds, from that long after it
+    set off; with fewer than FOLLOW_GROUP nobody is sent, with a dozen or
+    more they follow (once here: 5, then 14, then 3 for good). No count
+    is made in the retake's last FOLLOW_LAST seconds, the retake fails at
+    its 150 s as it does with nobody following, and the counts for going
+    again come after the failure as they did."""
+    game, st, said, trained, keyed = finland_lost(monkeypatch, men=(50, 0),
+                                                  followers=(5, 14, 3))
+    fails = [t for t, l in said if l.startswith("jobs: Finland: running -> failed (")]
+    plain = finland_lost(monkeypatch, men=(50, 0))      # (the same with nobody looked for)
+    fails_plain = [t for t, l in plain[2] if l.startswith("jobs: Finland: running -> failed (")]
+    set_off = keyed[0][0]
+    looks = [t for t, n, places in game.follow_counted]
+    assert looks and looks[0] >= set_off + norway.FOLLOW_LOOK_EVERY
+    assert all(b - a >= norway.FOLLOW_LOOK_EVERY for a, b in zip(looks, looks[1:]))
+    assert looks[-1] < set_off + norway.AGAIN_MOST - norway.FOLLOW_LAST + 2
+    assert len(looks) >= 3 and [n for t, n, p in game.follow_counted][:3] == [5, 14, 3]
+    # one group: the 14, at the second look; the way is the retake's
+    (at, places, way), = game.followed
+    assert at >= looks[1] and at < looks[2]
+    spot = norway.ARMY_STAGES[1][0]
+    assert way[0] == (spot[0] * norway.T, spot[1] * norway.T)
+    # (only the places north of the forming point are counted: who stands
+    # at the field or at Helsinki is in Finland already)
+    assert all(p[1] < norway.forming_point()[1] for t, n, ps in game.follow_counted for p in ps)
+    line = next(l for t, l in said if "follow the army" in l)
+    assert line == ("norway: 14 men seen at the gathering places while the retake runs: 14 "
+                    "follow the army, ordered by their boxes along the whole way (14 have "
+                    "followed this retake)")
+    assert st.followed == 14
+    # the retake's time is kept, and the next go's counts are as they were
+    assert len(fails) == len(fails_plain) == 2
+    assert abs(fails[1] - fails_plain[1]) <= 2.0
+    assert fails[1] >= set_off + norway.AGAIN_MOST
+    assert len(game.counted) == len(plain[0].counted)
+    assert len(keyed) == len(plain[4]) == 1
+
+
+def follower(w, n, at=None, kind="marine"):
+    """Men come to a gathering place (Kiruna unless told) after the army
+    has left: the units' numbers."""
+    x, y = at or norway.KIRUNA
+    first = len(w.units)
+    for i in range(n):
+        w.units.append(dict(kind=kind, x=x - 1.5 + 0.5 * (i % 6), y=y + 0.5 * (i // 6),
+                            busy=0.0, inside=False))
+    return set(range(first, first + n))
+
+
+def retake_gone(monkeypatch, **kw):
+    """A retake that has just set off (the World, Norway's jobs and table):
+    everyone at the gathering places has been taken."""
+    m, w, st, jobs, ctx = retake_jobs(monkeypatch, **kw)
+    w.lag = 0.15                        # (the screen answers late)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)
+    assert st.again_goes == 1 and norway.retake_running(st)
+    return m, w, st, jobs, ctx
+
+
+def test_a_dozen_men_come_while_a_retake_runs_are_boxed_and_sent_along_its_way(monkeypatch):
+    """In the simulated game, the screen late. The retake has set off.
+    Five marines come to Kiruna: at the count, 20 s after the setting
+    off, they are seen and wait (no box, no order). Nine more: at the
+    next count the fourteen are boxed where they are seen and each box is
+    ordered by itself along the retake's whole way, attack-moves all. The
+    army's keys, their men and the stage are as they were; the fighters
+    at the camp, which the gathering boxed and named, are not counted and
+    not boxed again; no box is drawn where no men are seen."""
+    m, w, st, jobs, ctx = retake_gone(monkeypatch, kiruna=30, camp=6)
+    follow = jobs.by_name["Finland followed"]
+    keys = {k: list(w.groups[k]) for k in st.army_keys}
+    stage, army_keys, loose = st.stage, list(st.army_keys), st.again_loose
+    assert not norway._follow_due(ctx)                  # (not at once)
+    first = follower(w, 5)
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    boxes, orders = len(w.boxes), len(w.orders)
+    jobs.give_turn(follow, ctx)
+    assert len(w.boxes) == boxes and len(w.orders) == orders    # (five wait)
+    assert not norway._follow_due(ctx)
+    more = follower(w, 9, at=(norway.KIRUNA[0] + 2.0, norway.KIRUNA[1] + 2.0))
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    jobs.give_turn(follow, ctx)
+    way = norway.retake_way(ctx.watch, m, "pic")
+    tiles = [w._minimap_tile(*live.minimap_point(x, y)) for x, y in way]
+    for i in first | more:
+        mine = [at for what, sel, at in w.orders[orders:] if what == "attack" and i in sel]
+        assert mine == tiles, (i, mine)                 # the whole way, in its order
+    sent = {i for what, sel, at in w.orders[orders:] for i in sel}
+    assert sent == first | more                         # nobody else was ordered
+    assert all(n for box, n in w.boxes[boxes:]) and len(w.boxes) > boxes
+    assert not [c for c in w.combos[-40:] if c[0] == "ctrl"] or \
+        {k: list(w.groups[k]) for k in army_keys} == keys
+    assert {k: list(w.groups[k]) for k in army_keys} == keys    # (no key was touched)
+    assert st.army_keys == army_keys and st.stage == stage
+    assert st.again_loose == loose + 14 and st.followed == 14 and st.follow_at == \
+        pytest.approx(w.t, abs=3.0)
+    assert any("14 follow the army, ordered by their boxes along the whole way" in l
+               for l in w.lines)
+    assert not [o for o in w.orders[orders:]
+                if any(w.units[i]["kind"] in ("fighter", "scv") for i in o[1])]
+    # the fighters and the mines' Vultures at the camp alone are no group
+    boxes = len(w.boxes)
+    for _ in range(2):
+        w.sleep(norway.FOLLOW_LOOK_EVERY)
+        if norway._follow_due(ctx):
+            jobs.give_turn(follow, ctx)
+    assert len(w.boxes) == boxes
+
+
+def test_a_group_that_followed_is_given_its_time_and_is_part_of_the_fight(monkeypatch):
+    """The men who followed are part of the fight. The army's men are
+    lost (none of ours on the minimap in Finland); a group follows 60 s
+    after the setting off. The fail test, which counts ours in the fight
+    from 40 s after the setting off, gives the group its 40 s to walk in
+    before "few of ours" counts again; with the group seen in the fight
+    then the retake goes on; when it is lost too the retake has failed.
+    After the failure nobody is looked for to follow, and the count for
+    the next go is due as it was."""
+    m, w, st, jobs, ctx = retake_gone(monkeypatch, kiruna=30, camp=6)
+    follow, finland = jobs.by_name["Finland followed"], jobs.by_name["Finland"]
+    st.again_px = 40                                    # (as the minimap showed them)
+
+    def looks(n=2):
+        for _ in range(n):
+            st.picture_at = w.now()
+            jobs.check(ctx)
+            w.sleep(1)
+    group = follower(w, 14)
+    w.sleep(60)
+    assert norway._follow_due(ctx)
+    jobs.give_turn(follow, ctx)
+    assert st.followed == 14
+    sent_at = st.follow_at
+    looks()
+    assert finland.state != "failed"                    # (the group is walking in)
+    w.sleep(norway.AGAIN_FEW_AFTER - 8)
+    looks()
+    assert finland.state != "failed" and w.t < sent_at + norway.AGAIN_FEW_AFTER
+    # the group in the fight: the retake goes on past the group's 40 s
+    w.ours = blob((140.0 * norway.T, 38.0 * norway.T), 5)   # (more than a quarter of 40)
+    w.sleep(10)
+    looks()
+    assert finland.state != "failed" and w.t > sent_at + norway.AGAIN_FEW_AFTER
+    # no group is sent in the retake's last FOLLOW_LAST seconds
+    late = follower(w, 14)
+    w.sleep(max(0.0, st.finland_again_at + norway.AGAIN_MOST - norway.FOLLOW_LAST - w.t) + 1)
+    assert not norway._follow_due(ctx)
+    # the group lost too: failed, and the next go is counted as it was
+    w.ours = set()
+    looks()
+    assert finland.state == "failed" and not norway.retake_running(st)
+    assert not norway._follow_due(ctx)
+    jobs.give_turn(jobs.by_name["regroup at Kiruna"], ctx)
+    w.sleep(norway.AGAIN_LOOK_EVERY)
+    assert norway._again_due(ctx)
+    lines = len(w.lines)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)  # (the 14 who came late are counted)
+    counts = [l for l in w.lines[lines:] if "men seen at the gathering places" in l]
+    assert len(counts) == 1 and int(counts[0].split()[1]) >= len(late)
+
+
+def test_nobody_follows_the_first_attack_or_while_the_mines_job_is_at_the_camp(monkeypatch):
+    """Following is a retake's: the first attack on Finland has none (the
+    play of the opening is as it was), and while the mines' job picks its
+    Vultures and clears the camp no box is drawn there, as for a
+    gathering."""
+    m, w, st, jobs, ctx = retake_jobs(monkeypatch, kiruna=30, camp=6)
+    follower(w, 14)
+    w.sleep(60)
+    assert st.finland_again_at is None and not norway._follow_due(ctx)
+    jobs.give_turn(jobs.by_name["Finland again"], ctx)
+    follower(w, 14)
+    w.sleep(norway.FOLLOW_LOOK_EVERY)
+    assert norway._follow_due(ctx)
+    st.extras, st.mine_stage, st.spawn_began = True, "camp", w.t
+    assert not norway._follow_due(ctx) and not norway._again_due(ctx)
+    st.mine_stage = "mines"
+    assert norway._follow_due(ctx)
 
 
 def test_a_retake_s_fight_is_counted_south_of_the_gathering_places():
@@ -5365,8 +5627,7 @@ def test_finland_again_goes_when_enough_men_stand_at_the_gathering_places(monkey
         {i for i, u in enumerate(w.units) if u["kind"] == "vulture"
          and i not in w.groups["5"]}
     # it fails again: 40 s on Germany's bunker stands and none of ours is
-    # left in the fight (two looks); the table starts the job afresh (the
-    # proposed row)
+    # left in the fight (two looks); the table starts the job afresh
     for i in attacked(w):
         w.units[i].update(x=20.0, y=150.0)          # (they are no more)
     w.sleep(norway.AGAIN_FEW_AFTER + 1)
@@ -5376,8 +5637,7 @@ def test_finland_again_goes_when_enough_men_stand_at_the_gathering_places(monkey
         w.sleep(1)
     assert jobs.by_name["Finland"].state == "failed"
     assert again.state == "waiting" and again.attempt == 2
-    assert any("jobs: situation 'Finland not taken again' (a proposed answer)" in l
-               for l in w.lines)
+    assert any("jobs: situation 'Finland not taken again': " in l for l in w.lines)
     # the regroup; the next count comes AGAIN_LOOK_EVERY after it
     jobs.give_turn(jobs.by_name["regroup at Kiruna"], ctx)
     assert not norway._again_due(ctx)
@@ -6053,7 +6313,11 @@ class BuildWorld(World):
     one after another (SCV_TIME each): they come out at `scv_exit` from
     its middle (below it, unless a test puts something there), and an Esc
     with it selected while any is in the making fails the test (it
-    cancels the last)."""
+    cancels the last). An SCV right-clicked on a halted building takes
+    up the work when it gets there (the owner's answer of 5 December
+    2026: another SCV finishes it); on one whose SCV is at work it does
+    nothing. `kill`: a unit dies (off every key and the screen), and the
+    building it built is halted."""
     PRICE = {"Barracks": 500, "Starport": 800, "Command Center": 700, "Factory": 800}
     BUILD = {"Barracks": 37.8, "Starport": 78.8, "Command Center": 63.0, "Factory": 50.0}
     NEEDS = {"Barracks": "Command Center", "Starport": "Factory", "Factory": "Barracks"}
@@ -6085,6 +6349,9 @@ class BuildWorld(World):
         self.builders = {}              # kind -> the SCV building it
         self.tower_build = norway.TOWER_BUILD   # seconds a Control Tower takes
         self.halted = []                # buildings left unfinished by their SCV
+        self.left = {}                  # kind -> seconds of building a halted one lacks
+        self.finishes = []              # (kind, SCV, time) right-clicked onto one
+                                        # being built (it takes up a halted one)
         self.lift_clicks = []           # (kind, time) lifted by its bottom-right button
         self.scv_queue = []             # when each SCV in the making is out
         self.scv_exit = (-0.3, 1.9)     # tiles from a Command Center's middle to
@@ -6301,12 +6568,62 @@ class BuildWorld(World):
                     self.dropped.append((p[0], "its SCV taken"))
             for kind, scv in list(self.builders.items()):
                 if scv in who and kind in self.unfinished:
-                    self.unfinished[kind] = (self.unfinished[kind][0], float("inf"))
-                    self.halted.append(kind)
-                    del self.builders[kind]
+                    self._stop(kind)
+
+    def _stop(self, kind):
+        """A building's SCV leaves it, or dies: it stays as far as it got."""
+        tile, until = self.unfinished[kind]
+        self.left[kind] = max(0.0, until - self.t)
+        self.unfinished[kind] = (tile, float("inf"))
+        self.halted.append(kind)
+        del self.builders[kind]
+
+    def kill(self, i):
+        """A unit of ours dies."""
+        for kind, scv in list(self.builders.items()):
+            if scv == i and kind in self.unfinished:
+                self._stop(kind)
+        for p in list(self.pending):
+            if p[3] == i:
+                self.pending.remove(p)
+                self.dropped.append((p[0], "its SCV killed"))
+        u = self.units[i]
+        u["inside"] = u["dead"] = True
+        for group in self.groups.values():
+            if i in group:
+                group.remove(i)
+        if i in self.sel:
+            self.sel = [j for j in self.sel if j != i]
+        self._note()
+
+    def _finish(self, x, y):
+        """A right-click with SCVs selected on a building being built: the
+        first of them takes up a halted one when it gets there (the rest
+        of what it lacked is built then); one whose SCV is at work is left
+        to it. True if the click fell on such a building."""
+        if not self.sel or y > 760 or self._on_minimap(x, y) or \
+                any(self.units[j]["kind"] != "scv" for j in self.sel) or \
+                self._unit_at(x, y) is not None:
+            return False
+        tx, ty = self._tile(x, y)
+        for kind, (tile, _) in self.unfinished.items():
+            if tile[0] <= tx < tile[0] + 4 and tile[1] <= ty < tile[1] + 3:
+                self.clicks.append((x, y, "right"))
+                self.mouse = (x, y)
+                self.t += 0.05
+                scv = self.sel[0]
+                self.finishes.append((kind, scv, self.t))
+                if kind in self.left:
+                    self.unfinished[kind] = (tile, self.t + self.walk + self.left.pop(kind))
+                    self.builders[kind] = scv
+                    self.units[scv]["busy"] = self.unfinished[kind][1]
+                return True
+        return False
 
     def click(self, x, y, button="left"):
         n = len(self.orders)
+        if button == "right" and self._finish(x, y):
+            return
         self._click(x, y, button)
         self._halt(n)
 
@@ -6621,7 +6938,8 @@ class RebuildBoard:
         return n
 
 
-REBUILD_JOBS = ("Barracks rebuild", "Starport rebuild", "Command Center rebuild")
+REBUILD_JOBS = ("Barracks rebuild", "Factory rebuild", "Starport rebuild",
+                "Command Center rebuild")
 
 
 def rebuild_world(monkeypatch, money=150, game=300.0, lost=()):
@@ -6892,7 +7210,7 @@ def test_a_building_found_unfinished_is_let_go_by_a_key_never_by_esc(monkeypatch
     w.BUILD = dict(w.BUILD, Barracks=70.0)
     run_jobs(w, jobs, ctx, 110)
     assert len(w.touched) >= 1                              # looked at too early
-    assert any("still being built (1 of 6 looks); let go by a key, never Esc" in l
+    assert any("still being built (look 1); let go by a key, never Esc" in l
                for l in w.lines)
     assert "Norway: our Barracks is rebuilt." in st.to_say
     for kind, t in w.touched:                               # let go by a number key
@@ -6996,15 +7314,125 @@ def test_the_starport_with_no_tower_lands_back_and_builds_one(monkeypatch):
     assert st.esc_held == 0
 
 
-def test_with_the_factory_lost_the_starport_is_not_rebuilt_and_that_is_said(monkeypatch):
-    """No Factory: the game greys the Starport's button (V, S shows
-    neither a footprint nor the error line), twice: given up, and said."""
+def test_with_the_factory_lost_and_no_row_for_it_the_starport_is_given_up_and_said(monkeypatch):
+    """No Factory, and the table has no row that rebuilds one (as before
+    the owner's answer of 5 December 2026): the game greys the Starport's
+    button (V, S shows neither a footprint nor the error line), twice:
+    given up, and said."""
     m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False)
+    jobs.answers.situations[:] = [s for s in jobs.answers.situations
+                                  if s["name"] != "the Factory lost"]
     run_jobs(w, jobs, ctx, 40)
     assert st.to_say[-1] == "Norway: cannot rebuild our Starport: no Factory."
     assert st.factory_lost and not w.when("placed", "Starport")
     assert w.keys.count("v") == 2 and "f" not in w.keys
     assert jobs.by_name["Starport rebuild"].state == "failed"
+
+
+def spot_of(w, kind):
+    """The middle (tiles) of a building of the World's."""
+    return w.buildings[kind]
+
+
+def test_a_lost_factory_is_rebuilt_and_then_the_starport(monkeypatch):
+    """The owner, 5 December 2026: "Should a lost Factory be rebuilt?"
+    "Yes." The Starport and the Factory are gone. The Factory floated over
+    Shetland on no key, so nothing told of it; the Starport's rebuild finds
+    it out: V, S gives neither a footprint nor the game's error line,
+    twice. The Starport then waits (it is not given up), the row "the
+    Factory lost" starts the Factory's rebuild and tells the allies, an SCV
+    builds one beside the SCVs (V, F), and once it stands the Starport is
+    placed, built, and lands on Murmansk's tower. No building being built
+    is touched and no Esc is held back."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=1700)
+    run_jobs(w, jobs, ctx, 300)
+    assert any("the Starport's button is refused: our Factory is gone" in l for l in w.lines)
+    said = [l for l in st.to_say if "Factory" in l or "Starport" in l]
+    assert said == ["Norway: rebuilding our Starport.", "Norway: rebuilding our Factory.",
+                    "Norway: our Factory is rebuilt.", "Norway: our Starport is rebuilt."]
+    factory, = w.when("placed", "Factory")
+    stands, = w.when("stands", "Factory")
+    port, = w.when("placed", "Starport")
+    assert factory < stands < port
+    fx, fy = spot_of(w, "Factory")
+    assert any(abs(fx - x) <= 2 and abs(fy - y) <= 2 for x, y in norway.FACTORY_BY_SCVS)
+    assert "Factory" in st.landed and st.at["Factory"] == (fx, fy) and not st.factory_lost
+    assert not st.starport_lost and "Starport" in st.landed
+    assert w.landings == [("Starport", w.tower_at)] and w.port_tower
+    assert w.touched == [] and st.esc_held == 0
+    assert jobs.by_name["Factory rebuild"].state == "done"
+    assert "the Factory lost" not in jobs.answers.standing     # (over: it stands)
+
+
+def test_the_factory_waits_for_a_barracks_that_is_being_rebuilt(monkeypatch):
+    """A Factory needs a Barracks. The Barracks, the Starport and the
+    Factory gone: the Barracks is built first, then the Factory, then the
+    Starport, each said."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800,
+                                        lost=("Starport", "Barracks"))
+    w.have.discard("Factory")
+    st.drop_key, st.drop_count, st.drop_stage = "5", 3, "done"
+    run_jobs(w, jobs, ctx, 400)
+    barracks, = w.when("stands", "Barracks")
+    factory, = w.when("placed", "Factory")
+    stands, = w.when("stands", "Factory")
+    port, = w.when("placed", "Starport")
+    assert barracks < factory < stands < port
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    assert not any(l.startswith("Norway: cannot rebuild") for l in st.to_say)
+    assert w.touched == [] and st.esc_held == 0
+
+
+def test_a_rebuilt_factory_lost_again_is_rebuilt_where_it_stood_at_the_next_starport(monkeypatch):
+    """A Factory rebuilt and lost again, and the new Starport with it: the
+    Starport's rebuild finds it out as the first time (its button
+    refused), the row comes again, and the Factory is built where the
+    last one stood; then the Starport."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=1700)
+    run_jobs(w, jobs, ctx, 300)
+    first = spot_of(w, "Factory")
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    w.money = 1700
+    w.destroy("Factory")
+    w.destroy("Starport")
+    run_jobs(w, jobs, ctx, 300)
+    assert len(w.when("placed", "Factory")) == 2 and spot_of(w, "Factory") == first
+    assert len(w.when("placed", "Starport")) == 2
+    assert st.to_say[-4:] == ["Norway: rebuilding our Starport.",
+                              "Norway: rebuilding our Factory.",
+                              "Norway: our Factory is rebuilt.",
+                              "Norway: our Starport is rebuilt."]
+    assert jobs.by_name["Factory rebuild"].attempt == 2
+    assert w.touched == [] and st.esc_held == 0
+
+
+def test_a_starport_still_refused_with_a_new_factory_buys_no_second_factory(monkeypatch):
+    """The Starport's button refused again although a new Factory stands
+    (a read that is wrong for another reason, or something else missing):
+    the Starport is given up and said; a second Factory is not bought."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=2800)
+    monkeypatch.setitem(w.NEEDS, "Starport", "something the World never has")
+    run_jobs(w, jobs, ctx, 300)
+    assert len(w.when("placed", "Factory")) == 1 and not w.when("placed", "Starport")
+    assert st.to_say[-1] == ("Norway: cannot rebuild our Starport: its button refused "
+                             "with a new Factory standing.")
+    assert jobs.by_name["Starport rebuild"].state == "failed"
+
+
+def test_the_factory_is_built_at_the_spot_the_enemy_is_not_at_or_waits(monkeypatch):
+    """The board sees the enemy at the first spot by the SCVs: the Factory
+    is built at the other. At both: it waits, and that is written once."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch, factory=False, money=2800)
+    a, b = norway.FACTORY_BY_SCVS
+    st.board.enemy = [a] * norway.ENEMY_THERE + [b] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 60)
+    assert not w.when("placed", "Factory")
+    assert sum("the enemy holds where the Factory is to be built: it waits" in l
+               for l in w.lines) == 1
+    st.board.enemy = [a] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 150)
+    fx, fy = spot_of(w, "Factory")
+    assert abs(fx - b[0]) <= 2 and abs(fy - b[1]) <= 2
 
 
 def test_the_command_center_and_the_barracks_lost_the_command_center_comes_first(monkeypatch):
@@ -7141,19 +7569,98 @@ def test_the_rebuilds_take_turns_for_the_money_in_the_owner_s_order():
     assert "Starport" not in st.landed and st.starport_lost and st.drop_queued == 0
 
 
-def test_the_starport_waits_while_the_enemy_holds_where_it_stood(monkeypatch):
-    """The board sees the enemy where the Starport stood (by Murmansk's
-    tower, the only place it can take one): nothing is placed, it is
-    looked at again every ENEMY_WAIT seconds, and built once he has gone."""
-    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+def enemy_at_murmansk(m, st, more=()):
+    """The board sees the enemy where the Starport stood, and at `more`."""
     port = norway.russia_starport(m)
-    st.board.enemy = [(port["x"] / norway.T, port["y"] / norway.T)] * norway.ENEMY_THERE
+    there = [(port["x"] / norway.T, port["y"] / norway.T)] + list(more)
+    st.board.enemy = [p for p in there for _ in range(norway.ENEMY_THERE)]
+    return there[0]
+
+
+def near(a, b, by=2.0):
+    return abs(a[0] - b[0]) <= by and abs(a[1] - b[1]) <= by
+
+
+def test_with_the_enemy_at_murmansk_the_starport_is_built_at_home_with_its_own_tower(monkeypatch):
+    """The owner, 5 December 2026: "With the enemy at Murmansk the new
+    Starport waits. Should it be built at home with its own tower (500
+    more)?" "Yes." The board sees the enemy where the Starport stood: an
+    SCV builds the new one by the camp (V, S), west of the Barracks'
+    places there. Once it stands it goes on key 7 and is not lifted (it
+    does not go for Murmansk's tower); it is let go by a key and builds
+    its own Control Tower (C, 500), let go at once again. With the tower
+    standing it is ours again, said, and Dropships are ordered from it."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    io = norway.NoCancel(w, st)
+    murmansk = enemy_at_murmansk(m, st)
+    old_tower = w.tower_at
+    run_jobs(w, jobs, ctx, 150)
+    placed, = w.when("placed", "Starport")
+    stands, = w.when("stands", "Starport")
+    spot = w.buildings["Starport"]
+    assert near(spot, norway.STARPORT_HOME[0]) and not near(spot, murmansk, 20)
+    assert st.at["Starport"] == spot and "Starport" in st.landed
+    assert w.landings == [] and w.lift_clicks == [] and "l" not in w.keys   # never lifted
+    c_at, = [t for k, t in w.key_times if k == "c"]
+    assert c_at > stands
+    assert [k for k, t in w.key_times if t > c_at][0].isdigit()     # let go at once
+    assert w.port_tower and w.tower_at == norway.footprint_tile(spot, (4, 3)) != old_tower
+    assert any("the new one is built at home, and builds its own Control Tower" in l
+               for l in w.lines)
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt." and not st.starport_lost
+    assert norway.order_dropships(io, st, 2) == 2 and len(w.queue) == 2
+    assert st.esc_held == 0 and w.touched == []
+    # (the places by the camp leave the Barracks' places there free, and
+    # the two tiles on the right of each for the tower)
+    taken = set()
+    for mid in norway.STARPORT_HOME:
+        l, t = norway.footprint_tile(mid, (4, 3))
+        mine = {(x, y) for x in range(l, l + 6) for y in range(t, t + 3)}
+        assert not mine & taken
+        taken |= mine
+    for x, y in norway.BARRACKS_HOME:
+        l, t = norway.footprint_tile((x / norway.T, y / norway.T), (4, 3))
+        assert not {(i, j) for i in range(l, l + 4) for j in range(t, t + 3)} & taken
+
+
+def test_the_starport_waits_only_while_the_enemy_is_at_murmansk_and_at_home(monkeypatch):
+    """The enemy at Murmansk and at every place by the camp: nothing is
+    placed, said once, looked at again every ENEMY_WAIT seconds. One place
+    at home free of him: built there."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    enemy_at_murmansk(m, st, norway.STARPORT_HOME)
     run_jobs(w, jobs, ctx, 30)
     assert not w.when("placed", "Starport") and "v" not in w.keys
-    assert sum("the enemy holds where the Starport stood" in l for l in w.lines) == 1
-    st.board.enemy = []
-    run_jobs(w, jobs, ctx, norway.ENEMY_WAIT + 3)
+    assert sum("the enemy holds where the Starport stood, and the places at home: it waits"
+               in l for l in w.lines) == 1
+    enemy_at_murmansk(m, st, norway.STARPORT_HOME[:1])
+    run_jobs(w, jobs, ctx, norway.ENEMY_WAIT + 12)
     assert w.when("placed", "Starport")
+    tile = [o for o in w.orders if o[0] == "build"][-1][2]
+    mid = (tile[0] + 2.0, tile[1] + 1.5)
+    # (not the first place, where he is; the second is within his reach of it)
+    assert any(near(mid, p) for p in norway.STARPORT_HOME[1:])
+    assert not norway.enemy_at(st, mid)
+
+
+def test_a_starport_built_at_home_and_lost_is_built_there_again(monkeypatch):
+    """Lost again, a Starport that stood at home is built where it stood
+    (the rule for every building), with its own tower, whether or not
+    the enemy is still at Murmansk."""
+    m, w, st, jobs, ctx = starport_lost_world(monkeypatch)
+    enemy_at_murmansk(m, st)
+    run_jobs(w, jobs, ctx, 150)
+    home = w.buildings["Starport"]
+    assert st.to_say[-1] == "Norway: our Starport is rebuilt."
+    st.board.enemy = []
+    w.money = 2800
+    w.destroy("Starport")
+    w.tower_at = None                   # (its tower went with it)
+    run_jobs(w, jobs, ctx, 170)
+    assert len(w.when("placed", "Starport")) == 2 and w.buildings["Starport"] == home
+    assert w.port_tower and w.landings == [] and w.keys.count("c") == 2
+    assert st.to_say[-2:] == ["Norway: rebuilding our Starport.",
+                              "Norway: our Starport is rebuilt."]
 
 
 def test_at_the_tax_the_rebuild_is_paid_before_marines(monkeypatch):
@@ -7956,7 +8463,7 @@ def test_money_come_in_during_the_walk_cannot_tell_and_nothing_is_placed_twice(m
                for l in w.lines)
     assert w.when("placed", "Barracks") == [placed] and w.when("started", "Barracks") == [late]
     assert w.dropped == [] and w.halted == []
-    assert any("still being built (1 of 6 looks)" in l for l in w.lines)
+    assert any("still being built (look 1)" in l for l in w.lines)
     assert "Norway: our Barracks is rebuilt." in st.to_say
 
 
@@ -8449,6 +8956,93 @@ def said_when(w, start):
     return next(t for t, l in w.said_at if l.startswith(start))
 
 
+def more_men(w, n):
+    """`n` more marines at the loading field (made while the Dropships
+    were out)."""
+    fx, fy = norway.HOME_FIELD
+    for i in range(n):
+        w.units.append(dict(kind="marine", x=fx - 7 + 0.55 * (i % 14),
+                            y=fy - 2.2 + 0.6 * (i // 14), busy=0.0, inside=False))
+
+
+def to_their_places(w):
+    """The twelve Dropships back at their places by the rally point. In
+    the World what flies comes to rest on the very point it was sent to,
+    all on one; in the game Dropships sent home do not."""
+    rx, ry = norway.DROP_RALLY
+    for i in range(12):
+        w.units[i].update(x=rx + 1.3 * (i % 4), y=ry - 1.5 + 1.2 * (i // 4))
+
+
+def passes_till(io, st, ctx, done, most):
+    """The opening's loop until `done()` says so, `most` seconds at most."""
+    while io.now() < most and not done():
+        ctx.picture = io.shot("watch", keep=False)
+        st.jobs.one_pass(ctx)
+        io.sleep(0.5)
+    assert done(), f"not within {most} s"
+
+
+LATE = 0.15     # seconds the screen answers late in the long games below. Not
+                # the 0.2 s of the home world: the count of the Dropships' key
+                # (gather_dropships) is read a fixed 0.2 s after its key, and
+                # in a world late by just that much the last digit of the
+                # clock's sum decides which selection it sees (one Dropship,
+                # picked alone a moment before, was read as the whole key).
+                # No game held shows a count that dips so.
+
+
+def test_dropships_filled_at_home_are_not_taken_for_a_drop_that_did_not_unload(monkeypatch):
+    """Dropships found full just after a homecoming say the drop did not
+    unload, and it is made again (trial 70). Not those that stayed at the
+    field when the full ones flew (an order goes at once with what is
+    loaded), the men sent into them before then aboard; and not those men
+    were sent into after the homecoming, which with men waiting at the
+    field are full within seconds. Both were counted, and whatever was
+    full flew back to the city of the last word with no word given."""
+    w, st, io, ctx = home_world(monkeypatch, 1e9)       # (nobody comes to our buildings)
+    w.lag = LATE
+    passes(io, st, ctx, 20.0)
+    st.go = ("Berlin 1000", w.t, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 40.0)
+    assert 2 <= st.drop_flew < 12                       # with what was loaded
+    stayed = [u for u in w.units[:12] if u.get("cargo")]
+    assert len([u for u in stayed if u["cargo"] == 8]) >= norway.CAME_FULL
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 120.0)
+    to_their_places(w)
+    more_men(w, 40)                                     # made meanwhile
+    home = st.home_at
+    passes(io, st, ctx, home + norway.CAME_FULL_WITHIN)
+    assert st.sent_full >= norway.CAME_FULL + len(stayed)   # (found full in that time:
+    assert st.came_full == 0 and st.go is None              # those that stayed, and more)
+    passes(io, st, ctx, home + 60.0)
+    assert not any("came home still loaded" in l for l in w.lines)
+    assert len([l for l in w.lines if l.startswith("norway: drop ")]) == 1
+
+
+def test_dropships_that_came_home_with_their_men_are_found_so_while_others_are_filled(monkeypatch):
+    """The drop that did not unload is still known: Dropships that flew,
+    found full at their first reading after the homecoming, while men are
+    sent into the others beside them."""
+    w, st, io, ctx = home_world(monkeypatch, 1e9)
+    w.lag = LATE
+    passes(io, st, ctx, 45.0)                           # (every Dropship full by then)
+    st.go = ("Berlin 1000", w.t, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 60.0)
+    assert st.drop_flew == 12
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 140.0)
+    to_their_places(w)
+    for u in w.units[:3]:                               # (the World's unload puts everyone
+        u.update(cargo=8, seats=8)                      # down: three kept their men)
+    more_men(w, 24)
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + norway.CAME_FULL_WITHIN)
+    assert "norway: the Dropships came home still loaded: the last drop did not unload; " \
+        "they go again for Berlin 1000" in w.lines
+    drops = [l for l in w.lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and "for Berlin 1000 (again;" in drops[1]
+
+
 def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_oslo(monkeypatch):
     """Step 7b.4, the owner (4 December 2026): "If Norway notices that Red
     Battlecruisers are in Oslo, fully load the drops (however it must make
@@ -8457,11 +9051,8 @@ def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_osl
     Battlecruisers there and the UK's units with them: nobody walks into
     them (the defence is held), the loading goes on for Oslo (it waits
     while he is at home otherwise) until every Dropship is full, and then
-    they drop at Oslo. Russia's word heard meanwhile waits while they are
-    filled, and is set aside for Oslo."""
+    they drop at Oslo."""
     w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
-    passes(io, st, ctx, 26.0)
-    st.go = ("Berlin 1000", w.t, "gone east")       # (heard while they are filled)
     passes(io, st, ctx, 70.0)
     lines = w.lines
     assert not [o for o in w.orders if o[0] == "attack"]          # nobody walks
@@ -8480,15 +9071,206 @@ def test_battlecruisers_at_oslo_with_our_allies_there_fill_the_dropships_for_osl
     assert [t for t in w.boardings.at if believed < t < go]
     assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
         ["norway: the Dropships go to Oslo (every Dropship full)"]
-    # Russia's word waited, and was set aside for Oslo
-    assert "norway: the word for Berlin 1000 waits: the Dropships are filled for Oslo" in lines
-    assert "norway: the word for Berlin 1000 (gone east) is set aside" in lines
-    assert said_when(w, "norway: the word for Berlin 1000 waits") < go
+    assert not [l for l in lines if "goes first" in l or "is set aside" in l]
     drops = [l for l in lines if l.startswith("norway: drop ")]
     assert len(drops) == 1 and drops[0].startswith(
         "norway: drop 1: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
         "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
     assert st.russia_most == 6 and st.last_go[2] == "oslo"
+
+
+def test_russia_s_word_goes_first_while_the_dropships_are_filled_for_oslo(monkeypatch):
+    """The owner, 5 December 2026, asked whether Russia's word should go
+    first while the Dropships are filled for Oslo (it waited, and was set
+    aside): "Russia word should go first." Russia's "gone east" heard
+    while they are filled: no word for Oslo is given though every
+    Dropship is full before its time has come, the filling goes on
+    meanwhile, and they fly for Russia's word at its time. Home again,
+    his Battleships and our allies still at Oslo: Oslo is taken up again,
+    the Dropships filled afresh with the men made meanwhile, and then
+    they drop at Oslo. The quick filling after the homecoming is not
+    taken for a drop that did not unload."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
+    w.lag = LATE
+    passes(io, st, ctx, 26.0)
+    heard = w.t
+    st.go = ("Berlin 1000", heard, "gone east")     # (heard while they are filled)
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 80.0)
+    lines = w.lines
+    assert "norway: the word for Berlin 1000 (gone east) goes first: the Dropships go " \
+        "there with what is loaded, and to Oslo after" in lines
+    left = said_when(w, "norway: drop 1: 12 loaded Dropships fly to unload at 100, 89 for "
+                        "Berlin 1000 (gone east;")
+    assert norway.GO_DELAY <= left - heard < norway.GO_DELAY + 8
+    full = next(t for t, l in w.said_at if l.endswith("(12 of 12 loaded)"))
+    assert heard < full < left - 10                 # filled on meanwhile: every one full
+    assert not [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")]
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 160.0)
+    to_their_places(w)
+    more_men(w, 96)                                 # made while they were out
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + 90.0)
+    assert said_when(w, "norway: the Dropships are home from the word that went first: "
+                        "Oslo is taken up again") - home < 2.0
+    filled = [l for l in lines if l.startswith(
+        "norway: his Battleships at Oslo and our allies there: the Dropships are filled")]
+    assert len(filled) == 2 and filled[1].endswith("(0 of 12 full)")    # (afresh)
+    assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
+        ["norway: the Dropships go to Oslo (every Dropship full)"]
+    assert said_when(w, "norway: the Dropships go to Oslo (") > home
+    drops = [l for l in lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and drops[1].startswith(
+        "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
+        "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert not [l for l in lines if "came home still loaded" in l or "is set aside" in l
+                or "did not come back" in l]
+
+
+def test_an_ally_s_order_goes_at_once_while_the_dropships_are_filled_for_oslo(monkeypatch):
+    """An ally's "@N drop <city>" given while the Dropships are filled for
+    Oslo goes first as Russia's word does: at once, with what is loaded
+    (those still being filled stay). Home again, Oslo is taken up again.
+    A drop made again is no ally's word: Dropships that came home with
+    their men wait while they are filled for Oslo and go there with the
+    rest, as it was built."""
+    w, st, io, ctx = oslo_world(monkeypatch, ships=2, allies=6)
+    w.lag = LATE
+    passes(io, st, ctx, 26.0)
+    ordered = w.t
+    st.go = ("Berlin 1000", ordered, "order")
+    passes_till(io, st, ctx, lambda: st.cycle != "home", 40.0)
+    lines = w.lines
+    assert "norway: the word for Berlin 1000 (order) goes first: the Dropships go " \
+        "there with what is loaded, and to Oslo after" in lines
+    assert said_when(w, "norway: drop 1: ") - ordered < 5.0
+    assert 2 <= st.drop_flew < 12 and "for Berlin 1000 (order;" in \
+        [l for l in lines if l.startswith("norway: drop 1: ")][0]
+    passes_till(io, st, ctx, lambda: st.cycle == "home", 120.0)
+    to_their_places(w)
+    flew = [u for u in w.units[:12] if not u.get("cargo")]
+    for u in flew[:3]:                              # (three of those that flew kept
+        u.update(cargo=8, seats=8)                  # their men: the unload failed them)
+    more_men(w, 96)
+    home = st.home_at
+    passes_till(io, st, ctx, lambda: st.cycle != "home", home + 90.0)
+    assert "norway: the Dropships are home from the word that went first: Oslo is " \
+        "taken up again" in lines
+    assert "norway: the Dropships came home still loaded: the last drop did not unload; " \
+        "they go again for Berlin 1000" in lines
+    assert "norway: the drop made again for Berlin 1000 waits: the Dropships are filled " \
+        "for Oslo" in lines
+    assert "norway: the word for Berlin 1000 (again) is set aside" in lines
+    drops = [l for l in lines if l.startswith("norway: drop ")]
+    assert len(drops) == 2 and drops[1].startswith(
+        "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 (oslo;")
+
+
+def walk_home(w):
+    """The men of ours away from the field are back at it (the World
+    moves nobody who walks: a man ordered to the field stays where he
+    was)."""
+    fx, fy = norway.HOME_FIELD
+    away = [u for u in w.units if u["kind"] == "marine" and not u.get("side")
+            and not u["inside"] and u["x"] < 135]
+    for i, u in enumerate(away):
+        u.update(x=fx - 7 + 0.55 * (i % 14), y=fy - 2.2 + 0.6 * (i // 14))
+
+
+def to_the_field(order):
+    return order[0] == "move" and abs(order[2][0] - norway.HOME_FIELD[0]) <= 2 and \
+        abs(order[2][1] - norway.HOME_FIELD[1]) <= 2
+
+
+def test_men_sent_to_oslo_are_called_back_when_his_battlecruisers_are_first_seen(monkeypatch):
+    """The owner, 5 December 2026, asked whether men already walking to
+    Oslo should be called back when Battlecruisers are first seen there
+    (they were not): "Yes." None of his Battleships at Oslo at first: the
+    men walk. Then two are seen there: the defence is held, and the men
+    sent are called back to the field in Finland by a plain move: those
+    on the army keys by their keys; those of the field, who are on no
+    key, where they are seen: at the field still, at Oslo, and on the
+    way. Only men are sent. Once they have left Oslo nobody is called
+    from there any more."""
+    w, st, io, ctx = oslo_world(monkeypatch, allies=6, came=2.0)
+    ctx.watch = st.watch = Minimap(w)
+    st.drop_key, st.drop_count, st.drop_stage = None, 0, "done"     # (no Dropships out
+    w.groups.pop("5")                                   # yet: nobody is dropped at Oslo)
+    way = list(range(len(w.units), len(w.units) + 8))   # (a body of ours on the way)
+    for i in range(8):
+        w.units.append(dict(kind="marine", x=120.0 + 0.5 * (i % 4), y=44.0 + 0.5 * (i // 4),
+                            busy=0.0, inside=False))
+    passes(io, st, ctx, 14.0)
+    walked = [o for o in w.orders if o[0] == "attack"]
+    assert walked and all(at_him(o) for o in walked)    # (the men walk)
+    put(w, ctx.mapdata, "his", (89.5, 54.0), 2, kind="battlecruiser")
+    lines = w.lines
+
+    def called(where):
+        return [t for t, l in w.said_at
+                if l.endswith(f"men seen at {where} called back to the field")]
+    passes_till(io, st, ctx, lambda: called("Oslo") and called("121, 44"), w.t + 20.0)
+    seen = said_when(w, "norway: Oslo looked at: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert "jobs: defend home: held while 'Germany's Battleships at Oslo, our allies " \
+        "there' stands" in lines
+    assert "jobs: Oslo recall: started (Germany's Battleships at Oslo, our allies there)" \
+        in lines
+    assert not [t for t, o in zip(w.orders.at, w.orders) if o[0] == "attack" and t > seen + 1]
+    # the keys first, within two seconds of the look that saw them
+    keys = said_when(w, "norway: his Battleships at Oslo: the men sent there are called "
+                        "back to the field: 24 men on 2 of the 2 army keys")
+    assert keys - seen < 2.0
+    back = [o for t, o in zip(w.orders.at, w.orders) if o[0] == "move" and t > seen]
+    assert all(to_the_field(o) for o in back)
+    assert [set(o[1]) for o in back[:2]] == [set(w.groups["1"]), set(w.groups["2"])]
+    # then the field, and Oslo and the body on the way by turns; men only
+    assert len([l for l in lines if l.startswith("norway: at the field: ")
+                or l.endswith("men seen at the field called back to the field")]) == 1
+    assert called("Oslo")[0] - seen < 6.0
+    assert set(way) in [set(o[1]) for o in back]
+    assert all(w.units[j]["kind"] == "marine" for o in back for j in o[1])
+    # they walk home: nobody is called from Oslo any more
+    walk_home(w)
+    passes(io, st, ctx, w.t + 2 * norway.OSLO_LOOK_EVERY)   # (the looks that see them gone)
+    n = len(called("Oslo"))
+    passes(io, st, ctx, w.t + 12.0)
+    assert len(called("Oslo")) == n and st.oslo_ours == 0
+
+
+def test_the_men_the_dropships_put_down_at_oslo_are_not_called_back(monkeypatch):
+    """With none of his Battleships seen the men walk and the loaded
+    Dropships drop at Oslo. When his Battleships are then seen there, the
+    men on the keys and on the way are called back; the men at Oslo are
+    left: those the Dropships put down fight there with our allies, and
+    they cannot be told from those who walked."""
+    w, st, io, ctx = oslo_world(monkeypatch, allies=6, came=2.0)
+    ctx.watch = st.watch = Minimap(w)
+    passes(io, st, ctx, 14.0)
+    assert st.oslo_sent and [l for l in w.lines if l.startswith("norway: drop 1: ")
+                             and "for Oslo 1000 (oslo;" in l]
+    put(w, ctx.mapdata, "his", (89.5, 54.0), 2, kind="battlecruiser")
+    passes(io, st, ctx, w.t + 20.0)
+    assert [l for l in w.lines if l.startswith(
+        "norway: his Battleships at Oslo: the men sent there are called back to the field: ")]
+    assert not [l for l in w.lines if "seen at Oslo called back" in l or
+                l.startswith("norway: at Oslo: ")]
+
+
+def test_a_call_back_draws_no_box_on_a_picture_of_somewhere_else(monkeypatch):
+    """The men called back are boxed where they are seen, on a picture
+    that shows the place looked at (the minimap's view box says so): with
+    none, nothing is boxed or ordered. Fighters and a Vulture among the
+    men are not sent."""
+    eyes_on(monkeypatch)
+    w, st = air_world([("marine", 120.0 + 0.5 * (i % 4), 44.0 + 0.5 * (i // 4))
+                       for i in range(8)] + [("fighter", 121.0, 45.5), ("vulture", 119.0, 45.0)])
+    w.box_hidden = True
+    assert norway.call_back(w, st, 120.5, 44.5) is None
+    assert not w.boxes and not w.orders
+    w.box_hidden = False
+    sent, ours, held, more = norway.call_back(w, st, 120.5, 44.5)
+    assert (sent, ours, more) == (8, 10, False)
+    assert all(to_the_field(o) for o in w.orders) and \
+        sorted(j for o in w.orders for j in o[1]) == list(range(8))
 
 
 def test_battlecruisers_at_oslo_and_none_of_our_allies_there_keep_norway_out(monkeypatch):
@@ -8877,16 +9659,223 @@ def test_a_black_picture_lets_no_esc_through(monkeypatch):
     assert not live.unreadable(card_of(hud("hud_placing.jpg")))
 
 
+WITH_REPAIR = REBUILD_JOBS + ("marines", "Barracks repair")
+
+
+def repairs_of(w):
+    return [o for o in w.orders if o[0] == "repair"]
+
+
+def test_a_new_barracks_is_repaired_when_it_stands_and_after_the_enemy_was_at_it(monkeypatch):
+    """The owner, 5 December 2026: "Should ... a new Barracks [be]
+    repaired?" "Yes." Whether a building is damaged is not read; what is
+    known is that the enemy has been at it. The rebuilt Barracks gets one
+    repair order when it stands (built with the enemy about, as the first
+    one came down under fire): one SCV alone, R, and a click on it once
+    the card shows the order asking for its target. Later the board sees
+    the enemy by it: no SCV is sent into his fire; 10 s after the board
+    last saw him there, one SCV is sent again. The job stays to watch."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 90, names=WITH_REPAIR)
+    assert "Norway: our Barracks is rebuilt." in st.to_say and st.barracks_new
+    (what, who, tile), = repairs_of(w)
+    bx, by = st.at["Barracks"]
+    assert len(who) == 1 and w.units[who[0]]["kind"] == "scv"
+    assert abs(tile[0] - bx) <= 2 and abs(tile[1] - by) <= 1.5
+    assert jobs.by_name["Barracks repair"].state != "done"
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1                          # (nothing more: no enemy seen)
+    st.board.enemy = [(bx, by)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 20, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1                          # (not into his fire)
+    assert sum("the board sees the enemy by the new Barracks" in l for l in w.lines) == 1
+    st.board.enemy = []
+    gone_at = w.t
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 2
+    again = next(l for l in w.lines if "an SCV is to repair it" in l)
+    assert "no enemy seen by the new Barracks for 10 s" in again
+    assert st.esc_held == 0 and w.touched == []
+
+
+def test_a_new_barracks_is_not_repaired_while_an_scv_builds(monkeypatch):
+    """While one SCV builds, the SCVs' key is given no order (the game
+    halts a building whose SCV is given another): the repair that is due
+    after the enemy was at the new Barracks waits until the Starport
+    being rebuilt stands."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    run_jobs(w, jobs, ctx, 90, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1
+    st.drop_key, st.drop_count, st.drop_stage = "5", 3, "done"
+    w.money = 2800
+    w.destroy("Starport")
+    while not w.when("started", "Starport"):
+        run_jobs(w, jobs, ctx, 0.5, names=WITH_REPAIR)
+        assert w.t < 200
+    bx, by = st.at["Barracks"]
+    st.board.enemy = [(bx, by)] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 3, names=WITH_REPAIR)
+    st.board.enemy = []
+    run_jobs(w, jobs, ctx, 40, names=WITH_REPAIR)
+    assert not w.when("stands", "Starport") and len(repairs_of(w)) == 1
+    assert st.repaired == 0 and w.halted == []
+    while not w.when("stands", "Starport"):
+        run_jobs(w, jobs, ctx, 0.5, names=WITH_REPAIR)
+        assert len(repairs_of(w)) == 1 and w.t < 400
+    run_jobs(w, jobs, ctx, 60, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 2 and w.halted == []
+    assert "Norway: our Starport is rebuilt." in st.to_say
+
+
+def test_the_first_barracks_is_repaired_once_as_before_and_its_job_ends(monkeypatch):
+    """The Barracks of the opening (not a rebuilt one): one repair order,
+    by repair_barracks as before, and the job is done; the enemy seen by
+    it later changes nothing."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=150)
+    st.repaired = 0                     # (the helper's world begins with it repaired)
+    jobs.start(jobs.by_name["Barracks repair"], "not repaired yet")
+    run_jobs(w, jobs, ctx, 60, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1 and not st.barracks_new
+    assert jobs.by_name["Barracks repair"].state == "done"
+    st.board.enemy = [st.at["Barracks"]] * norway.ENEMY_THERE
+    run_jobs(w, jobs, ctx, 10, names=WITH_REPAIR)
+    st.board.enemy = []
+    run_jobs(w, jobs, ctx, 30, names=WITH_REPAIR)
+    assert len(repairs_of(w)) == 1
+
+
+def half_built(monkeypatch, after=15.0):
+    """A Barracks being rebuilt, `after` seconds into its building."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    while not w.when("started", "Barracks"):
+        run_jobs(w, jobs, ctx, 0.5)
+        assert w.t < 60
+    run_jobs(w, jobs, ctx, after)
+    assert st.rebuild["Barracks"].stage == "building" and "Barracks" in w.unfinished
+    return m, w, st, jobs, ctx
+
+
+def right_clicks_on(w, st, kind):
+    """The right-clicks that fell on a building's footprint (its tile, in
+    the view of the time is the World's: read off its record)."""
+    return [f for f in w.finishes if f[0] == kind]
+
+
+def test_a_building_whose_scv_died_is_finished_by_another_scv(monkeypatch):
+    """The owner, 5 December 2026: "A building left half-built because its
+    SCV died is left as it is. Should another SCV finish it?" "Yes." The
+    Barracks' SCV is killed 15 s into its building. The looks past its
+    build time find only Cancel on its card, twice (6 s and 16 s past):
+    building has stopped. The SCV that is left is selected alone by its
+    key and right-clicked onto the building's place; it takes up the
+    work, the Barracks stands, and that is said. The building is never
+    selected to do this (the World fails an Esc or a key with one being
+    built selected), and it is not placed again."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    builder = w.builders["Barracks"]
+    w.kill(builder)
+    assert w.halted == ["Barracks"] and w.groups["9"] == [1 - builder]
+    run_jobs(w, jobs, ctx, 150)
+    (kind, scv, at), = right_clicks_on(w, st, "Barracks")
+    assert scv == 1 - builder
+    looks = [t for k, t in w.touched if k == "Barracks" and t < at]
+    assert len(looks) == norway.FINISH_LOOKS
+    assert any("has stopped (2 looks past its build time showed only Cancel): SCV 1 of 1 "
+               "on key 9 right-clicked onto it to finish it (1 of 2)" in l for l in w.lines)
+    assert w.when("stands", "Barracks") and len(w.when("placed", "Barracks")) == 1
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert "Barracks" in st.landed and st.esc_held == 0
+    for kind, t in w.touched:                               # let go by a number key
+        assert [k for k, kt in w.key_times if kt > t][0].isdigit()
+    assert w.halted == ["Barracks"]                         # (the SCV sent was given no
+                                                            # other order while it built)
+
+
+def test_a_building_whose_scv_was_taken_off_it_is_finished(monkeypatch):
+    """Its SCV alive but given another order (the game halts the building
+    then): the same sign, and one of the two SCVs finishes it (the one
+    that did not build it is picked first, alone out of the two on the
+    key)."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    builder = w.builders["Barracks"]
+    w.sel = [builder]
+    w.click(*norway.live.mm_point(*norway.DEPOTS_AT), button="right")
+    assert w.halted == ["Barracks"]
+    run_jobs(w, jobs, ctx, 150)
+    (kind, scv, at), = right_clicks_on(w, st, "Barracks")
+    assert scv != builder
+    assert any("SCV" in l and "of 2 on key 9 right-clicked onto it" in l for l in w.lines)
+    assert w.when("stands", "Barracks") and st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert len(w.when("placed", "Barracks")) == 1 and st.esc_held == 0
+
+
+def test_an_scv_sent_to_a_building_that_is_only_late_does_no_harm(monkeypatch):
+    """A building whose SCV is at work but slower than reckoned shows the
+    same sign. The SCV sent does nothing to it (in the game it walks up
+    to it); the building stands by its own SCV, and is found standing at
+    a later look. One SCV sent, none after."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.BUILD = dict(w.BUILD, Barracks=70.0)
+    run_jobs(w, jobs, ctx, 130)
+    assert len(right_clicks_on(w, st, "Barracks")) == 1 and w.halted == []
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt." and st.esc_held == 0
+
+
+def test_with_no_scv_left_the_half_built_building_is_given_up_and_never_cancelled(monkeypatch):
+    """Both SCVs dead: their key shows none, at every asking. Given up and
+    said after its askings; the building is not cancelled and stays
+    guarded."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    for i in list(w.groups["9"]):
+        w.kill(i)
+    r = st.rebuild["Barracks"]
+    while r.stage != "given up":
+        run_jobs(w, jobs, ctx, 1.0, names=REBUILD_JOBS)
+        assert w.t < 400
+    assert r.why == "left unfinished" and r.finishes == 0
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: left unfinished."
+    assert "Barracks" in w.unfinished and norway.guarded(st, w.t)
+    assert any("no SCV sent to finish the Barracks (no-scv" in l for l in w.lines)
+
+
+def test_a_second_scv_is_sent_when_the_first_did_not_finish_it(monkeypatch):
+    """The SCV sent is killed on its way: a whole build time (and its
+    walk) later the building still shows only Cancel, and the other SCV
+    is sent, by a right-click a little off the first (a unit in front
+    takes a click). That one finishes it."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    sx, sy = norway.SCV_WAIT
+    w.units.append(dict(kind="scv", x=sx + 1.2, y=sy, busy=0.0, inside=False))
+    w.groups["9"].append(len(w.units) - 1)
+    st.scv_count = 3
+    while not w.when("started", "Barracks"):
+        run_jobs(w, jobs, ctx, 0.5)
+    run_jobs(w, jobs, ctx, 15)
+    w.kill(w.builders["Barracks"])
+    while not w.finishes:
+        run_jobs(w, jobs, ctx, 0.5)
+        assert w.t < 200
+    first = w.finishes[0]
+    w.kill(first[1])                                        # (on its way)
+    run_jobs(w, jobs, ctx, 250)
+    assert len(w.finishes) == 2 and w.finishes[1][1] != first[1]
+    a = [c for c in w.clicks if c[2] == "right"][-2:]
+    assert a[0][:2] != a[1][:2]
+    assert w.when("stands", "Barracks") and st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert st.esc_held == 0
+
+
 def test_a_building_left_half_built_is_guarded_for_as_long_as_it_is_there(monkeypatch):
     """The fourth review: the SCV killed, the Barracks stays half built
-    for good. After six looks the rebuild gives up ("left unfinished");
+    for good (here it cannot be finished either: the SCVs sent to it,
+    since the owner's answer of 5 December 2026, do nothing for it).
+    After its looks the rebuild gives up ("left unfinished");
     the site was kept one build time more and then dropped: its spot was
     no longer a building's, its orange panels were men again, and a job's
     box on it and Esc cancelled it. A building once seen unfinished on
     its card is now kept until it is seen standing, or the board has
     shown no building of ours there at every look for GONE_HOLD. The
-    SCVs may repair again once its time is up. It is not cancelled, and
-    no other SCV is sent."""
+    SCVs may repair again once its time is up. It is not cancelled."""
     m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
     io, r = ctx.io, st.rebuild["Barracks"]
     tile, _ = w.unfinished["Barracks"]

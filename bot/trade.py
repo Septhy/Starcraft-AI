@@ -21,9 +21,11 @@ a head count would have said one of his for two).
 
 The numbers of each kind are this map's (its own unit settings, with the
 game's cooldowns and reaches); the values are the owner's word, the rest
-by price, kept by the owner (4 December 2026). What we lose is what of
-ours dies and the hurt to the hulls of the rest; never the shields'
-(the owner: "Shield should never count"). This module knows no country.
+by price, kept by the owner (4 December 2026). What either side loses
+is what of it dies, and nothing else: of ours that live neither the
+shields count (the owner, 4 December 2026: "Shield should never count")
+nor the hurt to the hull (5 December 2026: "No hull damage should not
+count"). This module knows no country.
 """
 
 FRAMES = 23.81                 # game frames to a real second (Fastest)
@@ -102,12 +104,6 @@ VALUES = {
     ("theirs", "scv"): 0.125, ("theirs", "dragoon"): 0.22, ("theirs", "tank"): 1.25,
     ("theirs", "light tank"): 0.19, ("theirs", "turret"): 0.75, ("theirs", "bunker"): 1.0,
 }
-HULL_LOST = True               # the hurt to the hull of ours that live is a
-                               # loss (a Scout's hull is not mended). Shields
-                               # never are: they grow back (the owner, 4
-                               # December 2026: "Shield should never count").
-                               # Whether hull damage counts was asked the same
-                               # day; it is kept until the owner says otherwise
 EFFICIENCY = {"ours": 0.8, "theirs": 0.8}   # share of the fire that finds a
                                             # target, alike on both sides until
                                             # the games measure it (the owner:
@@ -163,8 +159,8 @@ def engage(ours, theirs, focus=(), seconds=SECONDS, unseen=0.0):
     his shoot whatever of ours is nearest to dying; `unseen`: damage a
     second on ours from what the eyes cannot see. It lasts while ours
     have something to shoot (SECONDS at most), and then LEAVE seconds
-    more under his fire as they pull out. His loss is the value of what
-    of his dies; ours, of what of ours dies and of the hurt to the rest.
+    more under his fire as they pull out. Each side's loss is the value
+    of what of it dies; a unit hurt and alive is no loss, his or ours.
     Returns a dict: the value each side lost ("ours", "theirs"),
     how many of each kind were killed on each side, and how long it
     lasted."""
@@ -173,7 +169,6 @@ def engage(ours, theirs, focus=(), seconds=SECONDS, unseen=0.0):
         for kind, n in force.items():
             u = unit(kind)
             out += [{"kind": kind, "hp": float(u["hp"] + u["shields"]),
-                     "full": float(u["hp"] + u["shields"]),
                      "building": u.get("building", False)} for _ in range(int(n))]
         return out
     us, them = units(ours), units(theirs)
@@ -212,33 +207,24 @@ def engage(ours, theirs, focus=(), seconds=SECONDS, unseen=0.0):
         hit("ours", sorted(alive_us, key=lambda u: u["hp"]), fire)
         t += STEP
 
-    # what he loses is what dies (a ship hurt but alive is mended; the
-    # bench found strikes that killed nothing called good for the hurt
-    # alone); what we lose counts the hurt to the hulls of ours that live
-    # too, as a Scout's hull is not mended and nothing gained under his
-    # guns is still a loss, but never the shields' (they grow back)
-    ours_lost = sum(value("ours", u["kind"]) * lost_share(u) for u in us)
+    # what either side loses is what of it dies. His: a ship hurt but
+    # alive is mended (the bench found strikes that killed nothing called
+    # good for the hurt alone). Ours: the shields grow back, and the hurt
+    # to a hull is not counted either (the owner, 5 December 2026; until
+    # then the hull's hurt of ours that lived was a loss, as a share of
+    # the hull)
+    ours_lost = sum(value("ours", k) * n for k, n in lost["ours"].items())
     theirs_lost = sum(value("theirs", k) * n for k, n in lost["theirs"].items())
     return {"ours": ours_lost, "theirs": theirs_lost, "lost": lost, "seconds": round(t, 1)}
 
 
-def lost_share(u):
-    """How much of one of ours a fight cost: all of it if it died; else
-    the hurt to its hull, as a share of the hull (the shields take the
-    first of the hurt, as in the game, and are never a loss), or nothing
-    without HULL_LOST."""
-    if u["hp"] <= 0:
-        return 1.0
-    if not HULL_LOST:
-        return 0.0
-    k = unit(u["kind"])
-    on_hull = max(0.0, (u["full"] - u["hp"]) - k["shields"])
-    return min(1.0, on_hull / k["hp"]) if k["hp"] else 0.0
-
-
 def ratio(result):
     """What they lose for what we lose (value); a large number when we
-    lose nothing."""
+    lose nothing and they something; 1.0, an even trade, when nothing
+    dies on either side. Since the hurt to a hull is no loss, that last
+    case takes in a fight where ours are only shot at (under one or two
+    of his guns with nothing of his to shoot, no Scout dies in the LEAVE
+    seconds of pulling out): no longer a trade of nothing (0.0)."""
     if result["ours"] <= 0:
         return 99.0 if result["theirs"] > 0 else 1.0
     return result["theirs"] / result["ours"]

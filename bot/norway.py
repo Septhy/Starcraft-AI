@@ -233,6 +233,9 @@ class State:
         self.port_gone = False
         self.repaired = 0
         self.last_repair = -1e9
+        self.barracks_new = False       # the Barracks is a rebuilt one (repaired
+                                        # after the enemy has been at it)
+        self.barracks_enemy = None      # when the board last saw him at it
         self.chain, self.chain_at = [], -1e9
         self.depot_look = -1e9
         self.depot_fails = 0
@@ -262,6 +265,12 @@ class State:
         self.again_seen = None          # the count last written in the log
         self.again_goes = 0             # attacks on Finland after the first
         self.again_started = 0          # the go of the job "Finland" a retake started
+        self.follow_look = -1e9         # when the men to follow a retake were last counted
+        self.follow_at = None           # clock seconds: when the last group followed
+        self.followed = 0               # men who followed the retake that runs
+        self.gather_left = []           # tile boxes that held nobody who fights on the
+                                        # ground (the fighters' at the camp), found by
+                                        # the last gathering and the looks after it
         self.again_empty = False        # a retake's army keys read: no men on them
         self.again_loose = 0            # men of a retake ordered by their box (on no key)
         self.army_tanks = set()         # army keys a retake put Light Tanks on
@@ -324,6 +333,9 @@ class State:
         self.ally_names = set()         # names read in an ally's colour
         self.last_go, self.redrop = None, False   # the last word obeyed; tried again
         self.home_at, self.came_full = -1e9, 0    # home from a drop; found full after
+        self.home_given = []            # the tiles of the Dropships that stayed at the
+                                        # field or were given men just after the others
+                                        # came home (came_full: not those)
         self.turned_back = False        # the last drop came home with its men on purpose
         self.go_tried = -1e9
         self.men_aboard = False         # men were sent aboard since the last drop
@@ -2966,8 +2978,11 @@ def load_step(io, st, watch=None, picture=None):
             io.click(*live.mm_point(*FULL_SPOT), button="right")
             io.sleep(0.05)
             st.sent_full = min(st.sent_full + 1, st.drop_count)
-            if io.now() - st.home_at <= CAME_FULL_WITHIN:
-                st.came_full += 1
+            if io.now() - st.home_at <= CAME_FULL_WITHIN and not any(
+                    abs(t[0] - tile[0]) <= SAME_SHIP and abs(t[1] - tile[1]) <= SAME_SHIP
+                    for t in st.home_given):
+                st.came_full += 1       # (it came home so: it flew, and nobody
+                                        # was sent into it since)
             st.load_orders = 0
             acted = True
             off += 1
@@ -3004,6 +3019,8 @@ def load_step(io, st, watch=None, picture=None):
             io.click(p[0] + dx, p[1] + dy, button="right")
             io.sleep(0.05)
         st.load_memory.append({"tile": tile, "at": io.now(), "sent": count})
+        if io.now() - st.home_at <= CAME_FULL_WITHIN:
+            st.home_given.append(tile)  # (full soon: filled here, not come home so)
         seats_at(st, tile, min(DROP_SEATS - 1, aboard + count))    # (walking in)
         st.drop_boardings += 1
         st.load_orders += 1
@@ -3580,7 +3597,10 @@ ALLY_COLOURS = ("brown", "teal", "purple")
 FRONT_CITY = {"east": "Berlin 1000", "balks": "Romania 300"}
 RUSSIA = [5]
 GO_DELAY = 25                  # seconds after "gone east" before the Dropships
-                               # leave: Russia's men must reach the front first
+                               # leave: Russia's men must reach the front first.
+                               # Counted from when the line was written, not from
+                               # when the bot got round to it (the owner, 11
+                               # December 2026: "Yes.")
 GO_STALE = 150                 # seconds after which a word not acted on lapses
 FRONT_MEN = 10                 # of Russia's minimap pixels nearest the city: the front
 FRONT_REACH = 60               # tiles from the city within which they count
@@ -3817,7 +3837,8 @@ def zone_look(io, st, mapdata, point, label="drop-look", keep=False, area=None,
                 abs(shown[1] - view[1]) <= VIEW_SLACK:
             zone = read_zone(pic, view, point, mapdata, area, centre)
             zone.at = at
-            return zone
+            zone.pic, zone.view = pic, view     # (for one who looks for more in
+            return zone                         # it: our own men at Oslo)
         io.sleep(0.1)
     return None
 
@@ -4217,6 +4238,20 @@ def launch(io, watch, mapdata, st, picture):
 
 CAME_FULL = 2                  # Dropships found full just after a drop: it did not unload
 CAME_FULL_WITHIN = 40          # seconds after they are home in which that is judged
+# Only a Dropship that flew, and that nobody was sent into since it came
+# home, is counted (st.home_given: the tiles of the others, a Dropship
+# known again by its tile at the field as the loading knows it: SAME_SHIP).
+# Not one men were sent into after the homecoming: they walk in in
+# BOARD_TIME (2.5 s) and it is read again after that, so with men waiting
+# at the field two are filled well inside the 40 s. And not one that
+# stayed at the field when the full ones flew (an order goes at once with
+# what is loaded), the men sent into it before then aboard. Both were
+# taken for a drop that had not unloaded, and whatever was full flew back
+# to the city of the last word with no word from an ally: seen in the
+# simulated game when a drop that had unloaded was first loaded again
+# there (5 December 2026). No game held shows it: the three homecomings
+# held are older than the rule, one of them the drop that had not unloaded
+# (two found full 5 s after it was home, four in 11 s, no men at the field).
 
 
 def go_ready(io, st):
@@ -4264,6 +4299,8 @@ def fewest_to_go(st, why):
 # Russia's word turns home at once when Russia's attack there has gone
 # (the owner: "if Russia hits happens to dissipate that it should also
 # leave"), before the men are put down: once down, they are not fetched.
+# A drop an ally orders ("@N drop <city>") turns home the same way (the
+# owner, 5 December 2026).
 DROP_ZONE_REACH = 8            # tiles round the drop point in which his men,
                                # and our allies', count in the landing (where
                                # the camera's picture reaches: about 5 tiles up
@@ -4490,6 +4527,17 @@ def before_landing(io, st):
 
 
 RUSSIA_WORDS = ("gone east", "gone balks")   # the drops made for Russia's hit
+ALLY_WORDS = RUSSIA_WORDS + ("order",)       # the words an ally gives: Russia's, and
+                               # an "@N drop <city>" (not Oslo's own word, and not
+                               # a drop made again)
+ATTACK_WATCHED = ALLY_WORDS    # the drops that turn home when Russia's
+                               # attack at the drop point has gone: those made for
+                               # its word, and those an ally orders ("@N drop
+                               # <city>": the owner, 5 December 2026, asked whether
+                               # an "@N drop" should also turn home when the attack
+                               # there has gone: "Yes."). Both are put behind
+                               # Russia's front (drop_point), so it is Russia's
+                               # men that are watched for both
 
 
 UK = [2]                       # the UK (teal)
@@ -4642,8 +4690,9 @@ def drop_reflexes(io, st, mapdata):
         # toward the city, on looks running; before the men are put down.
         # The same for a drop at Oslo made for our allies' fight there,
         # with Russia's and the UK's units (step 7b.4: "make sure teal or
-        # brown participate"). An ally's order is not left for it: whether
-        # it should be is the owner's to say)
+        # brown participate"). A drop made on an ally's order is turned
+        # home as one for Russia's word is, since the owner's answer of 5
+        # December 2026: ATTACK_WATCHED)
         zone = look.zone
         if zone is None or not (look.flying or st.cycle == "hold") or \
                 not st.last_go or st.last_go[2] not in words:
@@ -4689,7 +4738,7 @@ def drop_reflexes(io, st, mapdata):
                 f"this drop)")
 
     def russia_gone(look):
-        return allies_gone(look, RUSSIA_WORDS)
+        return allies_gone(look, ATTACK_WATCHED)
 
     def oslo_gone(look):
         return allies_gone(look, ("oslo",))
@@ -4841,11 +4890,16 @@ def cycle_step(io, watch, mapdata, st, picture):
         if now - when > GO_STALE:
             st.go = None
             return
-        if why != "oslo" and oslo_filling(st, now):
-            if st.go_held != st.go:     # (the Dropships are filled for Oslo: the
-                st.go_held = st.go      # word waits, and lapses if it is old)
-                io.log(f"norway: the word for {city} waits: the Dropships are "
-                       f"filled for Oslo")
+        if why == "again" and oslo_filling(st, now):
+            # (the Dropships are filled for Oslo: a drop made again waits,
+            # and lapses if it is old. An ally's word does not wait: the
+            # owner, 5 December 2026, "Russia word should go first";
+            # until then every word waited here and was set aside.
+            # word_waiting, _oslo_drop)
+            if st.go_held != st.go:
+                st.go_held = st.go
+                io.log(f"norway: the drop made again for {city} waits: the "
+                       f"Dropships are filled for Oslo")
             return
         # an ally's order at once; Russia's "gone east" a little later, so
         # its hit is on its way. With whoever is aboard by then: the count
@@ -4895,6 +4949,10 @@ def cycle_step(io, watch, mapdata, st, picture):
         st.drop_full, st.field_ship = set(), None
         st.sent_full, st.load_memory = 0, []
         st.men_aboard = False
+        # (those that stood at the field with room when the others flew
+        # stayed there, men sent into some of them: found full now, they
+        # are not Dropships that came home loaded. came_full)
+        st.home_given = list(st.field_seats) if st.drop_stayed else []
         st.field_seats = {}
         st.load_idle = 0
         st.drop_skip = set()
@@ -5623,6 +5681,9 @@ def norway_jobs(io, st):
         J("Finland", _finland, applies=_finland_due, whole=True,
           done=flag(lambda s: s.finland_clear, "Finland cleared"),
           failed=finland_not_taken),
+        # (the owner, 11 December 2026: the men made while a retake runs
+        # follow it in groups)
+        J("Finland followed", _follow, applies=_follow_due, whole=True),
         J("regroup at Kiruna", _regroup, once=True, whole=True, on=False),
         J("SCVs", _scvs, applies=_scvs_due,
           done=flag(lambda s: s.scv_count >= 2 and s.scvs_sent is not None,
@@ -5639,7 +5700,8 @@ def norway_jobs(io, st):
           done=flag(lambda s: "Starport" in s.landed, "our Starport down at Murmansk"),
           failed=_port_failed),
         J("Barracks repair", _repair, applies=_repair_due,
-          done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES,
+          done=flag(lambda s: s.repaired >= BARRACKS_REPAIR_TRIES and
+                    not s.barracks_new,     # (a rebuilt one is watched on)
                     "repaired, or given up after its tries")),
     ] + [
         # (step 7b.5: each started by its row of the table when the
@@ -5656,6 +5718,8 @@ def norway_jobs(io, st):
         J("Oslo look", _oslo_look, applies=_oslo_look_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("defend home", _defend, applies=_defend_due, on=False,
+          done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
+        J("Oslo recall", _oslo_recall, applies=_oslo_recall_due, on=False,
           done=flag(lambda s: s.home_attack is None, "no enemy at home any more")),
         J("Dropships at home", _at_home, applies=_at_home_due),
         J("Oslo drop", _oslo_drop, applies=_oslo_drop_due, on=False,
@@ -5951,10 +6015,72 @@ def _port(c):
                        "spot again")
 
 
+NEW_BARRACKS_QUIET = 10        # seconds with no enemy seen by the new Barracks,
+                               # after he was seen there, before an SCV is sent to
+                               # repair it (not into his fire). A proposal
+
+
+def new_barracks_watch(c):
+    """A rebuilt Barracks (the owner, 5 December 2026: "a new Barracks
+    repaired"): whether it is damaged cannot be read (no picture held
+    shows a damaged building selected, and nothing reads one). What can
+    be told is that the enemy has been at it: the board saw him by its
+    place (enemy_at, as the rebuild's places are judged). Once it has
+    seen none there for NEW_BARRACKS_QUIET, the repair is due again
+    (st.repaired back to none). A repair ordered on a building that is
+    whole is refused by the game: it costs the order's four inputs."""
+    io, st = c.io, c.st
+    at = st.at.get("Barracks")
+    if at is None or "Barracks" not in st.landed:
+        return
+    if enemy_at(st, at):
+        if st.barracks_enemy is None:
+            io.log("norway: the board sees the enemy by the new Barracks: it is "
+                   "repaired once he is gone")
+        st.barracks_enemy = io.now()
+    elif st.barracks_enemy is not None and \
+            io.now() - st.barracks_enemy >= NEW_BARRACKS_QUIET:
+        st.barracks_enemy, st.repaired = None, 0
+        io.log(f"norway: no enemy seen by the new Barracks for {NEW_BARRACKS_QUIET} s: "
+               f"an SCV is to repair it")
+
+
+def repair_new_barracks(io, st):
+    """One SCV repairs the rebuilt Barracks: one alone by its key and seen
+    alone (scv_alone, each read taken once the game has answered), the
+    view on the Barracks, R, and, once the card shows the order asking for
+    its target (only Cancel), a click on the Barracks where it stands.
+    True if the order was given; whether the game took it (it refuses one
+    on a whole building) is not read."""
+    now = io.now()
+    i = free_scv(st, now)
+    if i is None:
+        return False
+    catch_up(io)
+    clear_modes(io)
+    if not scv_alone(io, st, i, "repair"):
+        io.log("norway: no SCV seen alone to repair the new Barracks")
+        return False
+    bx, by = st.at["Barracks"]
+    view = look(io, bx, by)
+    io.key("r")
+    if not live.placing_shown(card_until(io, live.placing_shown, "repair")):
+        io.log("norway: R did not show the repair asking for its target: no click "
+               "on the new Barracks")
+        return False
+    io.click(*on_view(bx, by, view))
+    io.sleep(0.05)
+    st.scv_busy[i] = now + BARRACKS_REPAIR_TIME
+    io.log("norway: an SCV goes to repair the new Barracks")
+    return True
+
+
 def _repair_due(c):
     # an SCV comes and repairs the Barracks (the owner, trial 50), once
     # the SCVs have reached Arkhangelsk and one of them is free
     io, st = c.io, c.st
+    if st.barracks_new:
+        new_barracks_watch(c)           # (the board only: due again after the enemy)
     return "Barracks" in st.landed and st.repaired < BARRACKS_REPAIR_TRIES and \
         st.scv_count and st.scvs_sent is not None and \
         io.now() - st.scvs_sent >= SCV_WALK and \
@@ -5965,7 +6091,10 @@ def _repair_due(c):
 def _repair(c):
     io, st = c.io, c.st
     st.last_repair = io.now()
-    if repair_barracks(io, st):
+    if st.barracks_new and (scvs_held(io, st) or st.barracks_enemy is not None):
+        return                          # (not while an SCV builds: its key is
+                                        # given no order then; and not into his fire)
+    if (repair_new_barracks if st.barracks_new else repair_barracks)(io, st):
         st.repaired = BARRACKS_REPAIR_TRIES
     else:
         st.repaired += 1
@@ -6120,6 +6249,10 @@ def finland_not_taken(c):
         # (men ordered by their box are given the time to walk in)
         start = again + (0 if st.again_empty and not st.again_loose
                          else AGAIN_FEW_AFTER)
+        if st.follow_at is not None:    # (and so is a group that followed: none
+            start = max(start, st.follow_at + AGAIN_FEW_AFTER)  # is sent later
+                                        # than AGAIN_FEW_AFTER before the retake's
+                                        # time is up, so that time is kept)
     if clock < start:
         return None
     if st.finland_seen_at != st.picture_at:
@@ -6174,6 +6307,18 @@ def starport_lost(c):
 
 def barracks_lost(c):
     return _lost(c, "Barracks", "the Barracks is gone")
+
+
+def factory_lost(c):
+    """Our Factory gone. The first one floats over Shetland, on no key and
+    with our men under it: the one sign of its loss is the game refusing
+    the Starport's button when a Starport is to be rebuilt (what a
+    Starport needs is a Factory). A Factory rebuilt and lost again is
+    known the same way, when the next Starport is to be built. Stands
+    until a new one does."""
+    if c.st.factory_lost:
+        return "the game refuses the Starport's button, which needs a Factory"
+    return None
 
 
 def cc_lost(c):
@@ -6238,7 +6383,7 @@ def home_attacked(c):
 SIGNS = {"finland_not_taken": finland_not_taken, "finland_taken_late": finland_taken_late,
          "finland_retake_failed": finland_retake_failed,
          "starport_lost": starport_lost, "barracks_lost": barracks_lost,
-         "cc_lost": cc_lost,
+         "cc_lost": cc_lost, "factory_lost": factory_lost,
          "dropships_not_back": dropships_not_back, "home_attacked": home_attacked}
 
 
@@ -6389,15 +6534,17 @@ def _regroup(c):
 # queued. After a failure the men at the gathering places are counted by
 # eye every so often, and they go again when there are enough.
 AGAIN_ENOUGH = 24              # men seen at the gathering places: with so many
-                               # or more Finland is tried again (a proposal: as
-                               # many as the 24 elite marines the map gives
-                               # Germany there at 1:07; fighters and the mines'
-                               # Vultures at the camp are seen as men too, a
-                               # handful at most)
+                               # or more Finland is tried again (the owner, 11
+                               # December 2026: "Are 24 men and a count every 20 s
+                               # right for going again?" "Yes."; as many as the 24
+                               # elite marines the map gives Germany there at
+                               # 1:07; fighters and the mines' Vultures at the
+                               # camp are seen as men too, a handful at most)
 AGAIN_LOOK_EVERY = 20          # seconds between two counts of the men at the
-                               # gathering places (a proposal: a count is a look
-                               # at each place, about 0.4 s each; the Barracks
-                               # makes five marines in that time at the most)
+                               # gathering places (confirmed with the 24 above; a
+                               # count is a look at each place, about 0.4 s each;
+                               # the Barracks makes five marines in that time at
+                               # the most)
 MINES_PICK_MOST = 60           # seconds a gathering waits at the most for the
                                # mines' job to pick its Vultures and clear the
                                # camp (a proposal: 19.8 s in one turn in trial
@@ -6510,11 +6657,13 @@ def army_keys_free(st):
     return [k for k in ARMY_KEYS if k not in taken]
 
 
-def men_standing(io, st, places):
+def men_standing(io, st, places, left=()):
     """The men seen standing at each of these places (tile points), by
     one look at each: counted by eye. A man two looks show is counted
     once. Fighters and Vultures show as men here (their pictures are
-    read only once they are boxed)."""
+    read only once they are boxed); `left`: tile boxes known to hold
+    nobody who fights on the ground (a gathering boxed them and read
+    their pictures), not counted."""
     out, known = {}, []
     for place in places:
         view = look(io, *place)
@@ -6527,6 +6676,8 @@ def men_standing(io, st, places):
             if any(abs(tx - a) < 0.2 and abs(ty - b) < 0.2 for a, b in known):
                 continue
             known.append((tx, ty))
+            if any(l <= tx <= r and t <= ty <= b for l, t, r, b in left):
+                continue
             n += 1
         out[place] = n
     return out
@@ -6606,7 +6757,7 @@ def gather_bodies(men):
     return bodies
 
 
-def gather_army(io, st, places, way, mapdata=None):
+def gather_army(io, st, places, way, mapdata=None, follow=False):
     """Every man seen at these places (tile points) taken for an attack
     on Finland. Each place is looked at, and its men boxed where they are
     seen. Of each box only those who fight on the ground are kept: the
@@ -6623,14 +6774,21 @@ def gather_army(io, st, places, way, mapdata=None):
     box was drawn yet, the place is looked at again once those ordered
     have walked off (AGAIN_LOOKS looks at the most), and whoever is seen
     there still is taken. Returns (the men on keys, the men ordered by
-    their box, whether the keys were sent off)."""
-    free = army_keys_free(st)
+    their box, whether the keys were sent off). `follow`: a retake is
+    running and these are men who came since (_follow): the army's keys
+    are the army's, so every box is ordered by itself along the whole
+    way, and the keys, their count and the stage are left as they are.
+    The boxes that held nobody who fights on the ground are kept
+    (st.gather_left): the looks for men to follow do not count them, or
+    box them again."""
+    free = [] if follow else army_keys_free(st)
     keys, held = [], {}
-    st.army_tanks = set()
+    if not follow:
+        st.army_tanks = set()
     form = forming_point()
     also = ("vulture",) if light_tanks_free(st) else ()
-    loose, off = 0, False
-    left = []                           # tile boxes that held nobody who fights
+    loose, off = 0, follow
+    left = st.gather_left if follow else []     # tile boxes that held nobody who fights
     for place in places:
         # (a place south of the forming point is in Finland already: its
         # men are not walked back north, so one look is all it gets)
@@ -6718,7 +6876,9 @@ def gather_army(io, st, places, way, mapdata=None):
             if not more:
                 break
             still = more
-    st.army_keys, st.army_held = list(keys), dict(held)
+    if not follow:
+        st.army_keys, st.army_held = list(keys), dict(held)
+    st.gather_left = left
     clear_modes(io)
     return sum(held.values()), loose, off
 
@@ -6755,6 +6915,16 @@ def _again_due(c):
         # (the regroup of the failure first: it calls back the keys of the
         # attack that failed, and must not find a new army on them)
         return False
+    if camp_busy(c):
+        return False
+    return game_seconds(io, st, c.t0) >= st.again_at and \
+        io.now() - st.again_look >= AGAIN_LOOK_EVERY
+
+
+def camp_busy(c):
+    """The mines' job is at work among the men at the camp: no gathering,
+    and no following, boxes there meanwhile."""
+    io, st = c.io, c.st
     if st.extras and st.mine_stage in ("vultures", "camp") and \
             io.now() < st.spawn_began + MINES_PICK_MOST:
         # (the mines' five are being picked and the camp's men sent off, a
@@ -6762,16 +6932,15 @@ def _again_due(c):
         # begun between two of those turns would box the men the camp's
         # clearing has still to send, and that clearing would then send
         # men of the new army's keys back to Kiruna)
-        return False
+        return True
     if st.extras and st.mine_stage == "mines" and st.mine_round == 0 and \
             io.now() < st.mine_next + AGAIN_LOOK_EVERY:
         # (the mines' five are picked and have not left the camp yet, which
         # they do CAMP_CLEAR_WAIT after the camp's men were sent off: until
         # then the Light Tanks they stand among cannot be told from them,
         # and the camp's men are still on the road to Kiruna)
-        return False
-    return game_seconds(io, st, c.t0) >= st.again_at and \
-        io.now() - st.again_look >= AGAIN_LOOK_EVERY
+        return True
+    return False
 
 
 def _again_done(c):
@@ -6822,7 +6991,8 @@ def _again(c):
     st.clear_looks, st.targets, st.chain = 0, None, []
     st.last_clean = io.now()
     st.again_px, st.again_loose, st.again_empty = base, loose, False
-    st.again_goes += 1
+    st.follow_look, st.follow_at, st.followed = io.now(), None, 0   # (who comes
+    st.again_goes += 1                  # from now on follows in groups: _follow)
     st.finland_lost, st.finland_words = situation.Fact(False), None
     io.log(f"norway: Finland again ({men} men on {len(st.army_keys)} army keys"
            + (f", {loose} more ordered by their box along the whole way" if loose else "")
@@ -6835,6 +7005,87 @@ def _again(c):
     job = st.jobs.by_name["Finland"]
     st.jobs.start(job, "the men at the gathering places")
     st.again_started = job.attempt
+
+
+# The owner, 11 December 2026: "While a retake is running, should marines
+# made meanwhile follow in groups? Now they wait at Kiruna for the next
+# go." "Yes." While a retake runs, the gathering places north of the
+# forming point (Kiruna, where the camp's men were sent, the camp, where
+# the map has given Norway men) are counted by eye every FOLLOW_LOOK_EVERY,
+# as the gathering counts them. With FOLLOW_GROUP or more seen, the men
+# there are boxed where they are seen, a dozen a box at the most, and each
+# box is ordered by itself along the retake's whole way, with attack-moves
+# (gather_army's own boxes, with the army's keys left alone). They are of
+# the fight from then on: counted in it by the minimap as everyone there
+# is, on no key, like the men a gathering orders by their box.
+FOLLOW_GROUP = KEY_HOLDS       # men seen at the gathering places while a retake
+                               # runs: with so many or more they follow (a
+                               # proposal: a dozen, what one box takes and the
+                               # game lets one box select; the owner said "in
+                               # groups", not man by man. The Barracks makes five
+                               # marines in 20 s at the most, so a group is about
+                               # every third look)
+FOLLOW_LOOK_EVERY = AGAIN_LOOK_EVERY    # seconds between two counts of them (a
+                               # proposal: the 20 s of the count for going again,
+                               # which the owner confirmed for that)
+FOLLOW_LAST = AGAIN_FEW_AFTER  # clock seconds before a retake's time is up
+                               # (AGAIN_MOST) from which no group is sent: it
+                               # would not have its time to walk in before the
+                               # retake is judged, and would walk in as the army
+                               # is called back; they wait for the next go
+
+
+def retake_running(st):
+    """A retake of Finland is under way: one has set off, Finland is not
+    cleared, and the job "Finland" is at the go that retake started and
+    has not ended (failed, it is over: the next go gathers everyone)."""
+    job = st.jobs.by_name.get("Finland") if st.jobs is not None else None
+    return st.finland_again_at is not None and not st.finland_clear and \
+        job is not None and not job.ended() and st.again_started == job.attempt
+
+
+def _follow_due(c):
+    """A count of the men to follow is due: a retake runs, with more than
+    FOLLOW_LAST of its time left, the last count (or the retake's setting
+    off) is FOLLOW_LOOK_EVERY old, and the mines' job is not at work among
+    the men at the camp."""
+    io, st = c.io, c.st
+    if not retake_running(st) or io.now() - st.follow_look < FOLLOW_LOOK_EVERY:
+        return False
+    clock = st.clock.time() if st.clock is not None else io.now()
+    return clock - st.finland_again_at < AGAIN_MOST - FOLLOW_LAST and not camp_busy(c)
+
+
+def _follow(c):
+    """The men who came to the gathering places while a retake runs are
+    counted by eye; FOLLOW_GROUP or more follow the army, each box
+    ordered by itself along the retake's way (the way as it is now:
+    Germany's buildings that still stand). Fewer wait, and are counted
+    again FOLLOW_LOOK_EVERY later. Boxes known to hold nobody who fights
+    on the ground (the fighters at the camp) are not counted."""
+    io, st = c.io, c.st
+    st.follow_look = io.now()
+    form = forming_point()
+    sure = [(float(p[0]), float(p[1])) for p in (KIRUNA, st.camp_home, CAMP) if p]
+    places = [p for p in gathering_places(st, game_seconds(io, st, c.t0))
+              if p[1] < form[1] and (p in sure or minimap_shows_ours(c, p))]
+    seen = men_standing(io, st, places, st.gather_left)
+    total = sum(seen.values())
+    if total < FOLLOW_GROUP:
+        return
+    way = retake_way(c.watch, c.mapdata, c.picture)
+    _, sent, _ = gather_army(io, st, [p for p in places if seen[p]], way, c.mapdata,
+                             follow=True)
+    if not sent:
+        io.log(f"norway: {total} seen at the gathering places while the retake "
+               f"runs, and none of them who can fight on the ground: nobody follows")
+        return
+    st.again_loose += sent
+    st.followed += sent
+    st.follow_at = st.clock.time() if st.clock is not None else io.now()
+    io.log(f"norway: {total} men seen at the gathering places while the retake runs: "
+           f"{sent} follow the army, ordered by their boxes along the whole way "
+           f"({st.followed} have followed this retake)")
 
 
 def _tell_due(c):
@@ -6941,12 +7192,32 @@ def _defend(c):
 # in the air; a Starport a Factory). The numbers are the map's (its UNIx
 # section): each costs its price in minerals and the same again in gas,
 # which the tax pays alike, so the minerals are read; build times are at
-# the Fastest speed. Every number and choice here is a proposal until the
-# owner confirms it, and none of it has been played (docs/norway-notes.md,
-# 5 December 2026, says what must be seen live first).
-REBUILD_ORDER = ("Barracks", "Starport", "Command Center")   # (marines are the army)
+# the Fastest speed. The owner confirmed the rebuild on 5 December 2026
+# (docs/norway-notes.md, "The owner's answers, 5 December 2026"): the
+# money's first call at a tax, also while the enemy is at home, and the
+# 12 s and three looks before a building is named gone. The other numbers
+# here are proposals, and none of it has been played (the notes of 5
+# December 2026 say what must be seen live first).
+#
+# The Factory (the owner, 5 December 2026: "Should a lost Factory be
+# rebuilt?" "Yes."). Norway's Factory floats over Shetland from the
+# opening on, on no key, and our men stand under it: neither a key nor
+# the minimap can tell that it is gone. The one sign held is the game's:
+# with no Factory the Starport's button on the SCV's V menu is grey, and
+# its key gives neither a footprint nor the error line. So a lost Factory
+# is noticed only when a Starport is to be rebuilt, which is also the only
+# time Norway needs one: the Starport's rebuild then waits, the row "the
+# Factory lost" starts the Factory's (V, then F: 800 minerals, 94.5 s, and
+# it needs a Barracks), and the Starport is placed once the Factory
+# stands. The new Factory stays on the ground where it is built (beside
+# the SCVs). Lost again, it is known the same way, at the next Starport,
+# and built where it stood.
+REBUILD_ORDER = ("Barracks", "Factory", "Starport", "Command Center")
+                               # (marines are the army; the Factory before the
+                               # Starport that needs it)
 REBUILD = {
     "Barracks": dict(menu="b", key="b", price=500, build=37.8, needs="Command Center"),
+    "Factory": dict(menu="v", key="f", price=800, build=94.5, needs="Barracks"),
     "Starport": dict(menu="v", key="s", price=800, build=78.8, needs="Factory"),
     "Command Center": dict(menu="b", key="c", price=700, build=63.0, needs=None),
 }
@@ -6955,13 +7226,25 @@ REBUILT_JOB = {"Barracks": "marines", "Starport": "Murmansk",
                "Command Center": "Command Center landing"}
                                # the job whose failure each row names: started again
                                # once a new one stands, which arms the row for a
-                               # second loss (a once-row is keyed by that job's go)
+                               # second loss (a once-row is keyed by that job's go).
+                               # (The Factory's row is a standing one: it comes
+                               # again by itself at a second loss)
+REVIVES = {"Command Center": ("Barracks", "no Command Center"),
+           "Barracks": ("Factory", "no Barracks"),
+           "Factory": ("Starport", "no Factory")}
+                               # a building rebuilt: the rebuild given up for want
+                               # of it (and why it was) is begun again
+NO_NEED = {"Starport": "no Factory", "Barracks": "no Command Center",
+           "Factory": "no Barracks"}    # its button refused: what is missing
 STANDING = ("scvs", "done")    # a rebuild's stages once the new building stands
 REBUILD_TRIES = 3              # tries a building (a placement, and the check that
                                # it started), then it is given up and said
 TAX_EVERY = 300                # game seconds between taxes (the first at TAX_AT)
 TAX_HOLD = 45                  # game seconds from a tax in which the rebuild whose
-                               # turn it is has the money's first call (at most)
+                               # turn it is has the money's first call (at most),
+                               # before marines and Dropships (the owner, 5
+                               # December 2026: right also while the enemy is at
+                               # home)
 TAX_READ = 10                  # game seconds after a tax before the minerals read
                                # are taken for the tax's (the board's middle of its
                                # last three readings); still short then, the rebuild
@@ -6974,7 +7257,32 @@ START_SLACK = 8                # seconds past its walk before a start is taken a
 START_SHARE = 0.9              # of the price gone from the minerals: it has started
 BUILT_SLACK = 6                # seconds past its build time before it is clicked
 BUILT_AGAIN = 10               # seconds between looks at one found unfinished
-BUILT_LOOKS = 6                # such looks before it is given up (its SCV lost?)
+BUILT_LOOKS = 6                # such looks before it is given up (its SCV lost?):
+                               # the Starport's tower, and a building the minimap
+                               # shows where no click took it. A building seen
+                               # unfinished on its card: FINISH_* below
+# The owner, 5 December 2026: "A building left half-built because its SCV
+# died is left as it is. Should another SCV finish it?" "Yes." The sign
+# that building has stopped: the click on its place still shows only
+# Cancel when its build time is past, at FINISH_LOOKS looks running. The
+# price was seen taken when it started, so the time it would stand is
+# known to a second or two; a building whose SCV is at work stands by
+# then. Then one SCV, selected alone by its key, is right-clicked onto
+# the building's place (an SCV right-clicked on an unfinished building of
+# ours takes up the work); the building itself is never selected for
+# this, and no key is pressed with it selected. It is looked at again
+# every FINISH_AGAIN until it stands; still unfinished a whole build time
+# after the SCV could have got there, another is sent, FINISH_TRIES in
+# all, then it is given up and said, as before.
+FINISH_LOOKS = 2               # looks that found only Cancel, past its build time,
+                               # before an SCV is sent: BUILT_SLACK and BUILT_SLACK
+                               # + BUILT_AGAIN (6 s and 16 s) past the time it would
+                               # stand. (Sent in vain to a building whose own SCV is
+                               # only late, it costs that SCV's walk and no more)
+FINISH_TRIES = 2               # SCVs sent to finish one building (Norway has two)
+FINISH_AGAIN = 20              # seconds between looks while the SCV sent is on its
+                               # way or at work (each look selects the building for
+                               # a moment: not more often than is needed)
 BUILT_CLICKS = [(0.0, 0.0), (0.0, -0.8), (-1.2, 0.0)]   # tiles from its middle
                                # clicked in turn (a unit in front takes a click)
 REBUILD_EVERY = 1.0            # seconds between a rebuild's turns
@@ -6995,6 +7303,30 @@ NOT_ALLOWED_READS = 2          # the building's key giving neither a footprint n
 ENEMY_THERE = 3                # of the enemy's minimap pixels by a spot: he holds it
 ENEMY_REACH = 5                # minimap pixels round the spot looked at (4 tiles)
 ENEMY_WAIT = 10                # seconds before a spot he holds is looked at again
+STARPORT_HOME = [(116.0, 23.5), (116.0, 27.0), (109.0, 23.5)]
+                               # middles (tiles) by the camp where a new Starport is
+                               # built when the enemy holds Murmansk (the owner, 5
+                               # December 2026: "Should it be built at home with
+                               # its own tower (500 more)?" "Yes."). West of the
+                               # three places the Barracks takes by the camp
+                               # (BARRACKS_HOME: tiles 120 to 131 across), each with
+                               # the two tiles on its right left free for the
+                               # Control Tower, and all three within one view. A
+                               # proposal, chosen off the map's numbers, not off a
+                               # picture of the ground: a spot the game shows red
+                               # is passed over, and it is untried live
+PORT_HOME_FAR = 12             # tiles from Murmansk's Starport place: one built
+                               # farther off than this was built at home (it does
+                               # not lift to take Murmansk's tower: it builds one)
+FACTORY_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] - 4.0),
+                   (SCV_WAIT[0] - 4.0, SCV_WAIT[1] - 4.0)]
+                               # middles (tiles) where a new Factory is built: on
+                               # the other side of the SCVs from the Command
+                               # Center's spots below, the Dropships' repair spot
+                               # between the two left free. A proposal, chosen off
+                               # the map's numbers, not off a picture of the ground:
+                               # a spot the game shows red is passed over (the
+                               # footprint is read), and it is untried live
 CC_BY_SCVS = [(SCV_WAIT[0] + 4.0, SCV_WAIT[1] + 1.5),
               (SCV_WAIT[0] - 4.0, SCV_WAIT[1] + 1.5)]
                                # middles (tiles) beside where the SCVs wait: the
@@ -7045,6 +7377,11 @@ class Rebuild:
         self.tries = self.not_allowed = self.no_scv = self.no_menu = 0
         self.looks = self.misses = self.lands = self.scv_looks = 0
         self.gone_reads = 0             # the Starport's key read empty, running
+        self.asked_factory = False      # the Starport: a new Factory was asked for
+        self.finishes = self.finish_asks = 0    # SCVs sent to finish it; times asked
+        self.finish_until = None        # the SCV sent has until then to finish it
+        self.finish_due = False         # an SCV is to be sent at its next turn
+        self.home = False               # the Starport: built at home, not by Murmansk
         self.men = False                # a click on the new building took a unit
         self.late = False               # taken as not started by the minerals: its
                                         # SCV may only be later than reckoned
@@ -7068,6 +7405,10 @@ def building_lost(st, kind):
     st.landed.discard(kind)
     st.no_building[kind] = 0
     st.rebuild[kind] = Rebuild(kind, st.at.get(kind))
+    if kind == "Factory":
+        st.factory_lost = True          # (a Starport's rebuild waits for it)
+    if kind == "Barracks":
+        st.barracks_new, st.barracks_enemy = False, None
     if kind == "Starport":
         st.starport_lost = True         # (no Dropships ordered until it stands)
         st.drop_queued = 0              # (its queue went with it)
@@ -7078,6 +7419,17 @@ def next_tax(game):
     if game <= TAX_AT:
         return TAX_AT
     return TAX_AT + -(-(game - TAX_AT) // TAX_EVERY) * TAX_EVERY
+
+
+def factory_row(st):
+    """Whether the table of answers has a row that rebuilds a lost Factory
+    and acts (without one the Starport is given up for want of a Factory,
+    as before the owner's answer)."""
+    jobs = st.jobs
+    answers = jobs.answers if jobs is not None else None
+    return answers is not None and "Factory rebuild" in jobs.by_name and any(
+        s.get("sign") == "factory_lost" and answers.acts(jobs, s)
+        for s in answers.situations)
 
 
 def rebuild_needs(st, r):
@@ -7092,15 +7444,27 @@ def rebuild_needs(st, r):
             return "no Command Center"
         if cc is not None and cc.stage not in STANDING:
             return "wait"
-    if need == "Factory" and st.factory_lost:
-        return "no Factory"
+    if need == "Factory":
+        f = st.rebuild.get("Factory")
+        if f is not None and f.stage == "given up":
+            return "no Factory"
+        if st.factory_lost or (f is not None and f.stage not in STANDING):
+            return "wait"               # (the Factory's rebuild; the row "the
+                                        # Factory lost" begins it)
+    if need == "Barracks":
+        b = st.rebuild.get("Barracks")
+        if b is not None and b.stage == "given up":
+            return "no Barracks"
+        if b is not None and b.stage not in STANDING:
+            return "wait"
     return None
 
 
 def next_rebuild(st):
     """The rebuild whose turn it is for the money and an SCV, or None.
     One is placed at a time (its start is told by the minerals), in the
-    order of the work: the Barracks, the Starport, the Command Center;
+    order of the work: the Barracks, the Factory (only ever wanted for a
+    Starport that waits for it), the Starport, the Command Center;
     the Command Center first when the Barracks waits for it, or when
     fewer than two SCVs are left."""
     if any(r.stage == "walk" for r in st.rebuild.values()):
@@ -7671,6 +8035,8 @@ def rebuild_where(c, kind, r):
         return port["x"] / T, port["y"] / T
     if kind == "Barracks":
         return BARRACKS_SPOT[0] / T, BARRACKS_SPOT[1] / T
+    if kind == "Factory":               # (the first one was in the air over
+        return FACTORY_BY_SCVS[0]       # Shetland: a new one stands by the SCVs)
     return KIRUNA_LAND[0][0] + 2.0, KIRUNA_LAND[0][1] + 1.5
 
 
@@ -7686,9 +8052,13 @@ def enemy_at(st, tile):
 def rebuild_places(c, kind, r):
     """Where to build (middles, in tiles): where it stood, unless the
     board sees the enemy there; then the Barracks by the camp, the
-    Command Center beside the SCVs, the Starport nowhere (it waits: only
-    by Murmansk's tower can it take one)."""
+    Command Center beside the SCVs, the Starport by the camp too (the
+    owner, 5 December 2026: there it builds its own Control Tower). At
+    none of them while he is at all of them: it waits."""
     where = rebuild_where(c, kind, r)
+    if kind == "Factory":               # (either spot by the SCVs he is not at;
+        out = [where] + [p for p in FACTORY_BY_SCVS if p != where]  # else it waits)
+        return [p for p in out if not enemy_at(c.st, p)]
     if not enemy_at(c.st, where):
         return [where]
     if kind == "Barracks":
@@ -7696,8 +8066,14 @@ def rebuild_places(c, kind, r):
     elif kind == "Command Center":
         out = list(CC_BY_SCVS)
     else:
-        out = []
+        out = list(STARPORT_HOME)
     return [p for p in out if not enemy_at(c.st, p)]
+
+
+def port_at_home(c, spot):
+    """Whether a Starport's spot is away from Murmansk (built at home)."""
+    port = russia_starport(c.mapdata or trial.load_map())
+    return max(abs(spot[0] - port["x"] / T), abs(spot[1] - port["y"] / T)) > PORT_HOME_FAR
 
 
 def footprint_tile(mid, size):
@@ -7937,13 +8313,23 @@ def rebuilt(c, kind, r):
             st.drop_next = io.now()
     st.to_say.append(f"Norway: our {kind} is rebuilt.")
     io.log(f"norway: rebuild: our {kind} is rebuilt")
-    jobs, name = st.jobs, REBUILT_JOB[kind]
+    if kind == "Factory":
+        st.factory_lost = False         # (the Starport's rebuild goes on)
+    jobs, name = st.jobs, REBUILT_JOB.get(kind)
     if jobs is not None and name in jobs.by_name:
         jobs.start(jobs.by_name[name], f"the {kind} rebuilt")
-    b = st.rebuild.get("Barracks")
-    if kind == "Command Center" and b is not None and b.stage == "given up" and \
-            b.why == "no Command Center":
-        revive(c, "Barracks", b, "the Command Center rebuilt")
+    if kind == "Barracks":
+        # (the owner, 5 December 2026: a new Barracks is repaired. Built
+        # with the enemy about, it may stand damaged: one repair order now,
+        # as the first Barracks had when it came down, and one more each
+        # time the enemy has been at it: new_barracks_watch)
+        st.barracks_new, st.barracks_enemy, st.repaired = True, None, 0
+        if jobs is not None and "Barracks repair" in jobs.by_name:
+            jobs.start(jobs.by_name["Barracks repair"], "the Barracks rebuilt")
+    other, why = REVIVES.get(kind, (None, None))
+    b = st.rebuild.get(other)
+    if b is not None and b.stage == "given up" and b.why == why:
+        revive(c, other, b, f"the {kind} rebuilt")
 
 
 def revive(c, kind, r, why):
@@ -7951,6 +8337,7 @@ def revive(c, kind, r, why):
     stands: the allies told, its job given another go."""
     io, st = c.io, c.st
     st.rebuild[kind] = Rebuild(kind, r.where)
+    st.rebuild[kind].asked_factory = r.asked_factory or "Factory" in why
     st.to_say.append(f"Norway: rebuilding our {kind}.")
     io.log(f"norway: rebuild: the {kind} is tried again ({why})")
     jobs = st.jobs
@@ -8018,7 +8405,9 @@ def _rb_money(c, kind, r):
     if r.part != "tower" and not places:
         r.due_at, r.next = None, io.now() + ENEMY_WAIT
         say_once(io, r, "enemy", f"norway: rebuild: the enemy holds where the "
-                 f"{kind} stood: it waits")
+                 f"{kind} " + ("is to be built" if kind == "Factory" else "stood")
+                 + (", and the places at home" if kind == "Starport" else "")
+                 + ": it waits")
         return
     walk = START_SLACK + (walk_time(places[0]) if places else 0.0)
     tax = next_tax(game)
@@ -8046,6 +8435,11 @@ def _rb_money(c, kind, r):
     if result == "placed":
         r.late = False
         r.stage, r.spot, r.scv = "walk", spot, i
+        r.home = kind == "Starport" and port_at_home(c, spot)
+        if r.home:
+            say_once(io, r, ("home", spot), "norway: rebuild: the enemy holds "
+                     "Murmansk, or the last Starport stood at home: the new one is "
+                     "built at home, and builds its own Control Tower")
         r.money_before, r.placed_at = money, io.now()
         r.walk_until = io.now() + walk_time(spot) + START_SLACK
         st.scv_busy[i] = r.walk_until + REBUILD[kind]["build"]
@@ -8087,10 +8481,20 @@ def _rb_money(c, kind, r):
         io.log(f"norway: rebuild: the {kind} cannot be picked from the menu "
                f"({r.not_allowed} of {NOT_ALLOWED_READS})")
         if r.not_allowed >= NOT_ALLOWED_READS:
-            if kind == "Starport":
+            if kind == "Starport" and not r.asked_factory and factory_row(st):
+                # (the owner, 5 December 2026: a lost Factory is rebuilt.
+                # The Starport waits for it; asked once for each Starport,
+                # so that a button still refused with a new Factory
+                # standing does not buy Factory after Factory)
+                r.asked_factory, r.not_allowed = True, 0
                 st.factory_lost = True
-            give_up(c, kind, r, {"Starport": "no Factory",
-                                 "Barracks": "no Command Center"}.get(kind, "not allowed"))
+                io.log("norway: rebuild: the Starport's button is refused: our Factory "
+                       "is gone. The Starport waits for a new one")
+                return
+            if kind == "Starport" and not r.asked_factory:
+                st.factory_lost = True  # (no row rebuilds it: as it was before)
+            give_up(c, kind, r, "its button refused with a new Factory standing"
+                    if r.asked_factory else NO_NEED.get(kind, "not allowed"))
         else:
             r.next = io.now() + 5
     else:
@@ -8179,6 +8583,8 @@ def _rb_built(c, kind, r):
     io, st = c.io, c.st
     if r.part == "tower":
         return _rb_tower_built(c, kind, r)
+    if r.finish_due:
+        return _rb_finish(c, kind, r)
     catch_up(io)
     clear_modes(io)
     if units_by_key(io, st, "rebuilt") is None:
@@ -8197,16 +8603,9 @@ def _rb_built(c, kind, r):
         site_seen(st, kind, "build", r.spot, io.now() + REBUILD[kind]["build"],
                   unfinished=live.placing_shown(pic))
         r.looks += 1
-        io.log(f"norway: rebuild: the {kind} is still being built ({r.looks} of "
-               f"{BUILT_LOOKS} looks); let go by a key, never Esc")
-        if r.looks >= BUILT_LOOKS:
-            io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} "
-                   f"is left as it is, unfinished: no other SCV is sent to finish "
-                   f"it, it is never cancelled, and while it is there every Esc is "
-                   f"checked and nothing on it is taken for men")
-            return give_up(c, kind, r, "left unfinished")
-        r.next = io.now() + BUILT_AGAIN
-        return
+        io.log(f"norway: rebuild: the {kind} is still being built (look {r.looks}); "
+               f"let go by a key, never Esc")
+        return _rb_unfinished(c, kind, r)
     # the click showed nothing new (a unit in front took it, or the game
     # answered later than the read waited): the building may be selected
     # all the same, so it is let go by a key before anything else
@@ -8244,6 +8643,91 @@ def _rb_built(c, kind, r):
     r.stage, r.due_at = "money", None
 
 
+def _rb_unfinished(c, kind, r):
+    """Found unfinished past its build time (only Cancel on its card), and
+    let go already. At FINISH_LOOKS such looks running building has
+    stopped (its SCV dead, or taken off it): another SCV is sent to finish
+    it (finish_building). While that one has time (its walk, and a whole
+    build time: how much was built is not known) it is only looked at,
+    every FINISH_AGAIN. After FINISH_TRIES SCVs sent in vain, or with no
+    SCV to send at BUILT_LOOKS askings, it is given up and said; it is
+    never cancelled, and its site stays guarded (site_over)."""
+    io, st = c.io, c.st
+    if r.finish_until is not None and io.now() < r.finish_until:
+        r.next = io.now() + FINISH_AGAIN
+        return
+    if r.looks < FINISH_LOOKS:
+        r.next = io.now() + BUILT_AGAIN
+        return
+    if r.finishes >= FINISH_TRIES or r.finish_asks >= BUILT_LOOKS:
+        io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} "
+               f"is left as it is, unfinished ({r.finishes} SCVs sent to finish it, "
+               f"asked {r.finish_asks} times): it is never cancelled, and while it "
+               f"is there every Esc is checked and nothing on it is taken for men")
+        return give_up(c, kind, r, "left unfinished")
+    r.finish_due, r.next = True, io.now()   # (at its next turn: a look and a
+                                            # sending in one turn is a long one)
+
+
+def _rb_finish(c, kind, r):
+    """The turn after a look that found building stopped: an SCV sent to
+    finish it. None sent: looked at again, and asked again after."""
+    io = c.io
+    r.finish_due = False
+    r.finish_asks += 1
+    result = finish_building(c, kind, r)
+    if result != "sent":
+        io.log(f"norway: rebuild: no SCV sent to finish the {kind} ({result}; asked "
+               f"{r.finish_asks} of {BUILT_LOOKS} times)")
+        r.next = io.now() + BUILT_AGAIN
+
+
+def finish_building(c, kind, r):
+    """Another SCV sent to finish a building that has stopped: the SCV
+    free the longest (not the one that built it, if there is another),
+    selected alone by its key and seen alone (scv_alone, each read taken
+    once the game has answered), the view on the building, and one
+    right-click on its place: its middle first, then the other points the
+    looks click (a unit of ours in front takes a click: the SCV would
+    follow it). The building is not selected: nothing here can cancel it.
+    Whether the SCV took up the work cannot be read off its card (no
+    picture held shows an SCV at work); it is told by the building, at the
+    looks that follow. "sent", "wait" (none free, or the one picked not
+    seen alone), "no-scv" (its key showed none) or "off-view"."""
+    io, st = c.io, c.st
+    now = io.now()
+    n = max(1, min(st.scv_count, len(st.scv_busy)))
+    free = [k for k in range(n) if st.scv_busy[k] <= now]
+    free = [k for k in free if k != r.scv] or free
+    if not free:
+        return "wait"
+    i = min(free, key=lambda k: st.scv_busy[k])
+    catch_up(io)
+    clear_modes(io)
+    shown = scv_alone(io, st, i, "finish")
+    if not shown:
+        return "no-scv" if shown == 0 else "wait"
+    dx, dy = BUILT_CLICKS[r.finishes % len(BUILT_CLICKS)]
+    view = look(io, *r.spot)
+    x, y = on_view(r.spot[0] + dx, r.spot[1] + dy, view)
+    if not in_free_area(x, y):
+        return "off-view"
+    io.click(x, y, button="right")
+    build = REBUILD[kind]["build"]
+    r.finishes += 1
+    r.finish_until = io.now() + walk_time(r.spot) + build + BUILT_SLACK
+    r.next = io.now() + FINISH_AGAIN
+    if i < len(st.scv_busy):
+        st.scv_busy[i] = r.finish_until     # (given no other work meanwhile)
+    r.scv = i
+    site_seen(st, kind, "build", r.spot, r.finish_until, unfinished=True)
+    io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} has "
+           f"stopped ({r.looks} looks past its build time showed only Cancel): SCV "
+           f"{i % shown + 1} of {shown} on key {SCV_KEY} right-clicked onto it to finish it "
+           f"({r.finishes} of {FINISH_TRIES}); looked at every {FINISH_AGAIN} s")
+    return "sent"
+
+
 def _rb_stands(c, kind, r):
     """The new building stands, and is selected. The Barracks: let go, its
     rally set again by the marines. The Command Center: two SCVs, then
@@ -8254,6 +8738,17 @@ def _rb_stands(c, kind, r):
     io, st = c.io, c.st
     io.log(f"norway: rebuild: the new {kind} stands by {r.spot[0]:.0f}, {r.spot[1]:.0f}")
     site_stands(st, kind, "build")
+    if kind == "Starport" and r.home:
+        # (built at home: it does not lift for Murmansk's tower. On its key,
+        # let go by a key of ours, and its own tower next: C, 500, as the
+        # one that finds no tower at Murmansk builds its own)
+        io.combo("ctrl", KEYS["Starport"])
+        io.sleep(0.05)
+        units_instead(io, st, "rebuilt")
+        r.back = True
+        io.log(f"norway: rebuild: the new Starport stands at home, on key "
+               f"{KEYS['Starport']}; a Control Tower next")
+        return _rb_tower_next(io, st, r)
     if kind == "Starport":
         st.at["Starport"] = r.spot
         io.combo("ctrl", KEYS["Starport"])  # (nothing else is ever on its key)
@@ -8278,7 +8773,8 @@ def _rb_stands(c, kind, r):
                                                             # of ours shows units)
         return
     units_instead(io, st, "rebuilt")    # (an Esc with it selected cancels a marine)
-    st.barracks_rally = False
+    if kind == "Barracks":
+        st.barracks_rally = False
     rebuilt(c, kind, r)
 
 
@@ -8616,7 +9112,9 @@ def _rebuild_done(kind):
 # there: the job "Oslo drop"), and his Battleships there with none of our
 # allies' (nobody walks and nobody flies there: Norway keeps out). With
 # none of his Battleships seen, the men walk as they did, and the Dropships
-# loaded by then drop at Oslo too, once for the attack.
+# loaded by then drop at Oslo too, once for the attack (the owner, 5
+# December 2026, asked whether they should drop there or keep to Russia's
+# words: "Should drop there").
 OSLO = "Oslo 1000"
 OSLO_LOOK_EVERY = 4            # seconds between looks at Oslo while it is attacked
 OSLO_LOOK_WAIT = 0.1           # seconds after the view is moved there before the
@@ -8627,10 +9125,26 @@ OSLO_SHIPS_KEEP = 12           # seconds one of his Battleships seen there is
                                # believed after the look that saw it (the eye
                                # misses a moving one in two looks of six)
 OSLO_ALLIES = 3                # of our allies' units seen there at a look: they
-                               # are in the fight (one or two may be misread)
+                               # are in the fight (one or two may be misread).
+                               # Planes count: the eyes cannot tell the UK's
+                               # Spitfires from men, and the map sends twelve to
+                               # Oslo with Germany's landing (the owner, 5
+                               # December 2026: "Yes they count as allies")
 OSLO_ALLIES_KEEP = 12          # seconds they are believed after the look that saw them
 OSLO_FILL_MOST = 60            # seconds the Dropships are filled for Oslo; then
                                # those full by then go
+RECALL_BOXES = DEFEND_BOXES    # boxes of men in one turn of the call back, at
+                               # most: as many as the defence sends in a turn
+RECALL_REST = 12               # seconds the men at Oslo are not looked for again
+                               # after a call that could send none of them (the
+                               # Vultures at their mines, a man alone): three
+                               # looks; a man who walks in meanwhile is under
+                               # his guns that much longer (a proposal)
+RECALL_BODIES = 4              # bodies of ours on the way called back, at most,
+                               # the nearest to Oslo first: the defence sends
+                               # one lot from the field and one from the keys
+                               # every 6 s, and each look there is a second or
+                               # two of the hands' time (a proposal)
 
 
 def oslo_over(st):
@@ -8638,10 +9152,17 @@ def oslo_over(st):
     or has not begun): the last look, when the last was taken and how many
     in this attack, when his Battleships and when our allies' units were
     last seen there, since when the Dropships are filled for Oslo, whether
-    they were sent there in this attack, and the words last written."""
+    they were sent there in this attack, the words last written, and the
+    ally's word last said to go first."""
     st.oslo_look, st.oslo_looked, st.oslo_looks = None, -1e9, 0
     st.oslo_ships_at = st.oslo_allies_at = -1e9
     st.oslo_fill_from, st.oslo_sent, st.oslo_said = None, False, None
+    st.oslo_word = None
+    # (the call back of the men sent to Oslo: the defence's turn whose men
+    # were called, the bodies on the way still to call, how many of ours a
+    # look at Oslo saw and when, and the look whose men were called)
+    st.recall_for, st.recall_bodies, st.recall_oslo_last = None, None, False
+    st.oslo_ours, st.oslo_ours_at, st.recall_oslo_at = 0, -1e9, -1e9
 
 
 def oslo_area(mapdata):
@@ -8679,8 +9200,20 @@ def oslo_words(st, now):
         "his Battleships and none of our allies"
 
 
+def word_waiting(st, now):
+    """An ally's word to go that still stands (ALLY_WORDS), not lapsed. It
+    goes before a drop at Oslo (the owner, 5 December 2026, asked whether
+    Russia's word should go first while the Dropships are filled for
+    Oslo: "Russia word should go first"). Not Oslo's own word, and not a
+    drop made again ("again": no ally gave it; it waits while they are
+    filled for Oslo and is set aside when they go there, as it was
+    built)."""
+    go = st.go
+    return go is not None and go[2] in ALLY_WORDS and now - go[1] <= GO_STALE
+
+
 def oslo_filling(st, now):
-    """The Dropships are being filled for Oslo (any other word waits)."""
+    """The Dropships are being filled for Oslo (a drop made again waits)."""
     return oslo_attacked(st) and st.oslo_fill_from is not None and \
         not st.oslo_sent and all(oslo_believed(st, now))
 
@@ -8706,12 +9239,151 @@ def _oslo_look(c):
             st.oslo_ships_at = zone.at
         if zone.brown + zone.teal >= OSLO_ALLIES:
             st.oslo_allies_at = zone.at
+        if recall_wanted(st, io.now()) and not st.oslo_sent:
+            # (men of ours among them: called back, the job "Oslo recall")
+            st.oslo_ours = len(our_men(st, zone.pic, zone.view))
+            st.oslo_ours_at = zone.at
     words = oslo_words(st, io.now())
     if words != st.oslo_said:
         st.oslo_said = words
         io.log("norway: Oslo looked at: "
                + (zone_words(zone) if zone is not None else "no picture showed it")
                + f"; believed there: {words}")
+
+
+def recall_wanted(st, now):
+    """His Battleships are believed at Oslo and the defence has sent men
+    there in this attack: they are called back (the owner, 5 December
+    2026, asked whether men already walking to Oslo should be called back
+    when Battlecruisers are first seen there: "Yes."). The defence looks
+    at Oslo before it sends anyone, so with his Battleships there from the
+    start nobody was sent and nothing is called."""
+    return oslo_attacked(st) and st.defend_at > -1e9 and oslo_believed(st, now)[0]
+
+
+def oslo_men_seen(st):
+    """A look at Oslo has seen men of ours there since they were last
+    called back. Not once the Dropships were sent to Oslo in this attack:
+    the men they put down fight there with our allies, and cannot be told
+    from those who walked."""
+    return not st.oslo_sent and st.oslo_ours > 0 and st.oslo_ours_at > st.recall_oslo_at
+
+
+def _oslo_recall_due(c):
+    """Something of the call back is still to do: the keys' men, the men
+    at the field and the bodies on the way, once for each time the
+    defence has sent men; and the men of ours a look at Oslo has seen
+    there (oslo_men_seen)."""
+    st = c.st
+    if not recall_wanted(st, c.io.now()):
+        return False
+    return st.recall_for != st.defend_at or st.recall_bodies is None or \
+        bool(st.recall_bodies) or oslo_men_seen(st)
+
+
+def call_back(io, st, x, y, label="recall"):
+    """The men of ours seen at a tile point sent back to the field in
+    Finland, as call_men sends those found standing elsewhere: a look
+    there, a picture that shows that view, a box only round men seen,
+    each box cut down to those who can board (every small picture named:
+    take_boarders), and a right-click on the field on the minimap, a
+    plain move. RECALL_BOXES boxes at most. (how many were sent, how many
+    of ours were seen, what the boxes held, whether more boxes were left
+    undrawn); None if no picture showed the place or a window of the
+    game's lay over it."""
+    clear_modes(io)
+    view = look(io, x, y)
+    for _ in range(DROP_LOOK_TRIES):    # (the game moves the view a little late:
+        pic = io.shot(label, keep=False)    # as zone_look has it)
+        shown = live.view_shown(pic) if pic is not None else None
+        if shown is not None and abs(shown[0] - view[0]) <= VIEW_SLACK and \
+                abs(shown[1] - view[1]) <= VIEW_SLACK:
+            break
+        io.sleep(0.1)
+    else:
+        return None                     # (never a box on a picture of somewhere else)
+    if window_closed(io, pic, st):
+        return None
+    men = our_men(st, pic, view)
+    boxes = boxes_for(men)
+    sent, held_all = 0, []
+    for k, box in enumerate(boxes[:RECALL_BOXES]):
+        if k and cut_here(io, st):
+            break                       # (a cut point: between two boxes)
+        count, held = take_boarders(io, alone=False, pic=boxed(io, box))
+        held_all.append(held)
+        if count:
+            io.click(*live.mm_point(*HOME_FIELD), button="right")
+            io.sleep(0.05)
+            sent += count
+    clear_modes(io)
+    return sent, len(men), held_all, len(boxes) > len(held_all)
+
+
+def _oslo_recall(c):
+    """The men sent to Oslo called back to the field in Finland, his
+    Battleships being there (recall_wanted). One short thing a turn.
+    First the army keys that show men, a plain move to the field (a key
+    that shows none is not ordered, as the defence has it). Then the men
+    seen at the field itself (those the defence sent last have not left
+    its view yet). Then, by turns, the men of ours a look at Oslo has
+    seen there, under his guns (again at each later look that sees
+    some), and the bodies of ours the minimap shows away from the field,
+    walking ones too, the nearest to Oslo first: each looked at, and its
+    men boxed where they are seen (call_back). The men of the field sent
+    by the defence are on no key: they are found by eye only."""
+    io, st = c.io, c.st
+    mapdata = c.mapdata or trial.load_map()
+    point, _ = oslo_area(mapdata)
+    if st.recall_for != st.defend_at:
+        st.recall_for, st.recall_bodies = st.defend_at, None
+        clear_modes(io)
+        men = keys = 0
+        ordered = panel_of(io.shot("count", keep=False))
+        for key in st.army_keys:
+            n, panel = men_on_key(io, key, ordered)
+            if not n:
+                continue
+            io.click(*live.mm_point(*HOME_FIELD), button="right")
+            io.sleep(0.05)
+            men, keys, ordered = men + n, keys + 1, panel
+        io.log(f"norway: his Battleships at Oslo: the men sent there are called back "
+               f"to the field: {men} men on {keys} of the {len(st.army_keys)} army keys")
+        return
+    first = st.recall_bodies is None
+    if first:
+        # (the field, then the bodies away from it as the minimap shows
+        # them now, those who walk too: one picture)
+        places = men_places(c.watch, c.picture, st) or []
+        far = [(x, y) for x, y, n in places
+               if abs(x - HOME_FIELD[0]) > CALL_NEAR or abs(y - HOME_FIELD[1]) > CALL_NEAR]
+        far.sort(key=lambda p: (p[0] - point[0]) ** 2 + (p[1] - point[1]) ** 2)
+        st.recall_bodies = [tuple(LOAD_VIEW)] + far[:RECALL_BODIES]
+    # (the field first: its men leave its view in seconds. Then Oslo and
+    # the bodies on the way by turns, so that neither waits for the other)
+    at_oslo = not first and oslo_men_seen(st) and \
+        (not st.recall_bodies or not st.recall_oslo_last)
+    st.recall_oslo_last = at_oslo
+    if at_oslo:
+        (x, y), where = point, "Oslo"
+    elif st.recall_bodies:
+        x, y = st.recall_bodies.pop(0)
+        where = "the field" if (x, y) == tuple(LOAD_VIEW) else f"{x:.0f}, {y:.0f}"
+    else:
+        return
+    done = call_back(io, st, x, y)
+    if at_oslo and (done is None or not done[3]):
+        # (until a later look sees some there; where none could be sent,
+        # Vultures at their mines or a man alone, not for a while)
+        st.recall_oslo_at = st.oslo_ours_at if done is not None and done[0] else \
+            io.now() + RECALL_REST
+    if done is None:
+        io.log(f"norway: no picture showed {where}: nobody called back from there")
+    elif done[0]:
+        io.log(f"norway: {done[0]} men seen at {where} called back to the field")
+    else:
+        io.log(f"norway: at {where}: {done[1]} of ours seen, none who can board "
+               f"({'; '.join(done[2]) or 'no box drawn'}): left there")
 
 
 def _oslo_drop_due(c):
@@ -8721,19 +9393,26 @@ def _oslo_drop_due(c):
     Battleships are there and none of our allies': the loading's turn, as
     if Oslo were not attacked (the owner: "Norway would continue normal
     plan"). With none of his Battleships seen, and none sent there yet:
-    they go with whoever is aboard (a word already waiting goes first, as
-    it did)."""
+    they go with whoever is aboard. An ally's word that stands goes first
+    in every case (word_waiting): once it can be obeyed this job gives
+    way to the drop cycle, which sends them where the word says with what
+    is loaded, as a word comes before any other work on the Dropships
+    (_at_home_due); until then they are filled, and not sent to Oslo."""
     st = c.st
     if not (st.extras and st.cycle == "home" and oslo_attacked(st) and st.oslo_looks
             and st.drop_key is not None and st.drop_count):
         return False
-    ships, allies = oslo_believed(st, c.io.now())
+    now = c.io.now()
+    ships, allies = oslo_believed(st, now)
     if ships and not allies:
         return _at_home_due(c)
     if st.oslo_sent:
         return False
     if ships:
-        return True
+        # (an ally's word that can be obeyed now: the drop cycle's turn,
+        # once this job has said that the word goes first)
+        return not (word_waiting(st, now) and go_ready(c.io, st)) or \
+            st.oslo_word is not st.go
     return (st.go is None or st.go[2] == "oslo") and \
         bool(st.sent_full or st.drop_full or st.men_aboard)
 
@@ -8746,7 +9425,12 @@ def _oslo_drop(c):
     then the word to go to Oslo, obeyed at once (the drop's reflexes then
     turn it home if our allies there are gone). While his Battleships are
     there alone, the loading's turn only. With none of his Battleships
-    seen, the word at once, with whoever is aboard."""
+    seen, the word at once, with whoever is aboard. An ally's word that
+    stands is never set aside for Oslo (the owner, 5 December 2026:
+    "Russia word should go first"): while it waits for its time the
+    filling goes on and no word for Oslo is given; the Dropships then go
+    where it says with what is loaded; and when they are home again, the
+    enemy still at Oslo, Oslo is taken up again, filled afresh."""
     io, st = c.io, c.st
     now = io.now()
     ships, allies = oslo_believed(st, now)
@@ -8754,14 +9438,27 @@ def _oslo_drop(c):
     if ships and not allies:
         _at_home(c)                     # (Norway keeps out of Oslo: its plan goes on)
         return
+    if st.oslo_fill_from is not None and st.oslo_fill_from < st.home_at:
+        # (they have flown and come home since the filling began: a word
+        # went first. The filling for Oslo, and its time, begin afresh)
+        st.oslo_fill_from = None
+        io.log("norway: the Dropships are home from the word that went first: "
+               "Oslo is taken up again")
     if ships:
         if st.oslo_fill_from is None:
             st.oslo_fill_from = now
             io.log(f"norway: his Battleships at Oslo and our allies there: the "
                    f"Dropships are filled for Oslo ({loaded} of {st.drop_count} full)")
+        word = st.go if word_waiting(st, now) else None
+        if word is not None and st.oslo_word is not word:
+            st.oslo_word = word         # (said once a word)
+            io.log(f"norway: the word for {word[0]} ({word[2]}) goes first: the "
+                   f"Dropships go there with what is loaded, and to Oslo after")
+        if word is not None and go_ready(io, st):
+            return                      # (the drop cycle sends them, in this pass)
         full = loaded >= st.drop_count
-        if not full and not (now - st.oslo_fill_from >= OSLO_FILL_MOST and
-                             (loaded or st.men_aboard)):
+        if word is not None or (not full and not (
+                now - st.oslo_fill_from >= OSLO_FILL_MOST and (loaded or st.men_aboard))):
             _at_home(c)
             return
         why = "every Dropship full" if full else \
@@ -8769,6 +9466,7 @@ def _oslo_drop(c):
     else:
         why = f"none of his Battleships seen there; {loaded} of {st.drop_count} full"
     if st.go is not None and st.go[2] != "oslo":
+        # (a drop made again, or a word that lapsed while they were filled)
         io.log(f"norway: the word for {st.go[0]} ({st.go[2]}) is set aside")
     st.go, st.oslo_sent = (OSLO, now, "oslo"), True
     io.log(f"norway: the Dropships go to Oslo ({why})")
@@ -8902,7 +9600,9 @@ GONE_HOLD = 12.0               # seconds over which every look must have shown n
 GONE_LOOKS = 3                 # our colour there, and at least so many looks: the
                                # game's bars on the minimap (the frame closing in on a
                                # place) hide a standing building for a picture or two,
-                               # a few times 2.6 s apart (the bench, 5 December 2026)
+                               # a few times 2.6 s apart (the bench, 5 December 2026).
+                               # A real loss is so noticed 12 s later (the owner, 5
+                               # December 2026: "Acceptable")
 
 
 def run(io, mapdata=None, general=None, save_lessons=None, ears=None):

@@ -698,8 +698,9 @@ to 47: 15 dogfights, 996 pictures):
   reads turrets and bunkers on the screen yet). Damage that does not
   kill counted against us, shields too, so 3 Scouts did not stay to
   kill a lone marine (0.8). Since the owner's answer of 4 December
-  ("Shield should never count") only the hurt to the hull counts, and
-  they do (12).
+  ("Shield should never count") only the hurt to the hull counted, and
+  they do (12); since the answer of 5 December ("No hull damage should
+  not count") only what dies counts.
 Norway's drop signs fired on none of the three drops held.
 
 Norway's drops, by the owner's rule above (docs/norway-notes.md, 4
@@ -722,16 +723,18 @@ answers after step 7", below): the values, the fire's 0.8, the 1.2 and
 1.0, the bunker as manned, and for the drops the seat as a marine, the
 men landing at once, the 12 tiles and the 90 s, all kept; shields no
 longer counted as lost; and no man counted from a minimap dot (a man to
-a pixel goes, step 7b). Still open: whether the hull's hurt counts; an
-eye for turrets and bunkers on the screen, and for his Dragoons and
-Heavy MG Infantry; while the fleet rests (nothing near), looks are 1.5
-s apart.
+a pixel goes, step 7b). Whether the hull's hurt counts was answered on
+5 December: it does not ("The owner's answers after step 7b", below).
+Still open: an eye for turrets and bunkers on the screen, and for his
+Dragoons and Heavy MG Infantry; while the fleet rests (nothing near),
+looks are 1.5 s apart.
 
 ## The owner's answers after step 7 (4 December 2026)
 
 Asked when step 7 was built; the owner's words are quoted. What follows
 from them is step 7b (the order of the work, below). The owner answered
-every check; only whether hull damage counts (17) waits for a word.
+every check; whether hull damage counts (17) waited for a word, which
+came on 5 December 2026: it does not.
 
 Norway, home attacked:
 1. "If Norway notices that Red Battlecruisers are in Oslo, fully load
@@ -795,7 +798,8 @@ The trade (`bot/trade.py`: Russia's air and Norway's drops):
     count either if that makes it easier for the AI to calculate and
     respond quicker)." Shields are no longer counted as lost. Counting
     hull damage costs no time (the fight's estimate takes about 4 ms
-    either way), so it stays counted until the owner says otherwise.
+    either way), so it stayed counted until the owner said otherwise,
+    on 5 December 2026: "No hull damage should not count."
 
 ### Step 7b: the order of the work
 
@@ -806,7 +810,10 @@ Each part with its tests, the bench, and a build:
    off). On the bench only Russia's trade lines change, by a tenth or
    so, and one "the trade against us" goes: 3 Scouts on a lone marine
    (trial 47, 11:56), now worth staying for. Norway's drops do not
-   change (marines and Dropships have no shields).
+   change (marines and Dropships have no shields). Since 5 December
+   2026 the hull's hurt is no loss either (the owner's answer 1 after
+   step 7b, below): only what dies counts, `lost_share` and `HULL_LOST`
+   are gone.
 2. Norway: twelve Dropships; Russia's word goes with what is loaded;
    the catch-all acts; the confirmed rows marked so in the table. Done
    (docs/norway-notes.md, 4 December 2026): twelve and never more, the
@@ -844,6 +851,8 @@ Each part with its tests, the bench, and a build:
    drop, turns home with the men aboard before landing when fewer than
    three are seen there and 7 tiles on toward the city, on two looks
    running. Landed men are not picked up. The numbers are proposals.
+   Since 5 December 2026 a drop an ally orders ("@N drop") turns home
+   the same way (the owner's answer 2 after step 7b, below).
 4. Oslo with Germany's Battleships (1): the camera at Oslo, his
    Battleships and the allies' troops read on the screen, and the
    drop at Oslo.
@@ -857,6 +866,10 @@ Each part with its tests, the bench, and a build:
    out of Oslo and its plan goes on. None: the men walk and the loaded
    Dropships drop at Oslo too. Two rows of the table; the numbers are
    proposals.
+   Since 5 December 2026 an ally's word to go heard meanwhile goes
+   first, also while the Dropships are filled, and Oslo is taken up
+   again when they are home (the owner's answer 6 after step 7b,
+   below).
 5. A lost Barracks, Command Center or Starport rebuilt (11): what the
    map needs for each is checked first (money, a place, an SCV, and
    for the Starport whether a Factory must stand).
@@ -893,6 +906,89 @@ Each part with its tests, the bench, and a build:
    built is guarded for as long as it is there; a held Esc is always
    followed by a let-go; a black picture lets no Esc through. A test
    of random inputs is kept.
+
+### The owner's answers after step 7b (5 December 2026)
+
+Eleven questions were put after step 7b; the owner answered them all.
+Each with what was done is in docs/norway-notes.md, "The owner's
+answers, 5 December 2026" (brought up to date as each is built). In
+short:
+1. Hull damage does not count in the trade: built (only what dies is a
+   loss, both countries).
+2. An "@N drop" also turns home when the attack there has gone: yes.
+   Built: an ordered drop is watched as one for Russia's word is
+   (Russia's men at the drop point, seen there at this drop and then
+   gone).
+3. At Oslo the UK's planes count as allies: confirmed as built.
+4. Men already walking to Oslo are called back when Battlecruisers are
+   first seen there: yes. Built: the job "Oslo recall", started by the
+   two rows of his Battleships at Oslo: the army keys by a move, the
+   men of the field (on no key) where they are seen, at the field, at
+   Oslo and on the way.
+5. With no Battlecruisers at Oslo the loaded Dropships drop there:
+   confirmed as built.
+6. Russia's word goes first while the Dropships are filled for Oslo.
+   Built: an ally's word (Russia's, or an "@N drop") is not set aside;
+   the Dropships go where it says with what is loaded, and Oslo is
+   taken up again when they are home. A drop made again still waits
+   for Oslo. Found on the way and corrected: Dropships filled at home,
+   or left there full when the others flew, were taken for a drop that
+   had not unloaded, and flew back to the last city.
+7. With the enemy at Murmansk the new Starport is built at home with
+   its own tower: yes. Built: by the camp, west of the Barracks'
+   places there; not lifted; its own Control Tower (C, 500) by the
+   steps the rebuild had for a Starport that finds no tower.
+8. A lost Factory is rebuilt, and a new Barracks repaired: yes. The
+   Factory: built. Its loss is known only by the game refusing the
+   Starport's button when a Starport is to be rebuilt (it floats over
+   Shetland on no key); the Starport then waits, a new row "the
+   Factory lost" has an SCV build one beside the SCVs, and the
+   Starport follows. The Barracks repaired: built without seeing
+   damage (nothing reads a building's): a rebuilt Barracks gets one
+   repair order when it stands, and one more each time the board has
+   seen the enemy by it and he is gone.
+9. At a tax the rebuild takes the money before marines and Dropships,
+   also while the enemy is at home: confirmed as built.
+10. A building left half-built is finished by another SCV: yes.
+    Built for the rebuild's buildings: only Cancel on its card at two
+    looks past its build time is the sign; an SCV selected alone is
+    right-clicked onto its place (the building is never selected for
+    it); two SCVs at most, then given up and said as before.
+11. The 12 s and three looks before a building is named gone:
+    acceptable; confirmed as built.
+
+The table: the three rebuild rows are confirmed, and the new row for
+a lost Factory. A twelfth question, about the numbers of the drop
+zone, Oslo and the rebuild, is not answered: they stay proposals.
+
+### The owner's answers of 11 December 2026
+
+Six more, about the retake of Finland and the chat (docs/norway-notes.md,
+"The owner's answers, 11 December 2026").
+
+- Confirmed as built: 24 men and a count every 20 s for going again
+  (the row "Finland not taken again" is no longer a proposal; no row
+  is); the 25 s after "gone east" counted from when the line was
+  written; an ally's order cutting short the work at home.
+- Nothing to build: with Finland not taken, Norway does nothing with
+  its Starport and Dropships.
+- Built: the men made while a retake runs follow in groups (the job
+  "Finland followed"). A dozen or more seen at the gathering places
+  north of the forming point, counted every 20 s, are boxed and each
+  box ordered along the retake's way; a group is given its 40 s in the
+  failure test and none is sent in a retake's last 40 s
+  (`FOLLOW_GROUP`, `FOLLOW_LOOK_EVERY`, `FOLLOW_LAST`, proposals).
+  Untried live (docs/norway-notes.md, "The owner's answers, 11 December
+  2026", C).
+- **A later step: Norway's air.** Asked whether the fighters should go
+  with a retake, the owner said no: Norway "needs to control its air
+  similar to Russia. Its air has its own priorities and tasks." So the
+  fighters stay out of the ground's gatherings, and Norway's air is to
+  be controlled as Russia's is (docs/air-overhaul-plan.md: knowing
+  where the fleet is, fighting without throwing it away, short turns
+  of its own, knowing what shoots air), as jobs of its own under the
+  chooser. What its priorities and tasks are for Norway is still to be
+  asked of the owner; nothing of it is built or begun.
 
 ## Phase 4: Russia on the same pieces
 

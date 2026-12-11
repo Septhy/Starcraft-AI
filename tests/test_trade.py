@@ -57,24 +57,25 @@ def test_the_owner_s_examples():
     assert fight({"scout": 12}, {"battlecruiser": 4}, ["battlecruiser"])[0] > 2
 
 
-def test_shields_are_never_a_loss(monkeypatch):
-    """The owner, 4 December 2026: "Shield should never count". Three
-    Scouts on a lone marine: its shots land on their shields, which grow
-    back, so the fight is worth taking (0.8 while shields counted, and
-    the Scouts left it alone). The hull's hurt is still a loss, as it is
-    not mended; without HULL_LOST only what dies is."""
+def test_only_what_dies_is_a_loss():
+    """The owner, 4 December 2026: "Shield should never count"; 5 December:
+    "No hull damage should not count". Three Scouts on a lone marine: its
+    shots land on their shields, so the fight is worth taking (0.8 while
+    shields counted, and the Scouts left it alone). Five Scouts on two of
+    his fighters: they kill both and none of ours dies, though one comes
+    out with its hull hurt; that hurt was 0.79 of a Scout while the hull
+    counted (a trade of 3.8), and is nothing now."""
     r, res = fight({"scout": 3}, {"marine": 1}, ["marine"])
     assert r > 1.2 and res["lost"]["theirs"] == {"marine": 1} and res["lost"]["ours"] == {}
-    scout = {"kind": "scout", "full": 260.0, "hp": 230.0}     # 30 off its 40 shields
-    assert trade.lost_share(scout) == 0.0
-    scout["hp"] = 165.0                 # 95 off: 40 on the shields, 55 on the hull
-    assert abs(trade.lost_share(scout) - 55 / 220) < 1e-9
-    scout["hp"] = 0.0
-    assert trade.lost_share(scout) == 1.0
-    monkeypatch.setattr(trade, "HULL_LOST", False)
-    assert trade.lost_share(dict(scout, hp=165.0)) == 0.0 and trade.lost_share(scout) == 1.0
-    # the large fights are decided by what dies, as before
     M = "messerschmitt"
+    r, res = fight({"scout": 5}, {M: 2}, [M])
+    assert res["lost"] == {"ours": {}, "theirs": {M: 2}}
+    assert res["ours"] == 0 and res["theirs"] == 3.0 and r == 99.0
+    # a fight in which ours die is reckoned by the dead alone: three
+    # Scouts for four of his fighters, the two that live not counted
+    r, res = fight({"scout": 5}, {M: 4}, [M])
+    assert res["lost"]["ours"] == {"scout": 3} and res["ours"] == 3.0 and r == 2.0
+    # the large fights are decided by what dies, as before
     assert fight({"scout": 5}, {M: 10}, [M])[0] < 0.5
 
 
@@ -103,9 +104,21 @@ def test_the_past_games_lessons():
 
 
 def test_buildings_shoot_but_are_not_shot_unless_named():
-    # under two turrets with nothing else: Scouts lost, nothing gained
-    r = trade.engage({"scout": 4}, {"turret": 2}, ["scout"])
-    assert r["lost"]["theirs"] == {} and r["ours"] > 0 and trade.ratio(r) == 0.0
+    # under four turrets with nothing else: a Scout lost as they pull
+    # out, nothing gained
+    r = trade.engage({"scout": 4}, {"turret": 4}, ["scout"])
+    assert r["lost"] == {"ours": {"scout": 1}, "theirs": {}} and trade.ratio(r) == 0.0
+    # under two, none dies in the two seconds of pulling out, and the hurt
+    # is no loss (the owner, 5 December 2026): nothing lost either way, an
+    # even trade, where it was a trade of nothing while the hull counted.
+    # So it takes three guns with nothing else there to turn Scouts away
+    for guns in ({"turret": 1}, {"turret": 2}, {"bunker": 2}, {"bunker": 1, "turret": 1}):
+        r = trade.engage({"scout": 4}, guns, ["scout"])
+        assert r["lost"] == {"ours": {}, "theirs": {}} and r["ours"] == 0, guns
+        assert trade.ratio(r) == 1.0, guns
+    for guns in ({"turret": 3}, {"bunker": 2, "turret": 1}):
+        r = trade.engage({"scout": 4}, guns, ["scout"])
+        assert r["lost"]["ours"] == {"scout": 1} and trade.ratio(r) == 0.0, guns
     r = trade.engage({"scout": 4}, {"battlecruiser": 1, "turret": 2}, ["battlecruiser"])
     assert "turret" not in r["lost"]["theirs"]
     # a bunker named as the target is shot
@@ -123,6 +136,10 @@ def test_what_cannot_be_seen_makes_the_trade_worse():
     # nothing seen at all, and Scouts lost to something: a trade of nothing
     r = trade.engage({"scout": 8}, {}, (), unseen=150.0)
     assert r["ours"] > 0 and trade.ratio(r) == 0.0
+    # (only where a Scout would die in the two seconds of pulling out:
+    # 130 damage a second or more. Less is hurt alone, which is no loss)
+    r = trade.engage({"scout": 8}, {}, (), unseen=87.0)
+    assert r["ours"] == 0 and trade.ratio(r) == 1.0
 
 
 def test_the_fight_in_words():

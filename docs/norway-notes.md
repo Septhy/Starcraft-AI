@@ -1839,8 +1839,9 @@ Dropships should not come back and pick up".
       reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the drop point and 0 7 tiles on toward Berlin 1000, on 2 looks running (16 were seen there at this drop); the Dropships turn home with the men aboard
 
   Only before the men are put down: landed men are not picked up
-  again. A drop made for an ally's order ("@N drop") is not turned home
-  so; whether it should be is a question for the owner.
+  again. A drop made for an ally's order ("@N drop") was not turned
+  home so; the owner answered on 5 December 2026 that it should be, and
+  it is ("The owner's answers, 5 December 2026", 2).
 - **The minimap still notices**, as allowed: where Russia's front is
   (the drop point), where to wait out of his reach (12 tiles from every
   one of his units' pixels), whether his bunkers stand, and whether
@@ -2146,8 +2147,10 @@ Dropships for Oslo.
     Dropship on the key is full, or 60 s have gone with some full;
     then they go to Oslo at once, to its middle (and under a
     Battlecruiser if the drop zone's first look sees one there, the
-    drop zone's own rule). Another word (Russia's "gone east") waits
-    while they are filled and is then set aside. The allies read
+    drop zone's own rule). Another word (Russia's "gone east") waited
+    while they were filled and was then set aside; since the owner's
+    answer of 5 December 2026 an ally's word goes first (below, "The
+    owner's answers", 6). The allies read
     "Norway: Battlecruisers at Oslo; our Dropships come full."
   - *Germany's Battleships at Oslo, none of our allies there*: the
     defence is held and no Dropship flies to Oslo; the loading goes
@@ -2170,7 +2173,8 @@ Dropships for Oslo.
 
 Tested in the simulated game: Battlecruisers and the UK's units at
 Oslo (nobody walks, the Dropships filled while the loading otherwise
-waits, all twelve to Oslo, Russia's word heard meanwhile set aside);
+waits, all twelve to Oslo; Russia's word heard meanwhile was set
+aside then, and goes first now);
 Battlecruisers alone (nobody walks or flies, the loading goes on);
 Battlecruisers alone and then the UK's units (filled within two
 looks); the Battlecruisers gone (the men walk, the loaded drop at
@@ -2235,7 +2239,9 @@ review, below).
   a lost Command Center is being rebuilt, and one given up for want of
   a Command Center is tried again once a new one stands. A lost Factory
   is not rebuilt (the owner named three buildings), so the Starport is
-  then given up, and that is said.
+  then given up, and that is said. (Since the owner's answers of 5
+  December 2026 it is rebuilt, and the Starport waits for it: answer 8
+  in "The owner's answers, 5 December 2026" below.)
 - **One at a time, in the owner's order.** One building is placed at a
   time (its start is told by the minerals): the Barracks, the Starport,
   then the Command Center; the Command Center first when the Barracks
@@ -2256,7 +2262,9 @@ review, below).
   (looked at again every 10 s), the Barracks is built at the camp's
   spots (where it lands when Finland is not taken), the Command Center
   beside where the SCVs wait, and the Starport waits: only by
-  Murmansk's tower can it take one. Our men standing where the Barracks
+  Murmansk's tower can it take one. (Since the owner's answers of 5
+  December 2026 it is built at home and builds its own tower: answer 7
+  below.) Our men standing where the Barracks
   goes step aside first, as for its landing; never within 10 tiles of a
   building being built, where a box could take its SCV, or the building
   alone (a box with no unit in it selects a building: trials 24 and
@@ -3130,6 +3138,9 @@ recordings and blanked of chat and names.
 8. At each failed retake the confirmed row says "Finland not taken.
    Regrouping at Kiruna." again: with the go's line, two lines a try.
 9. Russia's boxes within 2 to 3 pixels of the right edge (above).
+
+(The owner answered 1, 2, 3 and 7 on 11 December 2026: "The owner's
+answers, 11 December 2026", below.)
 10. `clear_camp` and `boxes_for` can still draw a box that a panel
     corner has cut off its men, and mark the ground "not men" (the
     gathering no longer draws such a box).
@@ -3583,3 +3594,743 @@ on Windows now runs the new test files too (`tests/test_chat.py`,
 `tests/test_team.py`, `tests/test_edge.py`,
 `tests/test_norway_trial72.py`, `tests/test_norway_merge72.py`).
 
+
+## The owner's answers, 5 December 2026
+
+Eleven questions were put to the owner after step 7b (the notes above
+of 4 and 5 December). The owner answered all eleven on 5 December; the
+questions and the answers are quoted word for word. A twelfth question,
+about the numbers of the drop zone, Oslo and the rebuild, is not
+answered: those numbers stay proposals. Nothing built for these
+answers has been played live. This section is brought up to date as
+each answer is built, one commit an answer; what is not built yet says
+so.
+
+### 1. Hull damage does not count in the trade
+
+"Should hull damage count in the trade? It counts now." The owner: "No
+hull damage should not count."
+
+**Built** (`bot/trade.py`, both countries). What either side loses in a
+trade is what of it dies, and nothing else: `engage` sums the dead
+(`lost_share` and `HULL_LOST` are gone). Until now the hurt to the hull
+of ours that lived was a loss, as a share of the hull. What that
+changes, by the estimate's own numbers (the old in brackets):
+
+- A fight in which ours kill and none of ours dies is 99, whatever the
+  hurt: 5 Scouts on two of his fighters (3.8), 8 Scouts on a lone
+  Battleship (9.9), 3 Scouts on a lone marine (12.2).
+- A fight in which some of ours die is reckoned by the dead alone, a
+  little bolder: 5 Scouts on 4 of his fighters 2.0 (1.7); 8 Scouts on a
+  Battleship with a marine, a bunker and a turret beside it 1.7 (1.3).
+  Fights lost stay lost: 5 Scouts on 10 of his fighters 0.3 (0.3).
+- **His guns with nothing else there.** When ours have nothing to
+  shoot, the estimate plays only the two seconds of pulling out
+  (`trade.LEAVE`). Under one or two of his turrets or bunkers no Scout
+  dies in them, so nothing is lost and the trade is even (1.0), where
+  it was a trade of nothing (0.0). Russia's "the trade against us" (it
+  fires under 1.0) therefore no longer turns the fleet away from one or
+  two guns: it takes three (a Scout dies as they pull out). A hop
+  toward such a place is still not made (to go in takes 1.2), and the
+  spots the fleet is sent to are moved off the guns as before. One
+  turret with a man of his beside it is a fight worth taking now (the
+  man dies, no Scout does: 99, where it was 0.5 and the fleet went
+  back out of the turret's reach).
+- The same for losses that nothing seen explains (Russia's "an unseen
+  enemy is reckoned with"): with nothing of his seen, under 130 damage
+  a second no Scout dies in the two seconds, and the trade is even
+  where it was a trade of nothing.
+- Norway's drops: a landing's trade counts our dead, not the wounded:
+  16 men on 12 of his 2.4 (2.0). The 1.2 and the 1.0 are as they were.
+
+Tests: `tests/test_trade.py` (`test_only_what_dies_is_a_loss`, in place
+of the test of the hull's share; in
+`test_buildings_shoot_but_are_not_shot_unless_named` one and two guns
+are an even trade and three cost a Scout; in
+`test_what_cannot_be_seen_makes_the_trade_worse` the unseen fire under
+130 a second), `tests/test_fleet.py`
+(`test_turrets_by_the_fleet_that_would_cost_a_scout_are_a_trade_against_us`
+and `test_a_turret_by_the_fleet_that_costs_no_scout_is_no_trade_against_us`:
+the test that one turret by the fleet turns it away is rewritten, since
+it no longer does), `tests/test_bench.py`
+(`test_turrets_that_would_cost_a_scout_are_found_and_hidden_ones_are_not`:
+the same for the bench's probe of a recorded dogfight).
+
+**Kept on the merge (11 December 2026): the step back from guns with
+nothing to shoot.** The bench over Russia's games showed what the two
+points above about his guns and unseen fire would do: thirteen looks in
+four games where the fleet stood under a lone bunker or turret with
+nothing of his to shoot (trial 48 at 2:03 among them) no longer turned
+it away, and an even trade is stayed in, so the fleet would have stood
+there until Scouts did die. That is not a trade taken, it is fire taken
+for nothing. So Russia's reflex "the trade against us" also fires when
+the fleet is shot at and the fight would kill nothing on either side
+(`shot_at_for_nothing` in `bot/trial.py`; said in the log as "shot at
+with nothing to gain"), and the fleet steps back as it did before. The
+trade itself counts no hull: every fight in which something of his dies
+is judged by the dead alone, as the owner said. Tests:
+`test_a_gun_by_the_fleet_with_nothing_to_shoot_is_stepped_back_from`
+(`tests/test_fleet.py`) and the bench's probe in `tests/test_bench.py`.
+Russia's test of trial 48 that his men alone are left to the old count
+now says twelve marines where it said six (twelve Scouts lose none to
+six).
+
+A question for the owner: is that right, or should Scouts that are only
+shot at (his guns, nothing of his to shoot) stay where they are?
+
+### 2. An "@N drop" also turns home when the attack there has gone
+
+"Should an "@N drop" also turn home when the attack there has gone? Now
+only drops for Russia's "gone east" do." The owner: "Yes."
+
+**Built** (`bot/norway.py`: `ATTACK_WATCHED`, read by the reflex
+"Russia's attack at the drop point gone" in `drop_reflexes`). A drop an
+ally orders is put behind Russia's front as a drop for Russia's word is
+(`drop_point`), and is now watched the same way: where three or more of
+Russia's men were seen at the drop point at this drop, and fewer than
+three are seen there and 7 tiles on toward the city on two looks
+running, the Dropships turn home at once with the men aboard, before
+any is put down. They are not sent again for that order. A drop made
+again for an order (the Dropships came home still loaded) is watched as
+the order's was. Nothing else of the reflex changed: the look beside
+the drop point where the minimap shows Russia's men, the front that has
+only moved on, and a drop where none of Russia's men were ever seen
+(it goes on) are as they were. The numbers (three men, 7 tiles, two
+looks) are the proposals of step 7b.3.
+
+Tests (`tests/test_norway.py`, the simulated game):
+`test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone`
+(turned home with nobody put down and not made again; the front moved
+on; a drop made again for an order);
+`test_russia_s_attack_moved_on_or_never_there_does_not_turn_a_drop_home`
+no longer says that an ordered drop is left alone, and shows that one
+with none of Russia's men ever seen there goes on.
+
+It is Russia's men that are watched, for an order too, whoever gave
+it. A question for the owner: when the UK orders a drop and only the
+UK's men attack there, should their leaving turn the drop home as
+well? (The eyes read the UK's teal, planes and men alike.)
+
+### 3. At Oslo the UK's planes count as allies
+
+"At Oslo, do the UK's planes count as allies? The eyes cannot tell
+Spitfires from men, and the map sends twelve to Oslo at about 7:21
+every game." The owner: "Yes they count as allies."
+
+**Confirmed as built**; nothing changed in play. The look at Oslo
+counts our allies' units in the place's box by their colour (Russia's
+brown, the UK's teal: `_oslo_look`, `zone.brown + zone.teal`), three or
+more are "our allies there" (`OSLO_ALLIES`), and a plane counts as a
+man does. Written into the row "Germany's Battleships at Oslo, our
+allies there" and beside `OSLO_ALLIES`. The three units, the 12 s and
+the 4 s are still proposals (question 12).
+
+### 4. Men walking to Oslo are called back when Battlecruisers are seen
+
+"Should men already walking to Oslo be called back when Battlecruisers
+are first seen there? Now they are not." The owner: "Yes."
+
+**Built.** The two rows of his Battleships at Oslo (with our allies
+there, and with none) now start a job "Oslo recall" beside holding the
+defence. It has work when his Battleships are believed at Oslo and the
+defence has sent men in this attack (`recall_wanted`; the defence
+looks at Oslo before it sends anyone, so with his Battleships there
+from the start nobody was sent and nothing is called). One short thing
+a turn (`_oslo_recall`, `call_back`):
+
+1. The army keys that show men: a plain move to the field in Finland
+   (a key that shows none is not ordered, as the defence has it). In
+   the simulated game 1 s after the look that saw his Battleships.
+2. The men seen at the field itself: those the defence sent last have
+   not left its view yet.
+3. By turns: the men of ours a look at Oslo has seen there (the look
+   counts them, `st.oslo_ours`; again at each later look that still
+   sees some), and the bodies of ours the minimap shows away from the
+   field, walking ones too, the four nearest to Oslo (`men_places`
+   with one picture; `RECALL_BODIES`).
+
+The men of the field are on no key (the defence boxes them where they
+stand), so they are found by eye only: a look at the place, a picture
+that shows that view (the minimap's view box; no box on a picture of
+somewhere else), a box only round men seen, every small picture named
+and only those who can board sent (`take_boarders`: no fighter, no
+Vulture at its mines, no SCV, nothing unknown), and a right-click on
+the field on the minimap. Four boxes a turn at most (`RECALL_BOXES`).
+A call at Oslo that could send nobody rests 12 s (`RECALL_REST`).
+
+What it does not do:
+
+- Once the Dropships have been sent to Oslo in this attack, the men
+  seen at Oslo are left: those the Dropships put down fight there with
+  our allies and cannot be told from those who walked. The keys and
+  the bodies on the way are still called.
+- A drop already flying to Oslo (walk and drop, begun before his
+  Battleships were seen) is not turned home by this; the drop's own
+  reflexes decide, as before.
+- Men strung out along the way in bodies too small for the minimap to
+  show as one (`MEN_PIXELS`) are caught only when a look at Oslo sees
+  them there.
+- The bodies on the way are taken from one picture, when his
+  Battleships are first seen; a body called back is not looked at
+  again.
+
+The numbers (four boxes, four bodies, 12 s) are proposals. Tested in
+the simulated game: none of his Battleships at first, the men walk;
+two are seen: no attack order after, the keys' 24 men moved to the
+field within 2 s, the field looked at, the men at Oslo called within
+6 s and a body on the way (eight men at 121, 44) too, only marines
+sent, and nobody called from Oslo once they have left; the men at Oslo
+left alone once the Dropships have dropped there; no box on a picture
+of somewhere else. Not played live.
+
+For the owner: (a) after Norway's Dropships have dropped at Oslo and
+his Battleships come with none of our allies, should the men on the
+ground there be called back too? Now they are left. (b) Should a drop
+already on its way to Oslo be turned home when his Battleships are
+first seen (to be filled first)? Now it flies on.
+
+### 5. With no Battlecruisers at Oslo the loaded Dropships drop there
+
+"With no Battlecruisers at Oslo, should the loaded Dropships drop there
+(as built) or keep to Russia's words?" The owner: "Should drop there."
+
+**Confirmed as built**; nothing changed in play. With the enemy at our
+buildings by Oslo, Oslo looked at once and none of his Battleships
+believed there, the Dropships go to Oslo with whoever is aboard, once
+in the attack (`_oslo_drop_due`, `_oslo_drop`). Written into the answer
+"Oslo drop" of the row "home attacked". (Which goes first when Russia's
+word is waiting is answer 6.)
+
+### 6. Russia's word goes first
+
+"While the Dropships are filled for Oslo, Russia's "gone east" is set
+aside. Should Russia's word go first?" The owner: "Russia word should
+go first."
+
+**Built.** An ally's word to go (`ALLY_WORDS`: Russia's "gone east" and
+"gone balks", and an "@N drop <city>") is no longer held back or set
+aside while the Dropships are filled for Oslo (`word_waiting`,
+`_oslo_drop_due`, `_oslo_drop`, `cycle_step`):
+
+- While the word waits for its time (Russia's goes 25 s after its line
+  was written, so that its hit is on its way) the filling goes on, and
+  no word for Oslo is given, also if every Dropship is full by then.
+  The log says once "the word for Berlin 1000 (gone east) goes first:
+  the Dropships go there with what is loaded, and to Oslo after".
+- At its time the drop cycle sends them where the word says with what
+  is loaded, as step 7b.2 has it; an order goes at once, and the
+  Dropships still being filled stay at the field.
+- Home again, the enemy still at our buildings by Oslo and his
+  Battleships and our allies still believed there: "the Dropships are
+  home from the word that went first: Oslo is taken up again". They
+  are filled afresh (the 60 s count from then) and drop at Oslo, once
+  in the attack as before.
+- With none of his Battleships seen (walk and drop) a waiting word
+  went first already, and still does.
+
+A drop made again (the Dropships came home still loaded) is no ally's
+word: it waits while they are filled for Oslo and is set aside when
+they go there, as it was built ("the drop made again for Berlin 1000
+waits: the Dropships are filled for Oslo"). An order that waits for
+four Dropships (the row "the Dropships did not come back") holds Oslo
+back with it until it lapses, 150 s after it was written; with fewer
+than four on the key Oslo is little helped either way.
+
+Tested in the simulated game: "gone east" heard while they are filled
+(no word for Oslo though all twelve are full 20 s before its time, the
+twelve fly for Berlin 25 to 33 s after the word, home again Oslo is
+taken up, filled afresh with the men made meanwhile, twelve drop at
+Oslo); an order while they are filled (off within 5 s with the nine
+or so that are loaded, Oslo taken up again; three that came home with
+their men are a drop made again, which waits and is set aside for
+Oslo).
+
+For the owner: a drop for Russia's word that came home still loaded,
+while his Battleships are at Oslo: made again first, or Oslo first?
+Built: Oslo first, as it was.
+
+#### Found on the way: Dropships filled at home taken for a drop that did not unload
+
+The rule of trial 70 (two Dropships found full within 40 s of a
+homecoming: the drop did not unload, and is made again once) counted
+every Dropship found full in that time. Two kinds were counted that
+had not come home loaded:
+
+- those that men were sent into after the homecoming: men walk in in
+  2.5 s and a Dropship is read again after that, so with men waiting
+  at the field two are full well inside the 40 s;
+- those that stayed at the field when the full ones flew (an order
+  goes at once with what is loaded), the men sent into them before
+  then aboard.
+
+Either way whatever was full flew back to the city of the last word,
+with no word from an ally: in the simulated game six to eleven
+Dropships, about 15 s after the homecoming. It was found when a drop
+that had unloaded was first loaded again in the simulated game (the
+World's Dropships could not be loaded a second time until now: its
+unload did not free their seats). No game held shows it: the three
+homecomings held are older than the rule, and one of them is the drop
+that had not unloaded.
+
+Now only a Dropship that flew, and that nobody was sent into since it
+came home, is counted (`st.home_given`: the tiles of those that stood
+at the field with room when the others flew, and of those given men
+within the 40 s; a Dropship is known again by its tile, within 0.7 of
+a tile, as the loading knows it). What this can miss: a Dropship that
+came home loaded and came to rest within 0.7 tiles of one of those. Two
+are needed, and a drop that did not unload brings most home loaded.
+Tested in the simulated game: an order obeyed with eight of twelve, the
+four that stayed full, forty men waiting at the homecoming: nine or
+more found full within 40 s, none counted, no drop made again; and
+three that came home with their men, while men are sent into the
+others beside them: counted, and the drop made again.
+
+Seen in the same work, and left as it is: the count of the Dropships'
+key (`gather_dropships`) is read a fixed 0.2 s after its key, not once
+the panel shows the key. In the simulated game with the screen 0.2 s
+late it once read the one Dropship picked alone a moment before as the
+whole key ("1 Dropships out", and the row "the Dropships did not come
+back" believed). No game held shows a count that dips and comes back
+(ten games, about forty counts), so the wait seems to be enough in the
+game; the new long tests run with the screen 0.15 s late for this
+reason.
+
+### 7. With the enemy at Murmansk the new Starport is built at home
+
+"With the enemy at Murmansk the new Starport waits. Should it be built
+at home with its own tower (500 more)?" The owner: "Yes."
+
+**Built.**
+
+- **Where** (`rebuild_places`, `STARPORT_HOME`). While the board sees
+  the enemy where the Starport stood by Murmansk, the new one is built
+  by the camp: three places west of the three the Barracks takes there
+  when Finland is not taken (`BARRACKS_HOME`), each with the two tiles
+  on its right left free for the Control Tower, all within one view.
+  Only with the enemy at those places too does it wait, as before.
+- **Its own tower** (`_rb_stands`, `port_at_home`). A Starport built
+  away from Murmansk is put on key 7 when it stands and is not lifted:
+  it does not go for Murmansk's tower. It is let go by a key of ours
+  and builds a Control Tower where it stands (C, 500 minerals, when the
+  money allows), by the steps the rebuild already had for a Starport
+  that finds no tower at Murmansk (`_rb_tower_next`, `_rb_tower_order`,
+  `_rb_tower_built`): its key read once the panel shows what it holds,
+  C, let go at once by a key (an Esc would cancel the tower), the price
+  seen taken, and its key read again when the tower's time is past
+  (the Starport's own buttons, not only Cancel: the tower stands).
+  Then it is ours again, said, and Dropships are ordered from it; its
+  rally point is the loading field, as the first one's.
+- **Lost again**, it is built where it stood, at home, as every
+  building is, and builds its tower again.
+- The money is as for the other rebuilds: the Starport's 800 at once or
+  from the next tax, and the tower's 500 again when it is there (the
+  marines may have spent it meanwhile: then from the next tax, with
+  the first call).
+
+Tests (the simulated game): the enemy at Murmansk, the Starport built
+by the camp, never lifted, C once after it stands and let go at once by
+a number key, the tower standing, said, two Dropships ordered; the
+places by the camp clear of the Barracks' places and of each other with
+their towers; the enemy at Murmansk and at every place at home (it
+waits, said once), then one place free (built there); a Starport built
+at home and lost, built there again with its tower.
+
+Untried live, and not sure:
+
+- No picture held shows the SCV's V menu, the Starport's own card or
+  its Control Tower button. All of it is read by what the code could
+  already tell: the V menu as "a building's card, neither Move nor
+  empty nor the B menu"; the Starport on key 7 as "a building's
+  buttons" (down), "Move" (in the air) or "only Cancel" (building its
+  tower); the tower's start by the 500 gone from the minerals. C is
+  the game's key for the Control Tower.
+- Whether the places by the camp are free ground, with room for the
+  tower, is not known: chosen off the map's numbers. A red footprint
+  is passed over for the next spot. If the Starport stands where the
+  tower has no room, the 500 is never taken, the tower is tried three
+  times and the Starport given up and said ("never started"); it is
+  not lifted to another place.
+- A new Starport already built by Murmansk and lifted when the enemy
+  comes there still waits in the air for him to go (as before); it
+  does not come home.
+- This is the rebuilt Starport only. The first Starport, when Finland
+  is not taken, is not landed or built at home (the owner, 11 December
+  2026, answer D: "nothing").
+
+### 8. A lost Factory is rebuilt, and a new Barracks repaired
+
+"Should a lost Factory be rebuilt, and a new Barracks repaired?" The
+owner: "Yes."
+
+#### The Factory rebuilt
+
+**Built.** What it rests on:
+
+- **How its loss is known.** Norway's Factory is lifted in the opening
+  and floats over Shetland for the rest of the game, on no key, with
+  our men under it. A key cannot be read for it, and the minimap's
+  "none of our colour where it stood" cannot be either (our men are
+  there). The one sign held is the game's own: with no Factory the
+  Starport's button on the SCV's V menu is grey, and V, S gives neither
+  a footprint nor the error line (`place_building`'s "not-allowed"),
+  two reads running (`NOT_ALLOWED_READS`). So the loss is noticed only
+  when a Starport is to be rebuilt, which is also the only time Norway
+  wants a Factory. Before this answer the Starport was given up there
+  ("no Factory").
+- **What happens now.** The Starport's rebuild waits (`rebuild_needs`
+  answers "wait"), `st.factory_lost` is set, and the sign
+  `factory_lost` brings the new row "the Factory lost" (standing,
+  confirmed): it sets the Factory lost (`building_lost`), starts the
+  job "Factory rebuild" and tells the allies ("Norway: rebuilding our
+  Factory."). The Factory is in `REBUILD` (V, then F; the map's 800
+  minerals and 94.5 s; it needs a Barracks) and in `REBUILD_ORDER`
+  before the Starport, and goes through the same stages as the others
+  (money at once or from the next tax, an SCV, the price seen taken,
+  looked at only when its build time is past, never selected while it
+  is built). Once it stands (`rebuilt`: "Norway: our Factory is
+  rebuilt.") the Starport is placed.
+- **Where.** The first one cannot be "where it stood" (it was in the
+  air over an island). The new one is built beside where the SCVs wait
+  (`FACTORY_BY_SCVS`: two spots on the other side of the SCVs from the
+  Command Center's, the Dropships' repair spot between them left
+  free), and stays on the ground. While the board sees the enemy at
+  both spots it waits. The spots are chosen off the map's numbers, not
+  off a picture of the ground: a spot the game shows red is passed
+  over (the footprint is read, with the nudges round it), and after
+  three tries with no free ground it is given up and said.
+- **Lost again.** A rebuilt Factory lost again is known the same way,
+  when the next Starport is to be built (each Starport's rebuild asks
+  once); the row comes again, and it is built where the last one
+  stood. The board's minimap test was not given a sixth "is gone"
+  sign for it: nothing but a Starport's rebuild wants a Factory, and
+  that asks the game itself.
+- **What it waits for and what follows it** (`rebuild_needs`,
+  `REVIVES`). A Factory waits while a lost Barracks is being rebuilt;
+  with the Barracks' rebuild given up it is given up too ("no
+  Barracks"), and the Starport after it ("no Factory"). A building
+  rebuilt begins again the rebuild that was given up for want of it:
+  the Command Center the Barracks (as before), the Barracks the
+  Factory, the Factory the Starport.
+- **Not Factory after Factory.** Each Starport asks for a Factory
+  once (`asked_factory`). If its button is still refused with the new
+  Factory standing (a read wrong for another reason, or something else
+  missing), the Starport is given up and said ("its button refused
+  with a new Factory standing"), and no second Factory is bought.
+- **With no row** (the table refused, or the row taken out) the
+  Starport is given up for want of a Factory as before (`factory_row`).
+
+Tests (the simulated game that builds as the game does, the screen
+late): a lost Factory rebuilt and then the Starport, which lands on
+Murmansk's tower; the Factory waiting for a Barracks being rebuilt; a
+rebuilt Factory lost again with the new Starport, built where it stood;
+a Starport still refused with a new Factory (one Factory only); the
+enemy at one spot (the other is used) and at both (it waits, said
+once); with no row for it the old giving up.
+
+Not sure, and to be seen live:
+
+- No picture held shows the SCV's V menu, the Factory's button or its
+  footprint. The V menu is read as before ("a building's card: neither
+  Move, nor empty, nor the B menu"), F is the game's key for the
+  Factory, and the footprint is read as any 4 x 3 one. Untried live,
+  as the whole rebuild is.
+- The sign is sure in one direction only. A grey Starport button means
+  a Factory is missing (the game's rule). But two reads that show
+  neither a footprint nor the error line can also come from a read
+  that failed for another reason; then a Factory is bought that was
+  not needed (800 minerals), once for each Starport.
+- A Factory lost while no Starport is wanted is not noticed, and not
+  rebuilt, until one is. The rebuilt Starport then comes 95 s and 800
+  minerals later than it would with the Factory kept standing.
+- Whether the two spots are free ground is not known.
+
+#### A new Barracks repaired
+
+**Built**, with one thing it cannot do: it does not see damage.
+
+- **What can and cannot be told.** The Dropships' damage is read off
+  the small pictures of their key (green, or yellow and red). A
+  building is selected alone and has no such picture; no picture held
+  shows a damaged building selected, and nothing in the eyes reads
+  one. So "when damaged" is not seen. What the code can tell is that
+  the enemy has been at the Barracks: the board saw him by its place
+  (`enemy_at`: three of his minimap pixels within four tiles, the test
+  the rebuild's places are judged by).
+- **What is done** (`rebuilt`, `new_barracks_watch`,
+  `repair_new_barracks`; the job "Barracks repair"). A rebuilt
+  Barracks gets one repair order as soon as it stands, as the first
+  Barracks had when it came down (it was built with the enemy about,
+  and a building shot at while it is built stands damaged). After
+  that, each time the board has seen the enemy by it and then none for
+  10 s (`NEW_BARRACKS_QUIET`: no SCV is sent into his fire), one SCV is
+  sent again. The job is not done after its order, as the first
+  Barracks' is: it stays to watch for as long as that Barracks stands.
+- **The order.** One SCV, selected alone by its key and seen alone
+  (`scv_alone`, each read taken once the game has answered), the view
+  on the Barracks, R, and a click on the Barracks only once the card
+  shows the order asking for its target (only Cancel). Not while an
+  SCV builds (the SCVs' key is given no order then: `scvs_held`). A
+  repair ordered on a building that is whole is refused by the game;
+  that costs the order's four inputs and nothing else.
+- The Barracks of the opening is repaired as before (one order after
+  it lands, `repair_barracks`), and the play with nothing lost is input
+  for input as it was (the pins).
+
+Tests (the simulated game): a rebuilt Barracks repaired when it
+stands, not while the board sees the enemy by it, again 10 s after he
+is gone, the job still watching; no repair order while the Starport is
+being rebuilt, and one once it stands; the first Barracks one order
+and its job done, whatever the board sees after.
+
+Not sure, and questions for the owner:
+
+- Damage that comes without the board seeing the enemy by the
+  Barracks (a few units, or guns out of the four tiles) is not
+  repaired. Reading a selected building's damage off the screen needs
+  a picture of one: none is held.
+- Should the first Barracks be repaired again after the enemy has
+  been at it, as the new one is? Not built: the owner's answer was
+  about a new Barracks, and it would change the play that the pins
+  hold.
+- Whether the game took the repair is not read.
+
+### 9. At a tax the rebuild takes the money first
+
+"At a tax the rebuild takes the money before marines and Dropships, for
+up to 45 game seconds. Is that right while the enemy is at home?" The
+owner: "Yes."
+
+**Confirmed as built**; nothing changed in play (`rebuild_holds`,
+`TAX_HOLD` = 45). Written into the three rebuild rows and beside
+`TAX_HOLD`.
+
+### 10. A building left half-built is finished by another SCV
+
+"A building left half-built because its SCV died is left as it is.
+Should another SCV finish it?" The owner: "Yes."
+
+**Built**, for the buildings the rebuild builds (Barracks, Factory,
+Starport, Command Center).
+
+- **The sign that building has stopped.** A rebuild's building is
+  looked at when its build time is past (`_rb_built`: our units by a
+  key, one click on its place, the card read once the game has
+  answered). Only Cancel on the card means it is not finished. Two such
+  looks running (`FINISH_LOOKS`: 6 s and 16 s past the time it would
+  stand) are taken for building stopped.
+- **How sure.** The time it would stand is counted from the moment the
+  price was seen taken from the minerals, which is the moment the SCV
+  began, to within a turn; the build times are the map's own. A
+  building whose SCV is at work stands by then, so only Cancel 16 s
+  later is a strong sign. It is not certain in two cases: the start
+  could not be told from the minerals (then the time is counted from
+  the end of the SCV's reckoned walk, and an SCV that came later than
+  that is still building), and a game running slower than Fastest. In
+  both the SCV sent finds the building's own SCV at work and does
+  nothing to it (in the game it walks up to it): the cost is that
+  SCV's walk. The sign does not tell a dead SCV from one taken off its
+  building by another order; the answer is the same for both.
+  What the sign cannot see: a building whose SCV died on its way is
+  not "half-built" (the price was never taken: that is "did not
+  start", and it is placed again, as before).
+- **What is done** (`_rb_unfinished`, `_rb_finish`,
+  `finish_building`). At the turn after the second look: the SCV free
+  the longest, not the one that built it if there is another, is
+  selected alone by key 9 and seen alone (`scv_alone`, each read taken
+  once the game has answered); the view is put on the building; one
+  right-click on its place. The building is not selected for this and
+  no key is pressed with it selected: the guard against cancelling
+  (the NoCancel wrapper, `st.sites`) is as it was, and the looks are
+  the ones the rebuild made before. The SCV is given no other work
+  until it could have finished (`st.scv_busy`; the SCVs' key is given
+  no repair order while the site is kept).
+- **Told by the building, not by the SCV.** No picture held shows an
+  SCV at work, so whether it took up the work is not read off its
+  card. The building is looked at every `FINISH_AGAIN` (20 s) until it
+  stands. Still only Cancel a whole build time after the SCV could
+  have got there (how much was built is not known), a second SCV is
+  sent, its right-click a little off the first (a unit of ours in
+  front takes a click, and the SCV would follow it): `FINISH_TRIES` =
+  2. After that, or with no SCV to send at six askings, it is given up
+  and said ("left unfinished") as before; it is never cancelled, and
+  its site stays guarded for as long as it is there.
+
+Tests (the simulated game, where an SCV right-clicked on a halted
+building takes it up when it gets there, and a killed SCV leaves its
+key): the SCV killed 15 s into the building, the other one sent after
+two looks, the Barracks stands and is said; the SCV taken off it by an
+order, the other of two picked alone; a building only late (one SCV
+sent, no harm); both SCVs dead (given up, said, never cancelled, still
+guarded); the SCV sent killed on its way (a second one sent, by a
+click a little off). The fuzz against cancelling passes unchanged.
+
+Not done, and not sure:
+
+- The supply depots of the opening are not watched this way (they are
+  not the rebuild's; nothing looks at them after they are placed).
+- The Starport's Control Tower is built by the Starport, not by an
+  SCV: nothing to send.
+- Untried live, as the whole rebuild is. That a right-click of an SCV
+  on our unfinished building takes up the work is the game's rule; it
+  has not been seen in a recording held.
+- The numbers (`FINISH_LOOKS` 2, `FINISH_TRIES` 2, `FINISH_AGAIN` 20 s)
+  are proposals.
+
+### 11. Twelve seconds and three looks before a building is named gone
+
+"Are the 12 s and three looks before a building is named gone
+acceptable? A real loss is noticed 12 s later." The owner:
+"Acceptable".
+
+**Confirmed as built**; nothing changed in play (`GONE_HOLD` = 12 s,
+`GONE_LOOKS` = 3, in the board's "is gone" tests). Written into the
+three rebuild rows and beside `GONE_HOLD`.
+
+### The table of answers
+
+The rows "the Starport lost", "the Barracks lost" and "the Command
+Center lost" are confirmed (`"proposed": false`): the owner's rule of 4
+December that a lost Barracks, Command Center or Starport is rebuilt,
+with the answers above to what was asked about it as built. The row
+"the Factory lost" is new and confirmed too (answer 8); where the
+Factory is built and its numbers are proposals. "Finland not taken
+again" (trial 72) was the one row still a proposal; it is confirmed
+since the answers of 11 December 2026 (below), and the log now says
+"0 of them proposed answers not yet confirmed by the owner".
+Each confirmed row says which of its numbers are proposals still (the
+three tries, the waits and looks while a building is built; at Oslo
+the three units, the 12 s, the 4 s and the 60 s): the owner was not
+asked about them one by one, and question 12 is open.
+
+## The owner's answers, 11 December 2026
+
+Six more questions, about the retake of Finland and the chat as they
+were built after trials 72 and 73 (the sections above). The questions
+as put, each with the owner's answer word for word, and what was done.
+
+### A. The fighters and a retake of Finland
+
+"Should the fighters go with a retake of Finland? Now they stay at the
+camp." The owner: "No - it needs to control its air similar to Russia.
+Its air has its own priorities and tasks."
+
+**Not built, and nothing changed.** The fighters do not go with a
+retake: the gathering keeps only those who fight on the ground, as
+before. What the answer asks for is larger than a retake: Norway's air
+controlled as Russia's is (docs/air-overhaul-plan.md), with its own
+priorities and tasks. That is a later step, written into
+docs/adaptive-plan.md ("The owner's answers of 11 December 2026"). What
+Norway's air is to do (its priorities and tasks) is still to be asked
+of the owner.
+
+### B. Twenty-four men and a count every 20 s
+
+"Are 24 men and a count every 20 s right for going again?" The owner:
+"Yes."
+
+**Confirmed as built**; nothing changed in play. `AGAIN_ENOUGH` (24)
+and `AGAIN_LOOK_EVERY` (20 s) are no longer proposals, and the row
+"Finland not taken again" of the table is confirmed (`"proposed":
+false`). The row says which numbers stay proposals, not having been
+asked about: the sign's (few of ours left, `FINLAND_FEW`; the 40 s
+before that counts, `AGAIN_FEW_AFTER`; the 150 s a retake is given,
+`AGAIN_MOST`) and the gathering's own (`AGAIN_LOOKS` three looks at a
+place, `GATHER_BOXES` twelve boxes a look, `MINES_PICK_MOST` the 60 s
+it waits for the mines' job).
+
+### C. Men made while a retake runs follow in groups
+
+"While a retake is running, should marines made meanwhile follow in
+groups? Now they wait at Kiruna for the next go." The owner: "Yes."
+
+Built (the job "Finland followed": `_follow_due`, `_follow`,
+`retake_running`, `camp_busy` in `bot/norway.py`).
+
+- While a retake runs (one has set off, Finland is not cleared, and the
+  job "Finland" has not ended at the go that retake started), the
+  gathering places north of the forming point are counted by eye every
+  `FOLLOW_LOOK_EVERY` (20 s, the count for going again), as the
+  gathering counts them (`men_standing`). Kiruna and the camp are
+  always looked at, any other place only when the minimap shows ours
+  there.
+- With `FOLLOW_GROUP` (12, what one box takes) or more seen, the men
+  are boxed where they are seen and every box is ordered by itself
+  along the retake's whole way with attack-moves: `gather_army` with
+  `follow=True`, which is the gathering's own boxing, naming of the
+  pictures and `send_way`, with the army's keys, their count and the
+  stage left as they are. Fewer than a dozen wait and are counted
+  again 20 s later. The way is the retake's as it is at that moment
+  (`retake_way`: Germany's buildings that still stand).
+- The boxes a gathering found to hold nobody who fights on the ground
+  (the fighters at the camp) are remembered (`st.gather_left`) and are
+  neither counted nor boxed again by these looks; a new gathering
+  starts that list afresh.
+- The failure test: a group that followed is given its 40 s
+  (`AGAIN_FEW_AFTER`) to walk in before "few of ours" counts again
+  (`st.follow_at` in `finland_not_taken`), and is counted in the fight
+  by the minimap as everyone there is. No group is sent in the
+  retake's last `FOLLOW_LAST` (40 s), so the 150 s a retake is given
+  are kept; those men wait for the next go.
+- The next go: who followed has left the gathering places, so the
+  count for going again sees only who is there, and is due as it was.
+  After a failure nobody is looked for to follow until the next go has
+  set off.
+- Nobody follows the first attack on Finland, and no box is drawn at
+  the camp while the mines' job picks its Vultures and clears the camp
+  (the guards of the gathering, now `camp_busy`).
+
+The three numbers are proposals. Tests, in the simulated game:
+`test_men_made_while_a_retake_runs_follow_it_in_groups_and_its_time_is_kept`,
+`test_a_dozen_men_come_while_a_retake_runs_are_boxed_and_sent_along_its_way`,
+`test_a_group_that_followed_is_given_its_time_and_is_part_of_the_fight`,
+`test_nobody_follows_the_first_attack_or_while_the_mines_job_is_at_the_camp`.
+The pins did not move.
+
+What is not sure:
+
+- Untried live. No recording holds a retake with men arriving behind
+  it that were then sent, so there is no real picture of it.
+- The looks take the screen from the fight for a moment every 20 s
+  (one look for each place), and a group's boxing took about 5 s in the
+  simulated game.
+- Followers are on no key, like the men a gathering orders by their
+  box: the regroup after a failure calls back the army's keys only, so
+  followers still alive in Finland then stay where they are.
+- A man who stands inside a box remembered as the fighters' is not
+  counted until the next go.
+- With Light Tanks or others among them the count by eye can reach
+  twelve with fewer than twelve who fight on the ground: the group
+  that follows is then smaller than a dozen.
+
+### D. The Starport and the Dropships when Finland is not taken
+
+"What should Norway do with its Starport and Dropships when Finland is
+not taken? Now the Starport only lands after Finland is taken." The
+owner: "nothing."
+
+**Nothing built**, as answered. A Starport is not landed, and not
+built at home, merely because Finland is not taken. Answer 7 of 5
+December stands as the owner gave it, and is a different case: a
+Starport that was lost and is being rebuilt, with the enemy at
+Murmansk, is built at home with its own tower.
+
+### E. The 25 s after "gone east"
+
+"Should the 25 s after "gone east" count from when you wrote the
+line?" The owner: "Yes."
+
+**Confirmed as built**; nothing changed in play (`GO_DELAY` = 25 s,
+counted from the look that showed the line; the 150 s after which a
+word lapses count from then too). Written beside `GO_DELAY`.
+
+### F. An ally's order and the work at home
+
+"Should an ally's order cut short what Norway is doing at home?" The
+owner: "Yes."
+
+**Confirmed as built**; nothing changed in play: an ally's order heard
+at one of the cut points of the Dropships' work at home (between two
+Dropships, between two boxes), if it can be obeyed at once, ends that
+turn there (`cut_here`). As noted with it: the mines' turn, the
+Finland attack and the Oslo jobs have no cut point, and a word read
+then is taken in when that turn ends.

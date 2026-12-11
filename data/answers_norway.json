@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\"). A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\") or on 5 December 2026 (docs/norway-notes.md, \"The owner's answers, 5 December 2026\": the lost Starport, Barracks and Command Center rebuilt; the rebuild's money taken first at a tax, also while the enemy is at home; a building named gone after 12 s and three looks; the UK's planes counted among our allies at Oslo; the loaded Dropships dropping at Oslo when none of his Battleships are there). In a confirmed row the numbers the owner was not asked about are proposals still, and the row says which. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
   "situations": [
     {
       "name": "Finland not taken",
@@ -63,7 +63,7 @@
     },
     {
       "name": "Finland not taken again",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "finland_retake_failed",
@@ -73,7 +73,7 @@
         {
           "do": "start",
           "job": "Finland again",
-          "says": "after every failure, not once only (trial 72: after the second failure nothing gathered anybody, and the men at Kiruna, the camp's Light Tanks and the new marines stood idle to the end): the men standing at Kiruna, where the camp's men were sent, the camp, the field and where the map has given Norway men are counted by eye every 20 s, and when 24 or more are seen every one of them is gathered and the army goes again; the allies are told when it goes"
+          "says": "after every failure, not once only (trial 72: after the second failure nothing gathered anybody, and the men at Kiruna, the camp's Light Tanks and the new marines stood idle to the end): the men standing at Kiruna, where the camp's men were sent, the camp, the field and where the map has given Norway men are counted by eye every 20 s, and when 24 or more are seen every one of them is gathered and the army goes again; the allies are told when it goes. The owner confirmed the 24 men and the count every 20 s on 11 December 2026 (\"Yes.\"). Still proposals, not asked about: the sign's numbers (few of ours left, the 40 s before that counts, the 150 s a retake is given) and the gathering's own (three looks at a place, twelve boxes a look, the 60 s it waits for the mines' job)"
         }
       ]
     },
@@ -122,12 +122,12 @@
     },
     {
       "name": "the Starport lost",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "starport_lost",
       "failure_of": "Murmansk",
-      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered, each read looked at until the game had answered (up to 0.7 s) (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone'.",
+      "known_by": "Key 7 (the Starport's) did not show the Starport's buttons three times in a row when Dropships were to be ordered, each read looked at until the game had answered (up to 0.7 s) (a key that holds nothing leaves the old selection shown); or, once landed, the board's 'the Starport is gone' (none of our colour where it stood at every look over 12 s, three at the least). (the owner, 5 December 2026: the 12 s and three looks are acceptable)",
       "answer": [
         {
           "do": "set",
@@ -144,7 +144,7 @@
         {
           "do": "start",
           "job": "Starport rebuild",
-          "says": "an SCV builds a new one (V, then S) where it stood by Murmansk; while the board sees the enemy there it waits. Only while the Factory stands: the game refusing the button twice gives it up, said in chat. The money: at once if it is there, else from the next tax, before marines and Dropships. Once it stands it goes on key 7, is lifted and lands on Murmansk's Control Tower (as the first one took Russia's); with no tower there it lands where it was built and builds one (C, 500). Then Dropships again. Three tries, then given up and said"
+          "says": "an SCV builds a new one (V, then S) where it stood by Murmansk; while the board sees the enemy there it is built at home by the camp instead, where it is not lifted and builds its own Control Tower (C, 500) (the owner, 5 December 2026); only with the enemy at those places too does it wait. It needs a Factory: if the game refuses the button twice the Factory is gone, and the Starport waits while a new one is built (the row \"the Factory lost\"). The money: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds (the owner, 5 December 2026: right also while the enemy is at home). Once it stands it goes on key 7, is lifted and lands on Murmansk's Control Tower (as the first one took Russia's); with no tower there it lands where it was built and builds one (C, 500). Then Dropships again. Three tries, then given up and said. The owner confirmed the rebuild on 5 December 2026; the places at home and its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
         },
         {
           "do": "say",
@@ -154,12 +154,12 @@
     },
     {
       "name": "the Barracks lost",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "barracks_lost",
       "failure_of": "marines",
-      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered, each read looked at until the game had answered (up to 0.7 s); or the board's 'the Barracks is gone' (none of our colour where it stood at every look over 12 s, three at the least).",
+      "known_by": "Landed: a click on its place did not show a building three times in a row when marines were to be ordered, each read looked at until the game had answered (up to 0.7 s); or the board's 'the Barracks is gone' (none of our colour where it stood at every look over 12 s, three at the least). (the owner, 5 December 2026: the 12 s and three looks are acceptable)",
       "answer": [
         {
           "do": "stop",
@@ -183,7 +183,7 @@
         {
           "do": "start",
           "job": "Barracks rebuild",
-          "says": "an SCV builds a new one (B, then B) where it stood; if the board sees the enemy there, by the camp. It waits while a lost Command Center is being rebuilt (one in the air still allows it). The money: at once if it is there, else from the next tax, before marines and Dropships. Once it stands the marines start again (its rally set again). Three tries, then given up and said"
+          "says": "an SCV builds a new one (B, then B) where it stood; if the board sees the enemy there, by the camp. It waits while a lost Command Center is being rebuilt (one in the air still allows it). The money: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds (the owner, 5 December 2026: right also while the enemy is at home). Once it stands the marines start again (its rally set again). Three tries, then given up and said. The owner confirmed the rebuild on 5 December 2026; its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
         },
         {
           "do": "say",
@@ -193,12 +193,12 @@
     },
     {
       "name": "the Command Center lost",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "cc_lost",
       "failure_of": "Command Center landing",
-      "known_by": "Down by Kiruna: the board's 'the Command Center is gone' (none of our colour where it came down at every look over 12 s, three at the least). Nothing clicks or keys it once it is down, so the board is the only sign; while it flies nothing can tell.",
+      "known_by": "Down by Kiruna: the board's 'the Command Center is gone' (none of our colour where it came down at every look over 12 s, three at the least; the owner, 5 December 2026: the 12 s and three looks are acceptable). Nothing clicks or keys it once it is down, so the board is the only sign; while it flies nothing can tell.",
       "answer": [
         {
           "do": "set",
@@ -209,11 +209,36 @@
         {
           "do": "start",
           "job": "Command Center rebuild",
-          "says": "an SCV builds a new one (B, then C) where it stood; if the board sees the enemy there, beside the SCVs. It comes after the Barracks and the Starport, unless the Barracks waits for it or fewer than two SCVs are left. The money as for the others. Once it stands it makes two SCVs, boxed below it onto key 9. Three tries, then given up and said"
+          "says": "an SCV builds a new one (B, then C) where it stood; if the board sees the enemy there, beside the SCVs. It comes after the Barracks and the Starport, unless the Barracks waits for it or fewer than two SCVs are left. The money as for the others (at a tax before marines and Dropships, for up to 45 game seconds; the owner, 5 December 2026: right also while the enemy is at home). Once it stands it makes two SCVs, boxed below it onto key 9. Three tries, then given up and said. The owner confirmed the rebuild on 5 December 2026; its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
         },
         {
           "do": "say",
           "text": "Norway: rebuilding our Command Center."
+        }
+      ]
+    },
+    {
+      "name": "the Factory lost",
+      "proposed": false,
+      "act": true,
+      "kind": "standing",
+      "sign": "factory_lost",
+      "known_by": "The game refused the Starport's button on an SCV's menu twice (neither a footprint nor the game's error line after V, S) when a Starport was to be rebuilt: a Starport needs a Factory. Norway's first Factory floats over Shetland on no key, with our men under it, so nothing else tells that it is gone, and it is noticed only when a Starport is wanted. A Factory rebuilt and lost again is known the same way, at the next Starport.",
+      "answer": [
+        {
+          "do": "set",
+          "what": "lost",
+          "to": "Factory",
+          "says": "a rebuild of it begins; the Starport's rebuild waits for it"
+        },
+        {
+          "do": "start",
+          "job": "Factory rebuild",
+          "says": "an SCV builds a new one (V, then F; 800 minerals, 94.5 s) beside where the SCVs wait; while the board sees the enemy there it waits. It needs a Barracks: it waits while a lost Barracks is being rebuilt. The money as for the other rebuilds: at once if it is there, else from the next tax, before marines and Dropships for up to 45 game seconds. It stays on the ground where it is built. Once it stands the Starport is placed. Three tries, then given up and said, and the Starport with it. The owner confirmed the rebuild on 5 December 2026 (\"Should a lost Factory be rebuilt?\" \"Yes.\"); where it is built and its numbers (three tries, the 45 s, the waits and looks while it is built) are proposals."
+        },
+        {
+          "do": "say",
+          "text": "Norway: rebuilding our Factory."
         }
       ]
     },
@@ -255,7 +280,7 @@
         {
           "do": "start",
           "job": "Oslo drop",
-          "says": "an attack at Oslo: once Oslo is looked at, the Dropships drop at Oslo once in the attack, filled first while his Battleships and our allies' units are there (the row below), or with whoever is aboard when none of his Battleships are seen (the owner: \"Otherwise it can walk and drop\"; a word already waiting goes first); while his Battleships are there alone, the loading goes on (the row below)"
+          "says": "an attack at Oslo: once Oslo is looked at, the Dropships drop at Oslo once in the attack, filled first while his Battleships and our allies' units are there (the row below), or with whoever is aboard when none of his Battleships are seen (the owner: \"Otherwise it can walk and drop\", and on 5 December 2026, asked whether they should drop there or keep to Russia's words: \"Should drop there\"); an ally's word to go (Russia's \"gone east\" or \"gone balks\", an \"@N drop <city>\") goes first in every case, also while the Dropships are filled for Oslo (the owner, 5 December 2026, asked whether Russia's word should go first: \"Russia word should go first\"): they go where it says with what is loaded, and Oslo is taken up again when they are home; while his Battleships are there alone, the loading goes on (the row below)"
         },
         {
           "do": "say",
@@ -270,12 +295,17 @@
       "act": true,
       "kind": "standing",
       "sign": "oslo_ships_allies",
-      "known_by": "The enemy at our buildings by Oslo (home attacked), and the camera's looks at Oslo (every 4 s, in the map's place \"Oslo 1000\") have seen one of Germany's Battlecruisers there in the last 12 s, and 3 or more of our allies' units (Russia's brown, the UK's teal) in the last 12 s. The owner, 4 December 2026: \"If Norway notices that Red Battlecruisers are in Oslo, fully load the drops (however it must make sure teal or brown participate - otherwise don't get involved in defending Oslo).\" The numbers (3 units, 12 s, 4 s, 60 s) are proposals; planes count among the allies' units (the eyes cannot tell them from men; the map sends twelve of the UK's Spitfires to Oslo at 656 game seconds, with Germany's landing there).",
+      "known_by": "The enemy at our buildings by Oslo (home attacked), and the camera's looks at Oslo (every 4 s, in the map's place \"Oslo 1000\") have seen one of Germany's Battlecruisers there in the last 12 s, and 3 or more of our allies' units (Russia's brown, the UK's teal) in the last 12 s. The owner, 4 December 2026: \"If Norway notices that Red Battlecruisers are in Oslo, fully load the drops (however it must make sure teal or brown participate - otherwise don't get involved in defending Oslo).\" The numbers (3 units, 12 s, 4 s, 60 s) are proposals; planes count among the allies' units (the eyes cannot tell them from men; the map sends twelve of the UK's Spitfires to Oslo at 656 game seconds, with Germany's landing there; the owner, 5 December 2026: \"Yes they count as allies\").",
       "answer": [
         {
           "do": "hold",
           "job": "defend home",
-          "says": "nobody walks to Oslo: the men are put into the Dropships instead (men already sent are not called back)"
+          "says": "nobody walks to Oslo: the men are put into the Dropships instead (men already sent are called back: the job \"Oslo recall\")"
+        },
+        {
+          "do": "start",
+          "job": "Oslo recall",
+          "says": "the men already sent to Oslo are called back to the field in Finland (the owner, 5 December 2026, asked whether men already walking to Oslo should be called back when Battlecruisers are first seen there: \"Yes.\"): the army keys by a move, the men of the field, who are on no key, where they are seen on the way and at Oslo. Not the men at Oslo once the Dropships have dropped there in this attack"
         },
         {
           "do": "say",
@@ -295,7 +325,12 @@
         {
           "do": "hold",
           "job": "defend home",
-          "says": "nobody walks to Oslo (men already sent are not called back); the Dropships are not sent there, and the loading goes on as if Oslo were not attacked (the job \"Oslo drop\" gives it its turns): Norway carries on with its plan, and a word to go is obeyed as before"
+          "says": "nobody walks to Oslo (men already sent are called back: the job \"Oslo recall\"); the Dropships are not sent there, and the loading goes on as if Oslo were not attacked (the job \"Oslo drop\" gives it its turns): Norway carries on with its plan, and a word to go is obeyed as before"
+        },
+        {
+          "do": "start",
+          "job": "Oslo recall",
+          "says": "the men already sent to Oslo are called back to the field in Finland (the owner, 5 December 2026, asked whether men already walking to Oslo should be called back when Battlecruisers are first seen there: \"Yes.\"): the army keys by a move, the men of the field, who are on no key, where they are seen on the way and at Oslo. Not the men at Oslo once the Dropships have dropped there in this attack"
         },
         {
           "do": "say",
