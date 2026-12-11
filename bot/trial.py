@@ -4662,8 +4662,9 @@ def steer_fleet(io, watch, mapdata, st, picture):
     Scout round that point, or his aircraft are there and the trade is
     not ours (steer_trade), it holds further back over our army, toward
     the mass. Where his aircraft are over that point and the trade is
-    ours, the fleet is fought there by hand (fight_over_army). Once the hit begins to fade (half its men gone) the fleet
-    is pulled back to its spot to wait for the next hit."""
+    ours, the fleet is fought there by hand (fight_over_army). Once the
+    hit begins to fade (half its men gone) the fleet is pulled back to
+    its spot to wait for the next hit."""
     if st.fleet_task is not None:
         return None                     # with an ally: "@R bring air" has it
     guard = fleet_guard(io, mapdata, st)

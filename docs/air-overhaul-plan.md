@@ -1167,7 +1167,7 @@ passed as ours). The test pictures are saved without subsampling
 2. **After a dogfight ends the fleet gets no order** (cause 3): 34 s
    in hit 1, while the rest of the hit was boxed. Proposed: the
    dogfight's last act is the plain move to its waiting spot behind
-   the army's front, which it already works out.
+   the army's front, which it already works out. Built (below).
 3. **With the army the fleet never gets a dogfight** after the hit's
    first one, and in a Balkan hit not before the army is sent on into
    Serbia: his aircraft over our army are met by plain moves. Now that
@@ -1175,7 +1175,8 @@ passed as ours). The test pictures are saved without subsampling
    with his aircraft in the picture starts the dogfight instead of the
    plain move. For the owner to say: it takes the hands from the
    ground for as long as it lasts. **The owner, 11 December 2026:**
-   "yes the bot should control the fighters to fight them." To build.
+   "yes the bot should control the fighters to fight them." Built
+   (below).
    And asked whether, when the trade is not ours, the fleet should
    wait behind the army (as built: 4 to 16 tiles back) or fly home
    until it is larger: "they should wait behind the army." Confirmed
@@ -1196,6 +1197,95 @@ passed as ours). The test pictures are saved without subsampling
    before the rule (the head and two comments of `bot/trial.py`, one
    log line there, one line of `bot/general.py`). Not changed here;
    for the owner to say.
+
+### Built on the owner's answer (11 December 2026): the fight over the army
+
+**Where it begins.** The steering looks at the middle of our troops
+before it sends the fleet there (`steer_fleet`). Where that picture
+shows aircraft of his and the trade (`steer_trade`) is ours, 1.2 or
+more, the dogfight is begun there in place of the plain move
+(`fight_over_army`); the log says "his aircraft are over our troops by
+... and the trade is ours (...): the fleet fights them there, 20 s at
+most". Where the trade is not ours the fleet holds further back as
+before, and no fight is begun from a spot it has just been held back
+to: there it waits, as the owner said.
+
+**What the fight is.** The dogfight that was there, with three things
+of its own (`dogfight(..., over=, limit=)`):
+
+- The spot the steering looked at is the army's place for the whole
+  fight. Every hop is kept within six tiles of it (`ANCHOR_REACH`),
+  only what is within seven tiles of it is attacked (`STRIKE_REACH`),
+  and the waiting place is five tiles behind it. So the fleet stays by
+  the troops whose sky was judged, whichever Scout the game shows when
+  it is asked where the fleet is. (A strike on Battlecruisers the
+  trade allows keeps its own rule, as in every dogfight.)
+- His fighters count as the eye reads them off each picture: as enemy
+  near, so the fight is not taken for quiet, and as targets, the
+  nearest one from each fresh picture (an attack order on it from
+  every fleet key, 2.5 s of shooting, a hop back, the next). Until now
+  a dogfight attacked his fighters only when the model had named them,
+  and looked for them only while his men were near the fleet; begun
+  for his aircraft, it would have waited twelve seconds and ended.
+- It ends as soon as the trade turns against us (the reflex's step
+  back, or his fighters near outweighing the fleet): it was begun for
+  a trade that was ours, and the fleet then waits behind the army.
+
+**How long, and what ends it.** `ARMY_FIGHT_TIME` = 20 s at most, a
+proposal. The reason for 20: it is the span the trade is reckoned over
+(the simulation plays a fight out for 20 s, `SECONDS` in
+`bot/trade.py`), so the trade that began the fight says nothing of
+what comes after; the steering then looks at the spot afresh. It is a
+third of what a dogfight after a hit may take (60 s). Sooner ends, all
+the dogfight's own: no enemy near on six looks once it has fought
+(about nine seconds); nothing to shoot for twelve seconds once it is
+over the army; the trade turned; the fleet lost from sight on three
+finds; half the Scouts gone, too little of our ground under them, or
+the hit gone (these three send it home). After a fight the ground has
+the hands for `ARMY_FIGHT_REST` = 20 s before another may begin (a
+proposal: as long as a fight may take, so the air has the hands half
+the time at most while his aircraft stay); in that time the steering
+does what it did before. The guard's counts start afresh after a
+fight, which counts its own Scouts.
+
+**The dogfight's last act** (point 2 above), in every dogfight: when
+it ends because the fight is over, the trade turned or the fleet is
+out of sight, the fleet's keys get a plain move to the waiting place
+five tiles behind our army's front, clear of his guns (the place the
+dogfight already sends it to when nothing is near), and the log says
+"the fleet waits behind our army's front, at ...". When the time is up
+with the enemy still there no order is given: the Scouts are left
+shooting. Where no army of ours is seen there is no such place and no
+order, as before.
+
+**Point 1 (the stray taken for the fleet) was not needed for this.**
+With the army's place fixed at the spot looked at, a stray Scout
+shown by the game cannot draw the fleet away: orders are tied to the
+spot, and the one order that is not (the step back when the trade
+turns) ends the fight and is followed at once by the move to the
+waiting place. What a stray can still do is make the reckoning inside
+the fight wrong, since the trade there is read round the Scout found
+with the keys' count. That is as it was.
+
+**Not changed.** The dogfight after a hit, and on the way into Serbia,
+still leaves his fighters to the model's naming. Whether the eye's
+reading should be used there too is for the owner to say after a game
+has shown the fight over the army.
+
+**Tests** (`tests/test_fleet.py`): on the first Munich picture of
+trial 48, 36 Scouts against the ten fighters start the fight, with its
+spot and limit, and no second one before the ground has had its turn;
+with 11 and 12 Scouts against the 10 and 14 the fleet still holds
+back; no fight from a spot held back to; in the simulated fight the
+eye's fighters are attacked from every key and every hop stays by the
+spot; the ends by time, by the trade turning and by no enemy left; the
+last act with and without an army in sight; and the whole from the
+steering's call to the wait behind the front. The whole suite passes
+(928 tests, seven of them new); the test bench over the 35 recordings
+held, against the base (9b8a391): 0 changed. The bench replays the
+eyes, the board and the reflex over recorded fights; it does not play
+a fight, so what the hands do in this one is shown by the simulated
+fight only. Untried live.
 
 
 ## Norway's air (11 December 2026): the plan
