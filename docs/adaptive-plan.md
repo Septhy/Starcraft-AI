@@ -957,10 +957,32 @@ short:
 11. The 12 s and three looks before a building is named gone:
     acceptable; confirmed as built.
 
-The table: the three rebuild rows are confirmed; "Finland not taken
-again" is the one row still a proposal. A twelfth question, about the
-numbers of the drop zone, Oslo and the rebuild, is not answered: they
-stay proposals.
+The table: the three rebuild rows are confirmed, and the new row for
+a lost Factory. A twelfth question, about the numbers of the drop
+zone, Oslo and the rebuild, is not answered: they stay proposals.
+
+### The owner's answers of 11 December 2026
+
+Six more, about the retake of Finland and the chat (docs/norway-notes.md,
+"The owner's answers, 11 December 2026").
+
+- Confirmed as built: 24 men and a count every 20 s for going again
+  (the row "Finland not taken again" is no longer a proposal; no row
+  is); the 25 s after "gone east" counted from when the line was
+  written; an ally's order cutting short the work at home.
+- Nothing to build: with Finland not taken, Norway does nothing with
+  its Starport and Dropships.
+- To build: the men made while a retake runs follow in groups. Not
+  built yet.
+- **A later step: Norway's air.** Asked whether the fighters should go
+  with a retake, the owner said no: Norway "needs to control its air
+  similar to Russia. Its air has its own priorities and tasks." So the
+  fighters stay out of the ground's gatherings, and Norway's air is to
+  be controlled as Russia's is (docs/air-overhaul-plan.md: knowing
+  where the fleet is, fighting without throwing it away, short turns
+  of its own, knowing what shoots air), as jobs of its own under the
+  chooser. What its priorities and tasks are for Norway is still to be
+  asked of the owner; nothing of it is built or begun.
 
 ## Phase 4: Russia on the same pieces
 

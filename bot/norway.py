@@ -3591,7 +3591,10 @@ ALLY_COLOURS = ("brown", "teal", "purple")
 FRONT_CITY = {"east": "Berlin 1000", "balks": "Romania 300"}
 RUSSIA = [5]
 GO_DELAY = 25                  # seconds after "gone east" before the Dropships
-                               # leave: Russia's men must reach the front first
+                               # leave: Russia's men must reach the front first.
+                               # Counted from when the line was written, not from
+                               # when the bot got round to it (the owner, 11
+                               # December 2026: "Yes.")
 GO_STALE = 150                 # seconds after which a word not acted on lapses
 FRONT_MEN = 10                 # of Russia's minimap pixels nearest the city: the front
 FRONT_REACH = 60               # tiles from the city within which they count
@@ -6518,15 +6521,17 @@ def _regroup(c):
 # queued. After a failure the men at the gathering places are counted by
 # eye every so often, and they go again when there are enough.
 AGAIN_ENOUGH = 24              # men seen at the gathering places: with so many
-                               # or more Finland is tried again (a proposal: as
-                               # many as the 24 elite marines the map gives
-                               # Germany there at 1:07; fighters and the mines'
-                               # Vultures at the camp are seen as men too, a
-                               # handful at most)
+                               # or more Finland is tried again (the owner, 11
+                               # December 2026: "Are 24 men and a count every 20 s
+                               # right for going again?" "Yes."; as many as the 24
+                               # elite marines the map gives Germany there at
+                               # 1:07; fighters and the mines' Vultures at the
+                               # camp are seen as men too, a handful at most)
 AGAIN_LOOK_EVERY = 20          # seconds between two counts of the men at the
-                               # gathering places (a proposal: a count is a look
-                               # at each place, about 0.4 s each; the Barracks
-                               # makes five marines in that time at the most)
+                               # gathering places (confirmed with the 24 above; a
+                               # count is a look at each place, about 0.4 s each;
+                               # the Barracks makes five marines in that time at
+                               # the most)
 MINES_PICK_MOST = 60           # seconds a gathering waits at the most for the
                                # mines' job to pick its Vultures and clear the
                                # camp (a proposal: 19.8 s in one turn in trial

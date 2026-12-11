@@ -3138,6 +3138,9 @@ recordings and blanked of chat and names.
 8. At each failed retake the confirmed row says "Finland not taken.
    Regrouping at Kiruna." again: with the go's line, two lines a try.
 9. Russia's boxes within 2 to 3 pixels of the right edge (above).
+
+(The owner answered 1, 2, 3 and 7 on 11 December 2026: "The owner's
+answers, 11 December 2026", below.)
 10. `clear_camp` and `boxes_for` can still draw a box that a panel
     corner has cut off its men, and mark the ground "not men" (the
     gathering no longer draws such a box).
@@ -4172,10 +4175,87 @@ Center lost" are confirmed (`"proposed": false`): the owner's rule of 4
 December that a lost Barracks, Command Center or Starport is rebuilt,
 with the answers above to what was asked about it as built. The row
 "the Factory lost" is new and confirmed too (answer 8); where the
-Factory is built and its numbers are proposals. The log
-now says "1 of them proposed answers not yet confirmed by the owner":
-"Finland not taken again" (trial 72) is the one row still a proposal.
+Factory is built and its numbers are proposals. "Finland not taken
+again" (trial 72) was the one row still a proposal; it is confirmed
+since the answers of 11 December 2026 (below), and the log now says
+"0 of them proposed answers not yet confirmed by the owner".
 Each confirmed row says which of its numbers are proposals still (the
 three tries, the waits and looks while a building is built; at Oslo
 the three units, the 12 s, the 4 s and the 60 s): the owner was not
 asked about them one by one, and question 12 is open.
+
+## The owner's answers, 11 December 2026
+
+Six more questions, about the retake of Finland and the chat as they
+were built after trials 72 and 73 (the sections above). The questions
+as put, each with the owner's answer word for word, and what was done.
+
+### A. The fighters and a retake of Finland
+
+"Should the fighters go with a retake of Finland? Now they stay at the
+camp." The owner: "No - it needs to control its air similar to Russia.
+Its air has its own priorities and tasks."
+
+**Not built, and nothing changed.** The fighters do not go with a
+retake: the gathering keeps only those who fight on the ground, as
+before. What the answer asks for is larger than a retake: Norway's air
+controlled as Russia's is (docs/air-overhaul-plan.md), with its own
+priorities and tasks. That is a later step, written into
+docs/adaptive-plan.md ("The owner's answers of 11 December 2026"). What
+Norway's air is to do (its priorities and tasks) is still to be asked
+of the owner.
+
+### B. Twenty-four men and a count every 20 s
+
+"Are 24 men and a count every 20 s right for going again?" The owner:
+"Yes."
+
+**Confirmed as built**; nothing changed in play. `AGAIN_ENOUGH` (24)
+and `AGAIN_LOOK_EVERY` (20 s) are no longer proposals, and the row
+"Finland not taken again" of the table is confirmed (`"proposed":
+false`). The row says which numbers stay proposals, not having been
+asked about: the sign's (few of ours left, `FINLAND_FEW`; the 40 s
+before that counts, `AGAIN_FEW_AFTER`; the 150 s a retake is given,
+`AGAIN_MOST`) and the gathering's own (`AGAIN_LOOKS` three looks at a
+place, `GATHER_BOXES` twelve boxes a look, `MINES_PICK_MOST` the 60 s
+it waits for the mines' job).
+
+### C. Men made while a retake runs follow in groups
+
+"While a retake is running, should marines made meanwhile follow in
+groups? Now they wait at Kiruna for the next go." The owner: "Yes."
+
+Not built yet.
+
+### D. The Starport and the Dropships when Finland is not taken
+
+"What should Norway do with its Starport and Dropships when Finland is
+not taken? Now the Starport only lands after Finland is taken." The
+owner: "nothing."
+
+**Nothing built**, as answered. A Starport is not landed, and not
+built at home, merely because Finland is not taken. Answer 7 of 5
+December stands as the owner gave it, and is a different case: a
+Starport that was lost and is being rebuilt, with the enemy at
+Murmansk, is built at home with its own tower.
+
+### E. The 25 s after "gone east"
+
+"Should the 25 s after "gone east" count from when you wrote the
+line?" The owner: "Yes."
+
+**Confirmed as built**; nothing changed in play (`GO_DELAY` = 25 s,
+counted from the look that showed the line; the 150 s after which a
+word lapses count from then too). Written beside `GO_DELAY`.
+
+### F. An ally's order and the work at home
+
+"Should an ally's order cut short what Norway is doing at home?" The
+owner: "Yes."
+
+**Confirmed as built**; nothing changed in play: an ally's order heard
+at one of the cut points of the Dropships' work at home (between two
+Dropships, between two boxes), if it can be obeyed at once, ends that
+turn there (`cut_here`). As noted with it: the mines' turn, the
+Finland attack and the Oslo jobs have no cut point, and a word read
+then is taken in when that turn ends.

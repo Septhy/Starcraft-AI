@@ -4737,8 +4737,11 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     rebuild's money first at a tax, also while the enemy is at home:
     "Yes"; the 12 s and three looks before a building is named gone:
     "Acceptable"), and with them the row for a lost Factory ("Should a
-    lost Factory be rebuilt?" "Yes."). One row is a proposal still: the one that sends the
-    army at Finland again after every failure (trial 72)."""
+    lost Factory be rebuilt?" "Yes."). The row that sends the army at
+    Finland again after every failure (trial 72) is confirmed since his
+    answers of 11 December 2026 ("Are 24 men and a count every 20 s right
+    for going again?" "Yes."): no row is a proposal now, though numbers
+    in the rows still are, and each row says which."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4746,7 +4749,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
-    assert {s["name"] for s in rows if s.get("proposed")} == {"Finland not taken again"}
+    assert not [s["name"] for s in rows if s.get("proposed")]
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
@@ -4754,7 +4757,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
                       "home attacked", "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 1 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)
@@ -5080,7 +5083,8 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     """Trial 72: "Finland again" was a job for once; after its failure
     nothing gathered anybody, and for the last 100 s the men at Kiruna,
     the Light Tanks at the camp and the new marines stood idle. Now the
-    table starts the job afresh after every failure (a proposed row): the
+    table starts the job afresh after every failure (the row confirmed
+    by the owner on 11 December 2026): the
     men at the gathering places are counted by eye every
     AGAIN_LOOK_EVERY seconds, and with AGAIN_ENOUGH or more they go
     again. A retake whose army keys show no men any more ends at once:
@@ -5093,8 +5097,7 @@ def test_a_retake_is_tried_again_whenever_enough_men_have_gathered(monkeypatch):
     assert len(keyed) == 2 and len(fails) == 3
     # the first retake lived and was given its 150 s
     assert fails[1] >= keyed[0][0] + norway.AGAIN_MOST
-    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken again' "
-                                              "(a proposed answer)")]
+    acted = [l for l in lines if l.startswith("jobs: situation 'Finland not taken again': ")]
     assert len(acted) == 2
     # the counts after it: 10, 10, then 30 who go
     counts = [(t, n) for t, n, places in game.counted]
@@ -5422,8 +5425,7 @@ def test_finland_again_goes_when_enough_men_stand_at_the_gathering_places(monkey
         {i for i, u in enumerate(w.units) if u["kind"] == "vulture"
          and i not in w.groups["5"]}
     # it fails again: 40 s on Germany's bunker stands and none of ours is
-    # left in the fight (two looks); the table starts the job afresh (the
-    # proposed row)
+    # left in the fight (two looks); the table starts the job afresh
     for i in attacked(w):
         w.units[i].update(x=20.0, y=150.0)          # (they are no more)
     w.sleep(norway.AGAIN_FEW_AFTER + 1)
@@ -5433,8 +5435,7 @@ def test_finland_again_goes_when_enough_men_stand_at_the_gathering_places(monkey
         w.sleep(1)
     assert jobs.by_name["Finland"].state == "failed"
     assert again.state == "waiting" and again.attempt == 2
-    assert any("jobs: situation 'Finland not taken again' (a proposed answer)" in l
-               for l in w.lines)
+    assert any("jobs: situation 'Finland not taken again': " in l for l in w.lines)
     # the regroup; the next count comes AGAIN_LOOK_EVERY after it
     jobs.give_turn(jobs.by_name["regroup at Kiruna"], ctx)
     assert not norway._again_due(ctx)

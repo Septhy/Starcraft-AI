@@ -63,7 +63,7 @@
     },
     {
       "name": "Finland not taken again",
-      "proposed": true,
+      "proposed": false,
       "act": true,
       "kind": "once",
       "sign": "finland_retake_failed",
@@ -73,7 +73,7 @@
         {
           "do": "start",
           "job": "Finland again",
-          "says": "after every failure, not once only (trial 72: after the second failure nothing gathered anybody, and the men at Kiruna, the camp's Light Tanks and the new marines stood idle to the end): the men standing at Kiruna, where the camp's men were sent, the camp, the field and where the map has given Norway men are counted by eye every 20 s, and when 24 or more are seen every one of them is gathered and the army goes again; the allies are told when it goes"
+          "says": "after every failure, not once only (trial 72: after the second failure nothing gathered anybody, and the men at Kiruna, the camp's Light Tanks and the new marines stood idle to the end): the men standing at Kiruna, where the camp's men were sent, the camp, the field and where the map has given Norway men are counted by eye every 20 s, and when 24 or more are seen every one of them is gathered and the army goes again; the allies are told when it goes. The owner confirmed the 24 men and the count every 20 s on 11 December 2026 (\"Yes.\"). Still proposals, not asked about: the sign's numbers (few of ours left, the 40 s before that counts, the 150 s a retake is given) and the gathering's own (three looks at a place, twelve boxes a look, the 60 s it waits for the mines' job)"
         }
       ]
     },
