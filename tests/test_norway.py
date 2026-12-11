@@ -4782,7 +4782,10 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     Finland again after every failure (trial 72) is confirmed since his
     answers of 11 December 2026 ("Are 24 men and a count every 20 s right
     for going again?" "Yes."): no row is a proposal now, though numbers
-    in the rows still are, and each row says which."""
+    in the rows still are, and each row says which. The row for Oslo
+    cleared of the enemy only carries out two of his points after trial
+    74, which it quotes (the men aboard again, a depot to retake the
+    city); its numbers are proposals."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4796,6 +4799,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "the Factory lost",
                       "home attacked", "nothing listed fits",
+                      "Oslo cleared of the enemy",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
     assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)

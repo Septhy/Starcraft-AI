@@ -1,7 +1,7 @@
 {
   "format": 1,
   "country": "Norway",
-  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\") or on 5 December 2026 (docs/norway-notes.md, \"The owner's answers, 5 December 2026\": the lost Starport, Barracks and Command Center rebuilt; the rebuild's money taken first at a tax, also while the enemy is at home; a building named gone after 12 s and three looks; the UK's planes counted among our allies at Oslo; the loaded Dropships dropping at Oslo when none of his Battleships are there). In a confirmed row the numbers the owner was not asked about are proposals still, and the row says which. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes.",
+  "from": "docs/adaptive-plan.md, phase 0: the owner's answers for Norway. A row with \"proposed\": true is not yet confirmed by the owner; the others the owner confirmed on 4 December 2026 (docs/adaptive-plan.md, \"The owner's answers after step 7\") or on 5 December 2026 (docs/norway-notes.md, \"The owner's answers, 5 December 2026\": the lost Starport, Barracks and Command Center rebuilt; the rebuild's money taken first at a tax, also while the enemy is at home; a building named gone after 12 s and three looks; the UK's planes counted among our allies at Oslo; the loaded Dropships dropping at Oslo when none of his Battleships are there). In a confirmed row the numbers the owner was not asked about are proposals still, and the row says which. A row with \"act\": true is given in play (the two Finland rows from step 7.5; the Dropships not back, the Starport lost and the Barracks lost from step 7.6; home attacked from step 7.7; the catch-all from step 7b; the two of Germany's Battleships at Oslo, and the looks at Oslo and its drop in the answer to home attacked, from step 7b.4, the owner's answer of 4 December 2026, whose numbers are proposals; the Starport, the Barracks and the Command Center lost rebuilt from step 7b.5, the owner's answer 11: \"a lost Barracks, Command Center or Starport is rebuilt (the bot tries to), not given up\"); a row with \"act\": false would only be written in the log when it comes. The row \"Oslo cleared of the enemy\" carries out the owner's words after trial 74 (11 December 2026); its numbers are proposals.",
   "situations": [
     {
       "name": "Finland not taken",
@@ -336,6 +336,26 @@
           "do": "say",
           "text": "Norway: Battlecruisers at Oslo; we go in only with you.",
           "times": 2
+        }
+      ]
+    },
+    {
+      "name": "Oslo cleared of the enemy",
+      "proposed": false,
+      "act": true,
+      "kind": "standing",
+      "sign": "oslo_cleared",
+      "known_by": "The board has had the enemy at our buildings by Oslo (the row \"home attacked\") and sees him there no more. It stands until the two jobs it starts have done their work, or he is there again. The owner, after trial 74 (11 December 2026): \"When norway clears Oslo from red units , it needs to retake the city building a supply depot.\" and \"When Oslo is cleared of red units, Norway needs to reload its infantry into its Dropships.\" The row only carries out those words; every number in it is a proposal (docs/norway-notes.md, \"Trial 74 (11 December 2026): Oslo\").",
+      "answer": [
+        {
+          "do": "start",
+          "job": "Oslo reload",
+          "says": "the camera looks at Oslo every 6 s; once none of his units is seen there, the men of ours seen there (those who walked and those the Dropships put down; only those who can board, boxed where they are seen) are sent back to the field in Finland, where the loading puts them into the Dropships as they come. Walking them back is what the bot can do now: whether the Dropships should fly to Oslo and take them aboard there is a question for the owner"
+        },
+        {
+          "do": "start",
+          "job": "Oslo depot",
+          "says": "once Oslo is seen clear: if the minimap has shown none of our colour at every place where a building of ours stood inside \"Oslo 1000\" (four looks running for each), one SCV builds a supply depot there, on the place of the old depot if it is free (the map gives Oslo's 1000 minerals to a player with a building there when no foe and no ally has one); the board must show it standing 110 s later, or another is ordered, three at most. While a building of ours is still believed standing there none is built"
         }
       ]
     },
