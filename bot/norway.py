@@ -393,6 +393,13 @@ class State:
         self.spawn_at = self.spawn_got = 0
         self.spawn_began, self.camp_work = -1e9, None
         self.mine_i = self.mine_given = 0
+        # (trial 74: whether a mine was laid is read off its Vulture. The
+        # spots ordered on, those an order laid no mine on or the game
+        # refused, those that hold a mine; each Vulture's last order: its
+        # spot and the number of mines read on its panel before it)
+        self.mine_tried, self.mine_bad, self.mine_held = set(), set(), set()
+        self.mine_last = {}
+        self.mines_ordered = self.mines_laid = self.mines_failed = 0
         self.at = {}                    # building -> tile where it landed
         # lost buildings rebuilt (step 7b.5): kind -> its Rebuild while one
         # is made; whether the game refused the Starport (no Factory);
@@ -1829,25 +1836,80 @@ OSLO_BEACON = (88.5, 51.9)     # tile point of Oslo's beacon (trial 63, off the
                                # screen)
 import math as _math
 
-MINE_RING = (130, 100)         # screen pixels from the beacon's middle to the
-                               # ring of mines (the beacon is 160 across and 116
-                               # high: the ring runs some 45 pixels outside it)
-MINE_ORDER = (0, 5, 10, 3, 8, 13, 1, 6, 11, 4, 9, 14, 2, 7, 12)
-MINE_OUT = 0.3                 # of the ring further out after each refusal (the
-                               # owner, trial 66)
+MINE_SPOTS = [(-65, -82), (86, -138), (50, 140), (-150, -150), (130, 140),
+              (10, -115), (-30, 140), (150, -200), (210, 140), (-110, -225),
+              (90, 215), (60, -225), (10, 215), (170, 215), (250, 215),
+              (290, 150), (60, 290), (-20, 290), (140, 290)]
+                               # screen pixels from the beacon's middle (a tile is
+                               # 72) to each mine's spot: ground seen bare in the
+                               # pictures of trial 74, north of the beacon and
+                               # south of it, where the map's landing comes down
+                               # (the middle of "Oslo 1000" is 72 across and 151
+                               # down from the beacon). Clear of the beacon (a
+                               # click within 106 across and 63 down of its middle
+                               # took the beacon itself), of our depot (120 to
+                               # 320 to its west), of the rocks (east from 115,
+                               # south-west and north-west) and of where the
+                               # map's Dropship hovers (25 west, 195 up). The
+                               # first two took a mine in trial 74; the others
+                               # are a proposal from its pictures. Until trial
+                               # 74 a ring 130 by 100 round the beacon: of its
+                               # first ten clicks four fell on rocks, four on
+                               # the beacon, one on the depot and one on the
+                               # Dropship, and four mines were laid
 
 
-def mine_point(mid, n, out=0):
-    """Screen point of mine n of fifteen on the ring round a beacon seen
-    at `mid`, `out` steps further out."""
-    k = MINE_ORDER[n % len(MINE_ORDER)]
-    f = 1 + MINE_OUT * out
-    return (int(mid[0] + MINE_RING[0] * f * _math.cos(2 * _math.pi * k / 15)),
-            int(mid[1] + MINE_RING[1] * f * _math.sin(2 * _math.pi * k / 15)))
+def mine_point(mid, n):
+    """Screen point of mine spot n by a beacon seen at `mid`."""
+    dx, dy = MINE_SPOTS[n % len(MINE_SPOTS)]
+    return int(mid[0] + dx), int(mid[1] + dy)
+
+
+def mine_spot(st):
+    """The next spot to order a mine on: the first in the list that no mine
+    was ordered on yet; all ordered on, the first not found bad (no mine
+    laid by an order there, or refused by the game) and holding no mine;
+    none left, None."""
+    fresh = [n for n in range(len(MINE_SPOTS)) if n not in st.mine_tried]
+    if fresh:
+        return fresh[0]
+    again = [n for n in range(len(MINE_SPOTS))
+             if n not in st.mine_bad and n not in st.mine_held]
+    return again[0] if again else None
+
+
+def mine_judged(io, st, i, left):
+    """What became of Vulture i's last mine order, by the number of mines
+    on its panel now (`left`; None: not read) against the number read
+    before that order: fewer, the mine was laid, and its spot holds one;
+    as many, it was not (trial 74: an order on the beacon, on our depot,
+    on a Dropship of ours, or one the game refused while an older error
+    line still stood), and its spot is not ordered on again. Either
+    number unread: nothing is known."""
+    last = st.mine_last.pop(i, None)
+    if last is None or left is None or last[1] is None:
+        if last is not None and left is None and last[1] == 1:
+            st.mines_laid += 1          # (it showed 1 and shows no number now:
+            st.mine_held.add(last[0])   # its last one is laid)
+        return
+    spot, before = last
+    if left < before:
+        st.mines_laid += before - left
+        st.mine_held.add(spot)
+    else:
+        st.mine_bad.add(spot)
+        st.mines_failed += 1
+        io.log(f"norway: Light Tank {i + 1} still shows {left} mines: the one "
+               f"ordered {MINE_SPOTS[spot][0]}, {MINE_SPOTS[spot][1]} pixels from "
+               f"the beacon was not laid; another spot")
 
 
 MINE_SPOT_TRIES = 4            # spots tried for one mine when the game refuses
 MINE_ROUNDS = 3                # a Vulture carries three mines
+MINE_ROUNDS_MOST = 6           # rounds at most: after the third, only Light Tanks
+                               # whose panel still shows mines are ordered again,
+                               # on another spot (a proposal; trial 74: four
+                               # mines laid by the first two rounds' ten orders)
 MINE_TRAVEL = 24               # seconds from the camp to Oslo
 MINE_EVERY = 8                 # seconds between a Vulture's mines once there
 
@@ -3470,13 +3532,18 @@ def one_vulture(io, st, i):
 
 
 def lay_mines(io, st, round_no, until=None):
-    """Each Vulture lays one mine at a spot of its own round Oslo's beacon
+    """Each Vulture lays one mine at a spot of its own by Oslo's beacon
     (I, then a click: it drives there and lays it). The beacon is found
-    on the screen by its lights and the ring of mines put round where it
-    is seen (trial 66: it stood 70 pixels from where the map has it, and
+    on the screen by its lights and the spots are taken from where it is
+    seen (trial 66: it stood 70 pixels from where the map has it, and
     every click fell on the rocks: "Must target passable terrain"). A
-    click the game refuses is tried again further out (the owner). How
-    many orders were taken.
+    click the game refuses is tried again on the next spot (the owner).
+    Whether a mine was laid is read off the Vulture itself (trial 74:
+    most were not, and nothing looked): the number of mines on its panel
+    before this order against the number before its last (mine_judged);
+    a spot whose order laid none is not ordered on again. From the
+    round after MINE_ROUNDS on, only a Vulture whose panel still shows
+    mines is given an order. How many orders were taken.
     In steps (trials 72 and 73: 6.4 to 7.5 s a round in one turn): a
     Vulture each, selected alone by the key and given its mine, with no
     mine left on the cursor after it. With `until`, the next Vulture is
@@ -3493,28 +3560,41 @@ def lay_mines(io, st, round_no, until=None):
         # with a mine on the cursor would lay it there)
         view = look(io, *OSLO_VIEW, wait=0.12)
         before = io.shot("oslo", keep=False)
+        left = live.mines_left(before)
+        mine_judged(io, st, i, left)
         mid = live.beacon_seen(before) or on_view(*OSLO_BEACON, view)
         erred = live.error_line(before)
-        for k in range(MINE_SPOT_TRIES):
+        # (after the third round: its three are laid, or it is not read)
+        for k in range(MINE_SPOT_TRIES if left is not None or round_no < MINE_ROUNDS
+                       else 0):
+            spot = mine_spot(st)
+            if spot is None:
+                break                   # (every spot holds a mine or was found bad)
             io.key("i")
             io.sleep(0.12)
             if not live.placing_shown(io.card()):
                 clear_modes(io)         # no mine left, or not a Vulture
                 break
-            x, y = mine_point(mid, round_no * VULTURES + i, k)
+            st.mine_tried.add(spot)
+            x, y = mine_point(mid, spot)
             if not in_free_area(x, y, 5):
                 clear_modes(io)
-                break
+                st.mine_bad.add(spot)   # (off the view as it stands: the next)
+                continue
             io.click(x, y)
             io.sleep(0.15)
             if live.placing_shown(io.card()):
                 clear_modes(io)
+                st.mine_bad.add(spot)
                 continue                # refused: the mine is still on the cursor
             if not erred and live.error_line(io.shot("mine", keep=False)):
-                erred = True            # refused with an error line: further out
-                st.mine_refused += 1
-                continue
+                erred = True            # refused with an error line: the next spot
+                st.mine_refused += 1    # (a second refusal cannot be seen while
+                st.mine_bad.add(spot)   # the line stands: the Vulture's number
+                continue                # tells, at its next turn)
             st.mine_given += 1
+            st.mines_ordered += 1
+            st.mine_last[i] = (spot, left)
             break
         if st.mine_i < st.vulture_count and turn_spent(io, st, until):
             return None                 # (the round's other Vultures: the next turn)
@@ -3588,11 +3668,15 @@ def vultures_step(io, mapdata, st, t0):
             return
         st.mine_round += 1
         st.mine_next = io.now() + MINE_EVERY
-        if st.mine_round >= MINE_ROUNDS or not given:
+        # (after the third round, as long as a round still gave an order:
+        # a Vulture whose number says its mine was not laid, again)
+        if st.mine_round >= MINE_ROUNDS_MOST or not given:
             st.mine_stage = "done"
             io.log(f"norway: the mines at Oslo are ordered "
-                   f"({st.mine_round} rounds; {st.mine_refused} clicks "
-                   f"refused and tried further out)")
+                   f"({st.mine_round} rounds; {st.mines_ordered} orders, "
+                   f"{st.mines_laid} mines seen laid by the numbers on the "
+                   f"Light Tanks' panels, {st.mines_failed} orders seen to lay "
+                   f"none; {st.mine_refused} clicks refused and tried elsewhere)")
 
 
 # ------------------------------------------------------- the massing cycle
