@@ -710,6 +710,100 @@ def test_new_scouts_joining_the_fleet_do_not_hide_a_loss(monkeypatch):
     assert st.air_guard_last is None and st.air_guard_most is None
 
 
+def munich_look(name):
+    """A picture of trial 48: the look the steering took at the middle
+    of our troops by Munich before it sent the fleet there, with
+    Germany's fighters over them (a: at 10:10, b: at 16:28; the kills
+    list and the panels blacked out). And the spot looked at."""
+    pic = Image.open(os.path.join(DATA, f"steer_fighters_munich_trial48_{name}.jpg")).convert("RGB")
+    click = {"a": (130, 937), "b": (132, 939)}[name]     # (the look's click on the minimap)
+    cam = live.camera_after_click(*click)
+    l, t, r, b = live.GAME_AREA
+    spot = (cam[0] + ((l + r) / 2 - live.CENTRE[0]) / live.ZOOM,
+            cam[1] + ((t + b) / 2 - live.CENTRE[1]) / live.ZOOM)
+    assert live.minimap_point(*trial.centred(*spot)) == click
+    return pic, spot
+
+
+def test_the_trade_is_asked_where_the_fleet_would_be_sent_with_the_army():
+    """Trial 48: twice the fleet was sent by a plain move to the middle
+    of our troops at Munich, with Germany's fighters over them on the
+    very picture taken of the spot. Only the patches of his colour near
+    it were counted, three to a Scout (8 and 9 against limits of 33 and
+    36), and 23 Scouts were lost there. The trade says no both times."""
+    m = trial.load_map()
+    for name, scouts in (("a", 11), ("b", 12)):         # (the Scouts it had)
+        pic, spot = munich_look(name)
+        st = trial.State()
+        st.fleet = [{"key": "9", "scouts": scouts, "ha": None}]
+        q, said = trial.steer_trade(st, m, spot, pic)
+        assert q is not None and q < trial.TRADE_TAKE, (name, q, said)
+        assert "messerschmitt" in said
+        cam = live.camera_after_click(*live.minimap_point(*trial.centred(*spot)))
+        old = trial.enemy_on_screen(pic, *live.on_screen(spot[0], spot[1], cam),
+                                    trial.AIR_DANGER_TILES * 32 * live.ZOOM, ())
+        assert old <= trial.AIR_ODDS * scouts            # the old count let it go
+        # a fleet far stronger than what is seen may still go
+        st.fleet = [{"key": k, "scouts": 12, "ha": None} for k in "908"]
+        q, said = trial.steer_trade(st, m, spot, pic)
+        assert q is not None and q >= trial.TRADE_TAKE, (name, q, said)
+    # nothing of his on the picture, or no whole picture: nothing to say
+    st = trial.State()
+    st.fleet = [{"key": "9", "scouts": 6, "ha": None}]
+    assert trial.steer_trade(st, m, spot, Image.new("RGB", live.SCREEN)) == (None, "")
+    assert trial.steer_trade(st, m, spot, None) == (None, "")
+    assert trial.steer_trade(st, m, spot, "pic") == (None, "")
+
+
+def test_the_fleet_is_not_steered_under_his_fighters(monkeypatch):
+    """Trial 48, 10:10 and 16:28: the fleet holds further back, toward
+    the massing place, while the picture of the spot shows a fight the
+    trade says is not ours; with nothing of his there it goes over the
+    troops as before."""
+    from tests.test_trial import StubWatch
+    m = trial.load_map()
+    d = lambda p, q: ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5
+    for name, scouts in (("a", 11), ("b", 12)):
+        pic, front = munich_look(name)
+        clear = Image.new("RGB", live.SCREEN)
+        looks = []
+
+        def look(io_, spot, pic=pic, front=front, clear=clear):
+            looks.append(spot)
+            # (his fighters are on the picture of the troops' middle and of
+            # the spot four tiles back; eight tiles back the sky is clear)
+            return (4, pic) if d(spot, front) < 6 * 32 else (0, clear)
+        monkeypatch.setattr(trial, "enemy_near_fleet", look)
+        monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: scouts)
+        st, io = trial.State(), StubIO()
+        st.fleet = [{"key": "9", "scouts": scouts, "ha": None}]
+        st.air_keys = ["9"]
+        st.battle = trial.Battle("Factory 7", io.t - 100)
+        st.battle.front = front
+        st.air_home = False
+        c, r = (int(v) for v in live.to_drawn(*front))   # our troops, round the spot
+        watch = StubWatch({(c + i, r + j) for i in range(-3, 4)
+                           for j in range(-3, 4)}, set())
+        army = trial.middle(trial.near(trial.forward_units(watch.units(None), m), front, 14))
+        assert d(army, front) < 2 * 32
+        spot = trial.steer_fleet(io, watch, m, st, None)
+        said = [l for l in io.lines if "is not ours" in l and "holding further back" in l]
+        assert len(said) == 2 and "messerschmitt" in said[0], io.lines
+        assert len(looks) == 3
+        back = d(army, trial.MASS) - d(spot, trial.MASS)
+        assert 2 * trial.AIR_STEP * 32 - 1 <= back <= 2 * trial.AIR_STEP * 32 + 1
+        # the order: a plain move to that spot, eight tiles short of the troops
+        cx, cy = live.minimap_point(*spot)
+        assert io.keys == ["9"] and io.clicks == [(cx, cy, "right")]
+        # nothing of his in the sky: over the troops, as before
+        monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, s: (4, clear))
+        st.fleet_looked = -1e9
+        io2 = StubIO()
+        io2.t = io.t + trial.AIR_LOOK_EVERY + 1
+        assert d(trial.steer_fleet(io2, watch, m, st, None), army) < 32
+        assert not any("holding further back" in l for l in io2.lines)
+
+
 def test_the_fleet_does_not_wait_beside_a_bunker_or_turret():
     """Trial 46: "the fleet is near Bunker 3" over Serbia, and seven
     Scouts gone. The spot it is sent to is pushed out of reach of every

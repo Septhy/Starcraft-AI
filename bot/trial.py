@@ -4602,12 +4602,52 @@ def fleet_guard(io, mapdata, st):
     return None
 
 
+def steer_trade(st, mapdata, spot, pic):
+    """The trade at a spot the fleet would be sent to with the army, read
+    off the picture taken of that spot: (what he would lose for what we
+    would, in words), or (None, "") when the picture shows nothing of
+    his there that shoots at aircraft, or is no whole screen.
+
+    Trial 48: with the army, the fleet was sent by a plain move to the
+    middle of our troops, and before the order only the patches of his
+    colour near the spot were counted, three to a Scout. Twice that
+    middle was Munich with Germany's fighters over it: ten and fourteen
+    on the pictures of the two looks, counted as 8 and 9 against limits
+    of 33 and 36. Twenty-three Scouts were lost there. Now the trade is
+    asked before the order, as it is in the dogfight (the owner: a fight
+    is taken when the bot thinks it wins the trade, and left when it
+    does not).
+
+    His fighters and Battlecruisers count wherever the picture shows
+    them: they fly, the picture reaches 13 tiles to each side of the
+    spot, and the fleet is sent there to stay until the next look, 8 s
+    later at the soonest. His men count within their reach of the spot,
+    as in the dogfight. His turrets and bunkers are left out: the place
+    the fleet is sent to is pushed out of their reach as before
+    (off_guns)."""
+    if pic is None or tuple(getattr(pic, "size", ())) != tuple(live.SCREEN):
+        return None, ""
+    click = live.minimap_point(*centred(*spot))     # (where the look clicked)
+    cam = live.camera_after_click(*click)
+    lamps = own_buildings_on_screen(cam)
+    seen = foes.read(pic, lamps, ship_skip=lamps + wrecks_on_view(
+        mapdata, live.view_after_click(*click)))
+    theirs = enemy_at(seen, (), None, mapdata, live.on_screen(spot[0], spot[1], cam))
+    for kind, n in (("messerschmitt", seen.fighters), ("battlecruiser", seen.ships)):
+        if n:
+            theirs[kind] = n
+    if not theirs:
+        return None, ""
+    return air_trade(fleet_scouts(st), theirs)
+
+
 def steer_fleet(io, watch, mapdata, st, picture):
     """Keep the fleet, as one stack, over our own army at the front.
 
     It hangs over the middle of our troops at the front, never ahead of
     them. Where there are more than three enemy (marines, mostly) to one
-    Scout round that point, it holds further back over our army, toward
+    Scout round that point, or the trade there is not ours (steer_trade:
+    his fighters, mostly), it holds further back over our army, toward
     the mass. Once the hit begins to fade (half its men gone) the fleet
     is pulled back to its spot to wait for the next hit."""
     if st.fleet_task is not None:
@@ -4639,16 +4679,24 @@ def steer_fleet(io, watch, mapdata, st, picture):
     # too many (more than three to a Scout): further back over our army
     for _ in range(4):
         seen, pic = enemy_near_fleet(io, spot)
-        if seen <= limit:
+        why = None
+        if seen > limit:
+            why = f"about {seen} enemy near {place_name(mapdata, *spot)} " \
+                  f"(limit {limit})"
+        else:
+            q, said = steer_trade(st, mapdata, spot, pic)
+            if q is not None and q < TRADE_TAKE:
+                why = f"the trade by {place_name(mapdata, *spot)} is not " \
+                      f"ours ({q:.1f}; {said})"
+        if why is None:
             break
         st.fleet_checks += 1
         if st.fleet_checks % 5 == 1:     # now and then, for the record
             io.shot("fleet-too-many")
-        io.log(f"fleet: about {seen} enemy near {place_name(mapdata, *spot)}"
-               f" (limit {limit}): holding further back")
+        io.log(f"fleet: {why}: holding further back")
         spot = toward(spot, MASS, AIR_STEP)
     last = st.fleet_spot
-    if last is not None and seen <= limit and \
+    if last is not None and why is None and \
             max(abs(spot[0] - last[0]), abs(spot[1] - last[1])) < AIR_MOVE_LEAST * 32:
         return spot                     # already there: no new order (each
                                         # one costs clicks; trial 29)
