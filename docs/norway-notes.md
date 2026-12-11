@@ -3985,7 +3985,72 @@ owner: "Yes."
 "A building left half-built because its SCV died is left as it is.
 Should another SCV finish it?" The owner: "Yes."
 
-Not built yet.
+**Built**, for the buildings the rebuild builds (Barracks, Factory,
+Starport, Command Center).
+
+- **The sign that building has stopped.** A rebuild's building is
+  looked at when its build time is past (`_rb_built`: our units by a
+  key, one click on its place, the card read once the game has
+  answered). Only Cancel on the card means it is not finished. Two such
+  looks running (`FINISH_LOOKS`: 6 s and 16 s past the time it would
+  stand) are taken for building stopped.
+- **How sure.** The time it would stand is counted from the moment the
+  price was seen taken from the minerals, which is the moment the SCV
+  began, to within a turn; the build times are the map's own. A
+  building whose SCV is at work stands by then, so only Cancel 16 s
+  later is a strong sign. It is not certain in two cases: the start
+  could not be told from the minerals (then the time is counted from
+  the end of the SCV's reckoned walk, and an SCV that came later than
+  that is still building), and a game running slower than Fastest. In
+  both the SCV sent finds the building's own SCV at work and does
+  nothing to it (in the game it walks up to it): the cost is that
+  SCV's walk. The sign does not tell a dead SCV from one taken off its
+  building by another order; the answer is the same for both.
+  What the sign cannot see: a building whose SCV died on its way is
+  not "half-built" (the price was never taken: that is "did not
+  start", and it is placed again, as before).
+- **What is done** (`_rb_unfinished`, `_rb_finish`,
+  `finish_building`). At the turn after the second look: the SCV free
+  the longest, not the one that built it if there is another, is
+  selected alone by key 9 and seen alone (`scv_alone`, each read taken
+  once the game has answered); the view is put on the building; one
+  right-click on its place. The building is not selected for this and
+  no key is pressed with it selected: the guard against cancelling
+  (the NoCancel wrapper, `st.sites`) is as it was, and the looks are
+  the ones the rebuild made before. The SCV is given no other work
+  until it could have finished (`st.scv_busy`; the SCVs' key is given
+  no repair order while the site is kept).
+- **Told by the building, not by the SCV.** No picture held shows an
+  SCV at work, so whether it took up the work is not read off its
+  card. The building is looked at every `FINISH_AGAIN` (20 s) until it
+  stands. Still only Cancel a whole build time after the SCV could
+  have got there (how much was built is not known), a second SCV is
+  sent, its right-click a little off the first (a unit of ours in
+  front takes a click, and the SCV would follow it): `FINISH_TRIES` =
+  2. After that, or with no SCV to send at six askings, it is given up
+  and said ("left unfinished") as before; it is never cancelled, and
+  its site stays guarded for as long as it is there.
+
+Tests (the simulated game, where an SCV right-clicked on a halted
+building takes it up when it gets there, and a killed SCV leaves its
+key): the SCV killed 15 s into the building, the other one sent after
+two looks, the Barracks stands and is said; the SCV taken off it by an
+order, the other of two picked alone; a building only late (one SCV
+sent, no harm); both SCVs dead (given up, said, never cancelled, still
+guarded); the SCV sent killed on its way (a second one sent, by a
+click a little off). The fuzz against cancelling passes unchanged.
+
+Not done, and not sure:
+
+- The supply depots of the opening are not watched this way (they are
+  not the rebuild's; nothing looks at them after they are placed).
+- The Starport's Control Tower is built by the Starport, not by an
+  SCV: nothing to send.
+- Untried live, as the whole rebuild is. That a right-click of an SCV
+  on our unfinished building takes up the work is the game's rule; it
+  has not been seen in a recording held.
+- The numbers (`FINISH_LOOKS` 2, `FINISH_TRIES` 2, `FINISH_AGAIN` 20 s)
+  are proposals.
 
 ### 11. Twelve seconds and three looks before a building is named gone
 

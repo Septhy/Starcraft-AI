@@ -6110,7 +6110,11 @@ class BuildWorld(World):
     one after another (SCV_TIME each): they come out at `scv_exit` from
     its middle (below it, unless a test puts something there), and an Esc
     with it selected while any is in the making fails the test (it
-    cancels the last)."""
+    cancels the last). An SCV right-clicked on a halted building takes
+    up the work when it gets there (the owner's answer of 5 December
+    2026: another SCV finishes it); on one whose SCV is at work it does
+    nothing. `kill`: a unit dies (off every key and the screen), and the
+    building it built is halted."""
     PRICE = {"Barracks": 500, "Starport": 800, "Command Center": 700, "Factory": 800}
     BUILD = {"Barracks": 37.8, "Starport": 78.8, "Command Center": 63.0, "Factory": 50.0}
     NEEDS = {"Barracks": "Command Center", "Starport": "Factory", "Factory": "Barracks"}
@@ -6142,6 +6146,9 @@ class BuildWorld(World):
         self.builders = {}              # kind -> the SCV building it
         self.tower_build = norway.TOWER_BUILD   # seconds a Control Tower takes
         self.halted = []                # buildings left unfinished by their SCV
+        self.left = {}                  # kind -> seconds of building a halted one lacks
+        self.finishes = []              # (kind, SCV, time) right-clicked onto one
+                                        # being built (it takes up a halted one)
         self.lift_clicks = []           # (kind, time) lifted by its bottom-right button
         self.scv_queue = []             # when each SCV in the making is out
         self.scv_exit = (-0.3, 1.9)     # tiles from a Command Center's middle to
@@ -6358,12 +6365,62 @@ class BuildWorld(World):
                     self.dropped.append((p[0], "its SCV taken"))
             for kind, scv in list(self.builders.items()):
                 if scv in who and kind in self.unfinished:
-                    self.unfinished[kind] = (self.unfinished[kind][0], float("inf"))
-                    self.halted.append(kind)
-                    del self.builders[kind]
+                    self._stop(kind)
+
+    def _stop(self, kind):
+        """A building's SCV leaves it, or dies: it stays as far as it got."""
+        tile, until = self.unfinished[kind]
+        self.left[kind] = max(0.0, until - self.t)
+        self.unfinished[kind] = (tile, float("inf"))
+        self.halted.append(kind)
+        del self.builders[kind]
+
+    def kill(self, i):
+        """A unit of ours dies."""
+        for kind, scv in list(self.builders.items()):
+            if scv == i and kind in self.unfinished:
+                self._stop(kind)
+        for p in list(self.pending):
+            if p[3] == i:
+                self.pending.remove(p)
+                self.dropped.append((p[0], "its SCV killed"))
+        u = self.units[i]
+        u["inside"] = u["dead"] = True
+        for group in self.groups.values():
+            if i in group:
+                group.remove(i)
+        if i in self.sel:
+            self.sel = [j for j in self.sel if j != i]
+        self._note()
+
+    def _finish(self, x, y):
+        """A right-click with SCVs selected on a building being built: the
+        first of them takes up a halted one when it gets there (the rest
+        of what it lacked is built then); one whose SCV is at work is left
+        to it. True if the click fell on such a building."""
+        if not self.sel or y > 760 or self._on_minimap(x, y) or \
+                any(self.units[j]["kind"] != "scv" for j in self.sel) or \
+                self._unit_at(x, y) is not None:
+            return False
+        tx, ty = self._tile(x, y)
+        for kind, (tile, _) in self.unfinished.items():
+            if tile[0] <= tx < tile[0] + 4 and tile[1] <= ty < tile[1] + 3:
+                self.clicks.append((x, y, "right"))
+                self.mouse = (x, y)
+                self.t += 0.05
+                scv = self.sel[0]
+                self.finishes.append((kind, scv, self.t))
+                if kind in self.left:
+                    self.unfinished[kind] = (tile, self.t + self.walk + self.left.pop(kind))
+                    self.builders[kind] = scv
+                    self.units[scv]["busy"] = self.unfinished[kind][1]
+                return True
+        return False
 
     def click(self, x, y, button="left"):
         n = len(self.orders)
+        if button == "right" and self._finish(x, y):
+            return
         self._click(x, y, button)
         self._halt(n)
 
@@ -6950,7 +7007,7 @@ def test_a_building_found_unfinished_is_let_go_by_a_key_never_by_esc(monkeypatch
     w.BUILD = dict(w.BUILD, Barracks=70.0)
     run_jobs(w, jobs, ctx, 110)
     assert len(w.touched) >= 1                              # looked at too early
-    assert any("still being built (1 of 6 looks); let go by a key, never Esc" in l
+    assert any("still being built (look 1); let go by a key, never Esc" in l
                for l in w.lines)
     assert "Norway: our Barracks is rebuilt." in st.to_say
     for kind, t in w.touched:                               # let go by a number key
@@ -8124,7 +8181,7 @@ def test_money_come_in_during_the_walk_cannot_tell_and_nothing_is_placed_twice(m
                for l in w.lines)
     assert w.when("placed", "Barracks") == [placed] and w.when("started", "Barracks") == [late]
     assert w.dropped == [] and w.halted == []
-    assert any("still being built (1 of 6 looks)" in l for l in w.lines)
+    assert any("still being built (look 1)" in l for l in w.lines)
     assert "Norway: our Barracks is rebuilt." in st.to_say
 
 
@@ -9320,16 +9377,138 @@ def test_a_black_picture_lets_no_esc_through(monkeypatch):
     assert not live.unreadable(card_of(hud("hud_placing.jpg")))
 
 
+def half_built(monkeypatch, after=15.0):
+    """A Barracks being rebuilt, `after` seconds into its building."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    while not w.when("started", "Barracks"):
+        run_jobs(w, jobs, ctx, 0.5)
+        assert w.t < 60
+    run_jobs(w, jobs, ctx, after)
+    assert st.rebuild["Barracks"].stage == "building" and "Barracks" in w.unfinished
+    return m, w, st, jobs, ctx
+
+
+def right_clicks_on(w, st, kind):
+    """The right-clicks that fell on a building's footprint (its tile, in
+    the view of the time is the World's: read off its record)."""
+    return [f for f in w.finishes if f[0] == kind]
+
+
+def test_a_building_whose_scv_died_is_finished_by_another_scv(monkeypatch):
+    """The owner, 5 December 2026: "A building left half-built because its
+    SCV died is left as it is. Should another SCV finish it?" "Yes." The
+    Barracks' SCV is killed 15 s into its building. The looks past its
+    build time find only Cancel on its card, twice (6 s and 16 s past):
+    building has stopped. The SCV that is left is selected alone by its
+    key and right-clicked onto the building's place; it takes up the
+    work, the Barracks stands, and that is said. The building is never
+    selected to do this (the World fails an Esc or a key with one being
+    built selected), and it is not placed again."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    builder = w.builders["Barracks"]
+    w.kill(builder)
+    assert w.halted == ["Barracks"] and w.groups["9"] == [1 - builder]
+    run_jobs(w, jobs, ctx, 150)
+    (kind, scv, at), = right_clicks_on(w, st, "Barracks")
+    assert scv == 1 - builder
+    looks = [t for k, t in w.touched if k == "Barracks" and t < at]
+    assert len(looks) == norway.FINISH_LOOKS
+    assert any("has stopped (2 looks past its build time showed only Cancel): SCV 1 of 1 "
+               "on key 9 right-clicked onto it to finish it (1 of 2)" in l for l in w.lines)
+    assert w.when("stands", "Barracks") and len(w.when("placed", "Barracks")) == 1
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert "Barracks" in st.landed and st.esc_held == 0
+    for kind, t in w.touched:                               # let go by a number key
+        assert [k for k, kt in w.key_times if kt > t][0].isdigit()
+    assert w.halted == ["Barracks"]                         # (the SCV sent was given no
+                                                            # other order while it built)
+
+
+def test_a_building_whose_scv_was_taken_off_it_is_finished(monkeypatch):
+    """Its SCV alive but given another order (the game halts the building
+    then): the same sign, and one of the two SCVs finishes it (the one
+    that did not build it is picked first, alone out of the two on the
+    key)."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    builder = w.builders["Barracks"]
+    w.sel = [builder]
+    w.click(*norway.live.mm_point(*norway.DEPOTS_AT), button="right")
+    assert w.halted == ["Barracks"]
+    run_jobs(w, jobs, ctx, 150)
+    (kind, scv, at), = right_clicks_on(w, st, "Barracks")
+    assert scv != builder
+    assert any("SCV" in l and "of 2 on key 9 right-clicked onto it" in l for l in w.lines)
+    assert w.when("stands", "Barracks") and st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert len(w.when("placed", "Barracks")) == 1 and st.esc_held == 0
+
+
+def test_an_scv_sent_to_a_building_that_is_only_late_does_no_harm(monkeypatch):
+    """A building whose SCV is at work but slower than reckoned shows the
+    same sign. The SCV sent does nothing to it (in the game it walks up
+    to it); the building stands by its own SCV, and is found standing at
+    a later look. One SCV sent, none after."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    w.BUILD = dict(w.BUILD, Barracks=70.0)
+    run_jobs(w, jobs, ctx, 130)
+    assert len(right_clicks_on(w, st, "Barracks")) == 1 and w.halted == []
+    assert st.to_say[-1] == "Norway: our Barracks is rebuilt." and st.esc_held == 0
+
+
+def test_with_no_scv_left_the_half_built_building_is_given_up_and_never_cancelled(monkeypatch):
+    """Both SCVs dead: their key shows none, at every asking. Given up and
+    said after its askings; the building is not cancelled and stays
+    guarded."""
+    m, w, st, jobs, ctx = half_built(monkeypatch)
+    for i in list(w.groups["9"]):
+        w.kill(i)
+    r = st.rebuild["Barracks"]
+    while r.stage != "given up":
+        run_jobs(w, jobs, ctx, 1.0, names=REBUILD_JOBS)
+        assert w.t < 400
+    assert r.why == "left unfinished" and r.finishes == 0
+    assert st.to_say[-1] == "Norway: cannot rebuild our Barracks: left unfinished."
+    assert "Barracks" in w.unfinished and norway.guarded(st, w.t)
+    assert any("no SCV sent to finish the Barracks (no-scv" in l for l in w.lines)
+
+
+def test_a_second_scv_is_sent_when_the_first_did_not_finish_it(monkeypatch):
+    """The SCV sent is killed on its way: a whole build time (and its
+    walk) later the building still shows only Cancel, and the other SCV
+    is sent, by a right-click a little off the first (a unit in front
+    takes a click). That one finishes it."""
+    m, w, st, jobs, ctx = rebuild_world(monkeypatch, money=2800, lost=("Barracks",))
+    sx, sy = norway.SCV_WAIT
+    w.units.append(dict(kind="scv", x=sx + 1.2, y=sy, busy=0.0, inside=False))
+    w.groups["9"].append(len(w.units) - 1)
+    st.scv_count = 3
+    while not w.when("started", "Barracks"):
+        run_jobs(w, jobs, ctx, 0.5)
+    run_jobs(w, jobs, ctx, 15)
+    w.kill(w.builders["Barracks"])
+    while not w.finishes:
+        run_jobs(w, jobs, ctx, 0.5)
+        assert w.t < 200
+    first = w.finishes[0]
+    w.kill(first[1])                                        # (on its way)
+    run_jobs(w, jobs, ctx, 250)
+    assert len(w.finishes) == 2 and w.finishes[1][1] != first[1]
+    a = [c for c in w.clicks if c[2] == "right"][-2:]
+    assert a[0][:2] != a[1][:2]
+    assert w.when("stands", "Barracks") and st.to_say[-1] == "Norway: our Barracks is rebuilt."
+    assert st.esc_held == 0
+
+
 def test_a_building_left_half_built_is_guarded_for_as_long_as_it_is_there(monkeypatch):
     """The fourth review: the SCV killed, the Barracks stays half built
-    for good. After six looks the rebuild gives up ("left unfinished");
+    for good (here it cannot be finished either: the SCVs sent to it,
+    since the owner's answer of 5 December 2026, do nothing for it).
+    After its looks the rebuild gives up ("left unfinished");
     the site was kept one build time more and then dropped: its spot was
     no longer a building's, its orange panels were men again, and a job's
     box on it and Esc cancelled it. A building once seen unfinished on
     its card is now kept until it is seen standing, or the board has
     shown no building of ours there at every look for GONE_HOLD. The
-    SCVs may repair again once its time is up. It is not cancelled, and
-    no other SCV is sent."""
+    SCVs may repair again once its time is up. It is not cancelled."""
     m, w, st, jobs, ctx = barracks_being_built(monkeypatch)
     io, r = ctx.io, st.rebuild["Barracks"]
     tile, _ = w.unfinished["Barracks"]

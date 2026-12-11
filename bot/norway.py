@@ -7066,7 +7066,32 @@ START_SLACK = 8                # seconds past its walk before a start is taken a
 START_SHARE = 0.9              # of the price gone from the minerals: it has started
 BUILT_SLACK = 6                # seconds past its build time before it is clicked
 BUILT_AGAIN = 10               # seconds between looks at one found unfinished
-BUILT_LOOKS = 6                # such looks before it is given up (its SCV lost?)
+BUILT_LOOKS = 6                # such looks before it is given up (its SCV lost?):
+                               # the Starport's tower, and a building the minimap
+                               # shows where no click took it. A building seen
+                               # unfinished on its card: FINISH_* below
+# The owner, 5 December 2026: "A building left half-built because its SCV
+# died is left as it is. Should another SCV finish it?" "Yes." The sign
+# that building has stopped: the click on its place still shows only
+# Cancel when its build time is past, at FINISH_LOOKS looks running. The
+# price was seen taken when it started, so the time it would stand is
+# known to a second or two; a building whose SCV is at work stands by
+# then. Then one SCV, selected alone by its key, is right-clicked onto
+# the building's place (an SCV right-clicked on an unfinished building of
+# ours takes up the work); the building itself is never selected for
+# this, and no key is pressed with it selected. It is looked at again
+# every FINISH_AGAIN until it stands; still unfinished a whole build time
+# after the SCV could have got there, another is sent, FINISH_TRIES in
+# all, then it is given up and said, as before.
+FINISH_LOOKS = 2               # looks that found only Cancel, past its build time,
+                               # before an SCV is sent: BUILT_SLACK and BUILT_SLACK
+                               # + BUILT_AGAIN (6 s and 16 s) past the time it would
+                               # stand. (Sent in vain to a building whose own SCV is
+                               # only late, it costs that SCV's walk and no more)
+FINISH_TRIES = 2               # SCVs sent to finish one building (Norway has two)
+FINISH_AGAIN = 20              # seconds between looks while the SCV sent is on its
+                               # way or at work (each look selects the building for
+                               # a moment: not more often than is needed)
 BUILT_CLICKS = [(0.0, 0.0), (0.0, -0.8), (-1.2, 0.0)]   # tiles from its middle
                                # clicked in turn (a unit in front takes a click)
 REBUILD_EVERY = 1.0            # seconds between a rebuild's turns
@@ -7147,6 +7172,9 @@ class Rebuild:
         self.looks = self.misses = self.lands = self.scv_looks = 0
         self.gone_reads = 0             # the Starport's key read empty, running
         self.asked_factory = False      # the Starport: a new Factory was asked for
+        self.finishes = self.finish_asks = 0    # SCVs sent to finish it; times asked
+        self.finish_until = None        # the SCV sent has until then to finish it
+        self.finish_due = False         # an SCV is to be sent at its next turn
         self.men = False                # a click on the new building took a unit
         self.late = False               # taken as not started by the minerals: its
                                         # SCV may only be later than reckoned
@@ -8325,6 +8353,8 @@ def _rb_built(c, kind, r):
     io, st = c.io, c.st
     if r.part == "tower":
         return _rb_tower_built(c, kind, r)
+    if r.finish_due:
+        return _rb_finish(c, kind, r)
     catch_up(io)
     clear_modes(io)
     if units_by_key(io, st, "rebuilt") is None:
@@ -8343,16 +8373,9 @@ def _rb_built(c, kind, r):
         site_seen(st, kind, "build", r.spot, io.now() + REBUILD[kind]["build"],
                   unfinished=live.placing_shown(pic))
         r.looks += 1
-        io.log(f"norway: rebuild: the {kind} is still being built ({r.looks} of "
-               f"{BUILT_LOOKS} looks); let go by a key, never Esc")
-        if r.looks >= BUILT_LOOKS:
-            io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} "
-                   f"is left as it is, unfinished: no other SCV is sent to finish "
-                   f"it, it is never cancelled, and while it is there every Esc is "
-                   f"checked and nothing on it is taken for men")
-            return give_up(c, kind, r, "left unfinished")
-        r.next = io.now() + BUILT_AGAIN
-        return
+        io.log(f"norway: rebuild: the {kind} is still being built (look {r.looks}); "
+               f"let go by a key, never Esc")
+        return _rb_unfinished(c, kind, r)
     # the click showed nothing new (a unit in front took it, or the game
     # answered later than the read waited): the building may be selected
     # all the same, so it is let go by a key before anything else
@@ -8388,6 +8411,91 @@ def _rb_built(c, kind, r):
     if r.tries >= REBUILD_TRIES:
         return give_up(c, kind, r, "never started")
     r.stage, r.due_at = "money", None
+
+
+def _rb_unfinished(c, kind, r):
+    """Found unfinished past its build time (only Cancel on its card), and
+    let go already. At FINISH_LOOKS such looks running building has
+    stopped (its SCV dead, or taken off it): another SCV is sent to finish
+    it (finish_building). While that one has time (its walk, and a whole
+    build time: how much was built is not known) it is only looked at,
+    every FINISH_AGAIN. After FINISH_TRIES SCVs sent in vain, or with no
+    SCV to send at BUILT_LOOKS askings, it is given up and said; it is
+    never cancelled, and its site stays guarded (site_over)."""
+    io, st = c.io, c.st
+    if r.finish_until is not None and io.now() < r.finish_until:
+        r.next = io.now() + FINISH_AGAIN
+        return
+    if r.looks < FINISH_LOOKS:
+        r.next = io.now() + BUILT_AGAIN
+        return
+    if r.finishes >= FINISH_TRIES or r.finish_asks >= BUILT_LOOKS:
+        io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} "
+               f"is left as it is, unfinished ({r.finishes} SCVs sent to finish it, "
+               f"asked {r.finish_asks} times): it is never cancelled, and while it "
+               f"is there every Esc is checked and nothing on it is taken for men")
+        return give_up(c, kind, r, "left unfinished")
+    r.finish_due, r.next = True, io.now()   # (at its next turn: a look and a
+                                            # sending in one turn is a long one)
+
+
+def _rb_finish(c, kind, r):
+    """The turn after a look that found building stopped: an SCV sent to
+    finish it. None sent: looked at again, and asked again after."""
+    io = c.io
+    r.finish_due = False
+    r.finish_asks += 1
+    result = finish_building(c, kind, r)
+    if result != "sent":
+        io.log(f"norway: rebuild: no SCV sent to finish the {kind} ({result}; asked "
+               f"{r.finish_asks} of {BUILT_LOOKS} times)")
+        r.next = io.now() + BUILT_AGAIN
+
+
+def finish_building(c, kind, r):
+    """Another SCV sent to finish a building that has stopped: the SCV
+    free the longest (not the one that built it, if there is another),
+    selected alone by its key and seen alone (scv_alone, each read taken
+    once the game has answered), the view on the building, and one
+    right-click on its place: its middle first, then the other points the
+    looks click (a unit of ours in front takes a click: the SCV would
+    follow it). The building is not selected: nothing here can cancel it.
+    Whether the SCV took up the work cannot be read off its card (no
+    picture held shows an SCV at work); it is told by the building, at the
+    looks that follow. "sent", "wait" (none free, or the one picked not
+    seen alone), "no-scv" (its key showed none) or "off-view"."""
+    io, st = c.io, c.st
+    now = io.now()
+    n = max(1, min(st.scv_count, len(st.scv_busy)))
+    free = [k for k in range(n) if st.scv_busy[k] <= now]
+    free = [k for k in free if k != r.scv] or free
+    if not free:
+        return "wait"
+    i = min(free, key=lambda k: st.scv_busy[k])
+    catch_up(io)
+    clear_modes(io)
+    shown = scv_alone(io, st, i, "finish")
+    if not shown:
+        return "no-scv" if shown == 0 else "wait"
+    dx, dy = BUILT_CLICKS[r.finishes % len(BUILT_CLICKS)]
+    view = look(io, *r.spot)
+    x, y = on_view(r.spot[0] + dx, r.spot[1] + dy, view)
+    if not in_free_area(x, y):
+        return "off-view"
+    io.click(x, y, button="right")
+    build = REBUILD[kind]["build"]
+    r.finishes += 1
+    r.finish_until = io.now() + walk_time(r.spot) + build + BUILT_SLACK
+    r.next = io.now() + FINISH_AGAIN
+    if i < len(st.scv_busy):
+        st.scv_busy[i] = r.finish_until     # (given no other work meanwhile)
+    r.scv = i
+    site_seen(st, kind, "build", r.spot, r.finish_until, unfinished=True)
+    io.log(f"norway: rebuild: the {kind} by {r.spot[0]:.0f}, {r.spot[1]:.0f} has "
+           f"stopped ({r.looks} looks past its build time showed only Cancel): SCV "
+           f"{i % shown + 1} of {shown} on key {SCV_KEY} right-clicked onto it to finish it "
+           f"({r.finishes} of {FINISH_TRIES}); looked at every {FINISH_AGAIN} s")
+    return "sent"
 
 
 def _rb_stands(c, kind, r):

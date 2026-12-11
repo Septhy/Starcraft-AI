@@ -944,8 +944,11 @@ short:
    Starport follows. The Barracks repaired: not built yet.
 9. At a tax the rebuild takes the money before marines and Dropships,
    also while the enemy is at home: confirmed as built.
-10. A building left half-built is finished by another SCV: yes. Not
-    built yet.
+10. A building left half-built is finished by another SCV: yes.
+    Built for the rebuild's buildings: only Cancel on its card at two
+    looks past its build time is the sign; an SCV selected alone is
+    right-clicked onto its place (the building is never selected for
+    it); two SCVs at most, then given up and said as before.
 11. The 12 s and three looks before a building is named gone:
     acceptable; confirmed as built.
 
