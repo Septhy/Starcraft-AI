@@ -4454,7 +4454,9 @@ Only where a drop goes and what the men do after is taken from them.
   minimap: none from 10:13 to 11:04; 123, 88 at 11:06; 108, 82 at
   11:20; 111, 93 when drop 3 left (the bot: 117, 88); 104, 85 at the
   order (the bot: 107, 83), or none once that party counts as standing.
-- **Russia's word waits for the front** (`launch`, `cycle_step`): "gone
+- **Russia's word waits for the front** (`launch`, `cycle_step`;
+  changed the same evening, see the owner's answers below: the
+  Dropships now leave with Russia's army and hold over it): "gone
   east" and "gone balks" send nobody while Russia's army is not seen
   meeting his; it is looked for every 3 s with no input spent, the work
   at home goes on, and after 150 s the word lapses with a line in the
@@ -4467,7 +4469,9 @@ Only where a drop goes and what the men do after is taken from them.
   5 tiles or more, the Dropships are aimed again (Unload at the new
   point) until 2 s before they are over it. While they wait for an
   opening the drop point moves with the front.
-- **Under his Battlecruisers** (`fleet_under`): four or more seen in the
+- **Under his Battlecruisers** (`fleet_under`; the ground units are
+  since counted against our men aboard, see the owner's answers below):
+  four or more seen in the
   look at the drop zone with three or fewer of his men and tanks: under
   the middle of the ships. Fewer, or with ground units: not moved. At
   Oslo any one, as before.
@@ -4523,19 +4527,134 @@ are that rule's only test on real pictures. The whole suite: 825 pass.
   the screen too), and how often the front's point jumps between two
   groups from look to look (seen on the recording: 108, 82 and 122, 85
   four seconds apart), each jump a new aim.
-- Under a fleet the landing's trade still decides, by the owner's
-  scoring: sixteen men under four Battlecruisers is no trade of ours,
-  and the Dropships wait. Should a fleet with no ground units be landed
-  under whatever the trade says?
-- Russia's word now waits for the fight to begin, so the men land about
-  20 s into it (the flight). The strong players fly along with Russia's
-  army. Should the Dropships set off with the army and hold over it?
 - The men attack-move to the city named. Should it be only as far as
   the nearest of his, or queued on to a second point as Russia's hit to
   the Balkans is?
-- Is four "a lot" of Battlecruisers?
 - An army that stands by his for 45 s counts as standing. Is that right
   for Russia's sieged tanks?
+
+(Three more questions stood here; the owner answered them the same
+evening: below.)
+
+### The owner's answers of the evening (11 December 2026), and what was built
+
+1. *Russia's word now waits until its army meets the enemy, so the men
+   land about 20 s into the fight. Should the Dropships instead leave
+   with the army and hold over it?* "Yes, the dropships should leave
+   with the army and hold over it."
+2. *Under a Battlecruiser fleet with no ground units, the landing's
+   trade still decides, and 16 men under four Battlecruisers wait. Land
+   regardless?* "It should land anyways."
+3. *Is four "a lot", and three ground units "none"?* "Four or more
+   sounds good. Red's ground assessment should be relative (based on how
+   many units norway plans to drop) - so maybe if its 1 Axis Marine
+   (Red, Blue, Yellow) : 1 Orange Marine (inside dropship) don't drop. if
+   its more like 1 : 1.75 instead then it should be advised to drop."
+4. *Dropships that come home still loaded from Russia's word while his
+   Battlecruisers are at Oslo: to Oslo first (as built), or back to
+   Russia's front first?* "Olso first." As built; nothing changed.
+
+That the 25 s after "gone east" count from when the line was written
+(`GO_DELAY`), the owner confirmed the same morning: they stand.
+
+**With Russia's army** (`fly_with`, `with_step`, `army_toward`; a new
+state of the cycle, "with"; the board and "@N status" say "holding over
+Russia's army"):
+
+- 25 s after Russia's word, with its army not yet meeting his: the
+  loaded Dropships are sent by a plain move (`unload_at` with `move`: a
+  right-click on the minimap, the men stay aboard) to the head of its
+  army. The army is `russia_army` within 110 tiles of the city
+  (`WITH_REACH`), what stands left out, and at least 100 pixels of it
+  (`WITH_ARMY`); its head is the middle of the quarter of those pixels
+  nearest the city (`WITH_SHARE`): over its men, not ahead of the
+  foremost.
+- Over it, every 3 s on the turn's own picture of the minimap (no
+  input): its army seen meeting his (`front_at`) and they unload in
+  front of its foremost men, and from there the drop is the one already
+  built (`landing`, the second half of what `launch` was: the look at
+  the zone and the zone's rule, `follow_front`, home when the men are
+  down, the men's attack-move). Its head moved 6 tiles or more
+  (`WITH_MOVED`): one plain move after it (the selection and one
+  click). A look that shows no army changes nothing.
+- The Dropships are counted on their key every 2 s as on any flight;
+  two counts that show a third of them gone and the rest fly home (the
+  reflex "Dropships lost on the way"). The zone's signs are silent:
+  there is no drop zone yet.
+- Its army not seen meeting his when the word is 150 s old
+  (`GO_STALE`): home with the men aboard, a line in the log, and not
+  sent again for that word.
+- No army of Russia's seen (too few pixels on the move, or none): the
+  word waits at home as before, looked for every 3 s, and lapses at
+  150 s. If its army is seen meeting his while the word waits, the
+  Dropships fly to the front and unload, as built in the morning: a hit
+  too small to count as an army is still dropped for.
+- The chat's confirmation: "Norway: flying with Russia's army to
+  Berlin, 3/5 full." (shorter forms for a long city's name).
+- On trial 74's minimap (the recorder's frames, a look every 5 s): the
+  word was written at 10:09; fewer than 100 of its army's pixels were
+  on the move until 10:45 (103, the head reckoned at 149, 54); its hit
+  on the march was 176 pixels at 10:50 with its head at 160, 71, then
+  147, 72, 150, 78, 138, 84, and 135, 86 at 11:10 when it met his at
+  124, 86: the Dropships would have left at 10:45 to 10:50, flown with
+  it for 20 to 25 s and unloaded 11 tiles on, some 3 s of flight. In
+  the half minute before, 47 to 76 pixels of brown moved about by
+  Finland (153, 38): what they are is not established (the recorder's
+  pictures are blurred; perhaps our own colour's edges), and
+  `WITH_ARMY` is set above them.
+
+**Under his fleet** (`fleet_under`, `fleet_ground`, `men_flying`,
+`judge_drop`, the sign "the drop zone not safe"):
+
+- Four or more Battlecruisers (`DROP_FLEET`, now the owner's figure),
+  and of our men aboard the Dropships that fly 1.75 or more to one of
+  his ground units seen in the look at the zone (`DROP_FLEET_OURS`, the
+  owner's figure; his men and tanks as the eyes read them, a tank as
+  one). Sixteen aboard: under the fleet with nine of his there, not with
+  ten. Our men aboard are those the landing's trade reckons
+  (`men_flying`).
+- The eyes read Germany's men only. Where the minimap shows Italy's or
+  Spain's colour in the zone, his ground units cannot be counted (men
+  are not counted from the minimap), and the fleet is taken for no
+  opening (`FLEET_UNREAD`).
+- A drop aimed under the fleet by this rule (`st.fleet_at`) is not
+  asked the landing's trade on the way: it lands. Away from a fleet the
+  trade decides as before, and so does every other sign (Dropships
+  lost, Russia's attack gone).
+- `DROP_FLEET_GROUND` (three or fewer) is gone.
+
+What stays a proposal: the army's least size and reach, the quarter
+that is its head, the 6 tiles and 3 s of following (`WITH_ARMY`,
+`WITH_REACH`, `WITH_SHARE`, `WITH_MOVED`, `WITH_LOOK_EVERY`); that the
+Dropships hold over the head of its army and not behind it; that a tank
+of his counts as one ground unit; that a fleet seen only later in the
+flight (not at the look made when they are sent to unload) is no
+opening; and everything listed as a proposal above. The owner's own:
+four ships, 1.75 to one, land regardless, leave with the army, the 25 s,
+Oslo first.
+
+Tests (`tests/test_norway_trial74.py`, in the simulated game): the
+Dropships leave 25 s after the word with no front yet and hold over the
+marching army; they follow it (one click), and not when it stands; they
+unload in front when it meets his, a word heard meanwhile kept; home
+after 150 s with the men aboard; two of three lost over the army and
+the last flies home; under four ships with sixteen aboard to eight of
+his they land though the trade is against it; one to one they are not
+aimed under the ships and wait; Italy's or Spain's colour there, no
+opening. On the real picture of 10:39 the head of Russia's army is in
+its mass 60 tiles east of Berlin, not by the bunker. The whole suite:
+880 pass, no pin moved. The bench over the 35 recordings against
+0f822cf lists no change: on the drops that were flown the fleet's
+rule answers as it did before, and the bench does not fly with
+Russia's army (it reads the drops that were flown), so it says nothing
+of that.
+
+Untried live, all of it. Least sure: what the minimap shows as Russia's
+army on the march in a live game (the still pixels are learnt from
+looks 5 s apart; the figures above are from blurred recorder frames);
+the Dropships over the head of an army that is shot at before ten of
+its pixels stand within 8 tiles of his; and the long hold (up to 125 s
+with a count of the Dropships every 2 s).
 
 ## Trial 74 (11 December 2026): the first attack on Finland, the depot by the Heavy Industry, and Norway's word in the chat
 
@@ -4781,9 +4900,12 @@ to be settled where they touched:
 - **Russia's word first, and the word that waits.** Russia's word still
   goes before Oslo's filling; it now also waits until Russia's army is
   seen meeting his. While it waits the Dropships are filled on, and it
-  lapses after `GO_STALE` (150 s) as before.
+  lapses after `GO_STALE` (150 s) as before. (Since the evening: it
+  waits at home only while no army of Russia's is seen; with one seen
+  the Dropships leave with it. The drop's section, the owner's answers.)
 - **The confirmation in the chat** says "when Russia meets him" for
-  Russia's words, since "in 25 s" is no longer when they leave.
+  Russia's words, since "in 25 s" is no longer when they leave. (Since
+  the evening: "flying with Russia's army to Berlin".)
 - The two files of tests for trial 74 are `tests/test_norway_trial74.py`
   (the drop) and `tests/test_norway_trial74_home.py` (Finland's depot
   and the chat).

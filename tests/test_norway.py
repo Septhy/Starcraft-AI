@@ -2753,7 +2753,9 @@ def test_on_the_word_the_dropships_unload_in_front_of_russia_s_men_and_come_home
     """The owner: drop right at the front where Russia attacks, next to
     the enemy; then back to Finland to be filled again. Trial 74 (the
     owner, 11 December 2026): "in front of Russia's men", where its army
-    is attacking; while its army is not seen meeting his, the word waits."""
+    is attacking; until it meets his, the Dropships "leave with the army
+    and hold over it" (the whole of that: tests/test_norway_trial74.py);
+    while no army of Russia's is seen, the word waits."""
     m = trial.load_map()
     w, st = cycle_world(monkeypatch)
     berlin = trial.place(m, "Berlin 1000")
@@ -2761,15 +2763,20 @@ def test_on_the_word_the_dropships_unload_in_front_of_russia_s_men_and_come_home
     # Russia's army: its mass at Smolensk, its foremost men by Warsaw
     front = [(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
     mass = [(160 + (i % 6), 76 + (i // 6)) for i in range(30)]
-    allies = Allies(front + mass)
+    allies = Allies([])
     st.go = ("Berlin 1000", w.t - norway.GO_DELAY, "gone east")
-    for _ in range(3):                                  # none of his near them yet:
+    for _ in range(3):                                  # no army of Russia's seen:
         norway.cycle_step(w, allies, m, st, "pic")      # the word waits, no input spent
         w.sleep(norway.GO_RETRY)
     assert not w.orders and st.go is not None
-    assert sum("waits: Russia's army is not seen meeting his" in l for l in w.lines) == 1
+    assert sum("waits: Russia's army is not seen on the minimap" in l for l in w.lines) == 1
+    allies.px = Allies(front + [(150 + i // 8, 74 + i % 8) for i in range(200)]).px
+    norway.cycle_step(w, allies, m, st, "pic")          # its army, not yet by his: they
+    assert st.cycle == "with" and st.go is None         # leave with it, the men aboard
+    assert [o[0] for o in w.orders] == ["move"] and all(u["inside"] for u in w.units[3:19])
     allies.foe = {live.to_drawn(x * 32, y * 32) for x, y in HIS_BY_WARSAW}
-    norway.cycle_step(w, allies, m, st, "pic")          # its army meets his: at once
+    w.sleep(norway.WITH_LOOK_EVERY)
+    norway.drop_reflex_step(w, allies, m, st, "pic")    # its army meets his: they unload
     what, who, (x, y) = [o for o in w.orders if o[0] == "unload"][-1]
     assert set(who) == {0, 1, 2}
     assert 127.0 <= x < 130.0 and abs(y - 91) <= 1.5    # in front of Russia's men (130
@@ -4233,12 +4240,11 @@ def test_a_drop_aimed_again_under_a_battlecruiser_watches_russia_where_it_looks(
     first, _ = norway.drop_point(allies, "pic", m, "Berlin 1000")
     put(w, m, "brown", tip, 2, most=1.5)
     put(w, m, "brown", bulk, 12, most=2.0)
-    # (one Battlecruiser stands for his fleet with no ground units under
-    # it: against a real one of DROP_FLEET the sixteen men aboard would
-    # wait for an opening, which is another test's matter)
-    monkeypatch.setattr(norway, "DROP_FLEET", 1)
-    w.units.append(dict(kind="battlecruiser", x=first[0], y=first[1] + 4.0, busy=0.0,
-                        inside=False, side="his"))
+    # (his fleet with no ground units under it: under it the landing's
+    # trade is not asked, tests/test_norway_trial74.py)
+    for k in range(norway.DROP_FLEET):
+        w.units.append(dict(kind="battlecruiser", x=first[0] - 1.5 + k, y=first[1] + 4.0,
+                            busy=0.0, inside=False, side="his"))
     read = foes.read
 
     def reading(pic, skip=(), ship_skip=None):

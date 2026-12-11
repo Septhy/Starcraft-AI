@@ -190,9 +190,9 @@ def test_an_ally_s_word_to_go_is_confirmed_in_one_line():
     assert not st.answers and tell(w, c) == []
     say_heard(w, m, st, ("brown", "Ally: gone east"))
     assert st.go[0] == "Berlin 1000"
-    assert tell(w, c) == ["Norway: drop at Berlin when Russia meets him, 3/5 full."]
+    assert tell(w, c) == ["Norway: flying with Russia's army to Berlin, 3/5 full."]
     say_heard(w, m, st, ("brown", "Ally: gone balks"))
-    assert tell(w, c) == ["Norway: drop at Romania when Russia meets him, 3/5 full."]
+    assert tell(w, c) == ["Norway: flying with Russia's army to Romania, 3/5 full."]
     say_heard(w, m, st, ("brown", "Ally: @N drop Warsaw"))
     assert tell(w, c) == ["Norway: Dropships to Warsaw now, 3 of 5 full."]
     assert all(len(l) - len("typed ") <= norway.CHAT_LONGEST
@@ -235,7 +235,8 @@ def test_the_same_heard_line_is_answered_once():
     # two words to go before the first is answered: only the last is confirmed
     w.sleep(norway.SAME_LINE)
     say_heard(w, m, st, ("brown", "Ally: gone east"), ("brown", "Ally: gone balks"))
-    assert [l.split(" when ")[0] for l in tell(w, c)] == ["Norway: drop at Romania"]
+    assert [l.split(",")[0] for l in tell(w, c)] == \
+        ["Norway: flying with Russia's army to Romania"]
 
 
 def test_status_is_answered_with_the_full_dropships_and_the_plan():

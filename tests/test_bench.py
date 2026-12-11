@@ -550,7 +550,8 @@ def test_the_look_made_at_launch_aims_the_drop_again_by_the_code_s_own_rule(tmp_
     """The owner's rules for the drop zone (norway.judge_drop) on the look
     made at launch: DROP_GROUND or more of his men and tanks under the drop
     point move it DROP_SHIFT tiles back, away from the city; his
-    Battlecruisers there, DROP_FLEET or more with no ground units, move it
+    Battlecruisers there, DROP_FLEET or more with our men aboard
+    DROP_FLEET_OURS or more to one of his ground units, move it
     under them (one alone does not). The bench says where the code under test
     would have aimed them again, reckons the flight to the new point and
     judges it on the pictures with it in their middle only. Code without
@@ -593,7 +594,8 @@ def test_the_look_made_at_launch_aims_the_drop_again_by_the_code_s_own_rule(tmp_
     said, _ = drop_probe(path)
     assert eyes(said)[1:] == [
         (1.5, f"the drop zone at 133, 91: aimed again to 136, 91 (under his "
-              f"{norway.DROP_FLEET} Battlecruisers, no ground units with them)"),
+              f"{norway.DROP_FLEET} Battlecruisers, 24 of our men aboard to 0 of his "
+              f"ground units there, {norway.DROP_FLEET_OURS} to one or more)"),
         (3.5, f"the drop zone at 136, 91: 0 of his men, 0 tanks, {norway.DROP_FLEET} "
               f"Battlecruisers, 0 fighters; 0 of Russia's men and 0 of the UK's seen")]
     # code with another judge_drop, or none
