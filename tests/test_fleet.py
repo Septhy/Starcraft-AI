@@ -575,6 +575,141 @@ def test_the_scouts_out_with_the_army_are_counted_and_fall_back(monkeypatch):
     assert st.air.state == "parked" and st.air_guard_most is None
 
 
+def test_a_hit_given_up_leaves_no_old_counts_for_the_next_hits_scouts(monkeypatch):
+    """Trial 48: a hit given up sent the fleet home by clicks of its own
+    and the guard kept that hit's counts. The six Scouts of the next hit
+    were then held against the eleven of the one before: "5 Scouts lost
+    with the army since the last count (6 left)", and the fleet stepped
+    back ten tiles for no loss. The counts start afresh on every way
+    home and every setting out."""
+    from tests.test_trial import StubWatch, blob
+    m = trial.load_map()
+    w = trial.place(m, "Factory 7")
+    front = (w["x"], w["y"])
+    monkeypatch.setattr(trial, "select_group", lambda *a, **k: True)
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (0, None))
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": "9", "scouts": 8, "ha": None}, {"key": "0", "scouts": 3, "ha": None}]
+    st.air_keys = ["9", "0"]
+    st.battle = trial.Battle("Factory 7", 0)
+    st.battle.front = front
+    st.battle.samples = [(10, 100, 8, 20), (40, 90, 8, 14), (70, 20, 30, 14)]   # being lost
+    st.air_guard_at, st.air_guard_most, st.air_guard_last = io.t - 3, 13, 11
+    st.air_hold_until = io.t + 20
+    watch = StubWatch(blob(front, 8), set())
+    assert trial.fight(io, watch, m, st, None) >= 1
+    assert st.battle.retreated and st.air_home
+    assert (st.air_guard_at, st.air_guard_most, st.air_guard_last) == (None, None, None)
+    assert st.air_hold_until < io.t
+
+    # the next hit: every Scout of before is gone, six new ones go out
+    st.fleet = [{"key": "9", "scouts": 6, "ha": None}]
+    st.air_keys = ["9"]
+    io = StubIO()
+    io.t = 900.0
+    st.battle = trial.Battle("Factory 7", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: 6)
+    for _ in range(3):
+        assert trial.steer_fleet(io, watch, m, st, None) not in (None, "parked")
+        io.t += trial.AIR_COUNT_EVERY
+    assert not any("lost" in l or "falls back" in l for l in io.lines), io.lines
+    assert st.air_guard_last == 6 and st.air_guard_most == 6
+
+    # every other way home, and both ways out, start the counts afresh too
+    def stale():
+        st.air_guard_at, st.air_guard_most, st.air_guard_last = io.t, 12, 9
+        st.air_hold_until = io.t + 20
+    def fresh():
+        return (st.air_guard_at, st.air_guard_most, st.air_guard_last) == (None, None, None) \
+            and st.air_hold_until < io.t
+    stale(); trial.recall(io, st, "the enemy is at the massing place"); assert fresh()
+    stale(); trial.park_fleet(io, st, "no troops of ours are forward any more"); assert fresh()
+    stale(); assert trial.stage_fleet(io, None, m, st, "Berlin 1000") == 1 and fresh()
+    stale(); assert trial.send_fleet_with_hit(io, m, st, "Berlin 1000") == 1 and fresh()
+    st.fleet_task = {"colour": "orange"}
+    monkeypatch.setattr(trial, "say", lambda *a, **k: None)
+    stale(); assert trial.return_air(io, m, st) and fresh()
+
+
+def test_the_first_count_of_a_sortie_is_held_against_what_the_keys_held(monkeypatch):
+    """Trial 48: the keys held 13 Scouts at 2:46 and the guard's first
+    count, 14 s later, found 7. It had no count before it, so nothing
+    was said and the fleet stayed out for another minute. The first
+    count is now held against what the keys were last known to hold."""
+    from tests.test_trial import StubWatch, blob
+    m = trial.load_map()
+    w = trial.place(m, "Warsaw 200")
+    front = (w["x"], w["y"])
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": "9", "scouts": 9, "ha": None}, {"key": "0", "scouts": 2, "ha": None},
+                {"key": "8", "scouts": 2, "ha": None}]
+    st.air_keys = ["9", "0", "8"]
+    st.battle = trial.Battle("Berlin 1000", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    watch = StubWatch(blob(front, 8), set())
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (0, None))
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: 7)
+    d = lambda p, q: ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5
+    first = trial.steer_fleet(io, watch, m, st, None)       # out, over the army
+    assert first not in (None, "parked") and not any("lost" in l for l in io.lines)
+    io.t += trial.AIR_COUNT_EVERY
+    spot = trial.steer_fleet(io, watch, m, st, None)        # the first count: 7 of 13
+    assert any("6 Scouts lost with the army since the keys were last counted (7 left)" in l
+               for l in io.lines), io.lines
+    assert d(spot, trial.MASS) < d(first, trial.MASS) - 5 * 32
+    assert st.air_hold_until > io.t and st.air_guard_most == 13 and st.air_guard_last == 7
+    # (half of the 13 gone sends it home at the next count)
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: 6)
+    io.t += trial.AIR_HOLD
+    assert trial.steer_fleet(io, watch, m, st, None) == "parked"
+    assert any("half the Scouts lost with the army (6 of 13 left)" in l for l in io.lines)
+
+
+def test_new_scouts_joining_the_fleet_do_not_hide_a_loss(monkeypatch):
+    """Trial 48: eight Scouts were on the keys, six new ones joined them
+    while the fleet was out, and the next count was eleven: three lost,
+    and the guard, comparing eleven with eight, said nothing."""
+    from tests.test_trial import StubWatch, blob
+    m = trial.load_map()
+    w = trial.place(m, "Warsaw 200")
+    front = (w["x"], w["y"])
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": "9", "scouts": 6, "ha": (0, 0)}, {"key": "0", "scouts": 2, "ha": (0, 0)}]
+    st.air_keys = ["9", "0"]
+    st.battle = trial.Battle("Berlin 1000", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    watch = StubWatch(blob(front, 8), set())
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (0, None))
+    left = [8]
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: left[0])
+    trial.steer_fleet(io, watch, m, st, None)
+    io.t += trial.AIR_COUNT_EVERY
+    trial.steer_fleet(io, watch, m, st, None)               # counted: 8
+    assert st.air_guard_last == 8 and not any("lost" in l for l in io.lines)
+    # six join the keys, by the way new Scouts always do
+    monkeypatch.setattr(trial, "picked_are_scouts", lambda io_, st_, n: True)
+    monkeypatch.setattr(trial, "attack_move", lambda *a: None)
+    monkeypatch.setattr(trial, "add_to_key", lambda io_, st_, entry: None)
+    monkeypatch.setattr(trial, "recount_fleet", lambda *a, **k: False)
+    for _ in range(3):
+        assert trial.add_selected_scouts(io, st, lambda: 2) == 2
+    assert sum(e["scouts"] for e in st.fleet) == 14
+    assert st.air_guard_last == 14 and st.air_guard_most == 14
+    left[0] = 11
+    io.t += trial.AIR_COUNT_EVERY
+    trial.steer_fleet(io, watch, m, st, None)
+    assert any("3 Scouts lost with the army since the last count (11 left)" in l
+               for l in io.lines), io.lines
+    # parked, the newcomers are simply the fleet's: nothing to keep count of
+    trial.park_fleet(io, st, "the test")
+    trial.guard_grew(st, 2)
+    assert st.air_guard_last is None and st.air_guard_most is None
+
+
 def test_the_fleet_does_not_wait_beside_a_bunker_or_turret():
     """Trial 46: "the fleet is near Bunker 3" over Serbia, and seven
     Scouts gone. The spot it is sent to is pushed out of reach of every

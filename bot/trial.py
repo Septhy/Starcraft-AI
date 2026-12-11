@@ -887,6 +887,7 @@ def add_to_fleet(io, st, x, y, kind="Scout"):
         return False
     add_to_key(io, st, entry)            # added to the key
     entry["scouts"] += 1
+    guard_grew(st, 1)
     return True
 
 
@@ -1082,6 +1083,7 @@ def add_selected_scouts(io, st, reselect, depth=0):
             return 0
     add_to_key(io, st, entry)
     entry["scouts"] += n
+    guard_grew(st, n)
     st.last_added_key = entry["key"]
     attack_move(io, *fleet_spot())      # off to the fleet, out of the mass
     if whole > n and depth < 2:
@@ -2249,6 +2251,7 @@ def send_fleet_with_hit(io, mapdata, st, target):
     st.air_moved = io.now()
     st.air_home = False
     st.fleet_spot = over
+    guard_afresh(st)
     return orders
 
 
@@ -2298,6 +2301,7 @@ def stage_fleet(io, watch, mapdata, st, target):
     st.air_moved = io.now()
     st.air_home = False
     st.fleet_spot = by
+    guard_afresh(st)
     io.log(f"air: the fleet comes to wait beside the massing place, at "
            f"{by[0] / 32:.0f}, {by[1] / 32:.0f}, while the hit is sent")
     return len(keys)
@@ -4191,6 +4195,7 @@ def fight(io, watch, mapdata, st, picture):
             io.click(*live.minimap_point(*fleet_spot()), button="right")
             io.sleep(0.04)
         st.air_home = True
+        guard_afresh(st)
         st.lost_hits.append((len(st.sent_at), battle.target))
         io.log(f"hit at {battle.target} is being lost: {orders} groups of "
                f"survivors and the air pulled back to the massing place")
@@ -4441,9 +4446,29 @@ def park_fleet(io, st, why):
         io.sleep(0.04)
     st.air_home = True
     st.fleet_spot = None
+    guard_afresh(st)
+    io.log(f"{why}: the fleet pulled back to wait for the next hit")
+
+
+def guard_afresh(st):
+    """The guard's counts of the Scouts out with the army start afresh:
+    the fleet has been sent home, or is setting out. (Trial 48: a hit
+    given up sent the fleet home by clicks of its own and the counts
+    stayed, so the six Scouts of the next hit were held against the
+    eleven of the one before: "5 Scouts lost with the army", and a step
+    back for no loss.)"""
     st.air_guard_at = st.air_guard_most = st.air_guard_last = None
     st.air_hold_until = -1e9
-    io.log(f"{why}: the fleet pulled back to wait for the next hit")
+
+
+def guard_grew(st, n):
+    """New Scouts have joined the keys while the fleet is out: the
+    guard's last count and its most grow with them, so that their coming
+    does not hide a loss (trial 48: eight on the keys and six new were
+    eleven at the next count, and nothing was said of the three)."""
+    if st.air_guard_last is not None:
+        st.air_guard_last += n
+        st.air_guard_most = max(st.air_guard_most or 0, st.air_guard_last)
 
 
 AIR_COUNT_EVERY = 10           # seconds between counts of the Scouts while
@@ -4472,8 +4497,15 @@ def fleet_guard(io, mapdata, st):
     n = fleet_left(io, st)
     if n is None:
         return None
-    most = st.air_guard_most = max(st.air_guard_most or 0, n)
-    last, st.air_guard_last = st.air_guard_last, n
+    last, first = st.air_guard_last, st.air_guard_last is None
+    if first:
+        # the first count since it set out is held against what the keys
+        # were last known to hold (trial 48: 13 on the keys, 7 at the
+        # first count 14 s later, and nothing said for want of a count
+        # before it)
+        last = sum(e.get("scouts", 0) for e in st.fleet) or None
+    most = st.air_guard_most = max(st.air_guard_most or 0, n, last or 0)
+    st.air_guard_last = n
     if most >= 2 and n <= most * LOSING_HALF:
         park_fleet(io, st, f"half the Scouts lost with the army ({n} of "
                            f"{most} left)")
@@ -4485,8 +4517,9 @@ def fleet_guard(io, mapdata, st):
             io.sleep(0.05)
             io.click(*live.minimap_point(*back), button="right")
         st.fleet_spot, st.air_hold_until = back, now + AIR_HOLD
-        io.log(f"fleet: {last - n} Scouts lost with the army since the last "
-               f"count ({n} left): it falls back {AIR_FALL_BACK} tiles toward "
+        io.log(f"fleet: {last - n} Scouts lost with the army since "
+               f"{'the keys were last counted' if first else 'the last count'} "
+               f"({n} left): it falls back {AIR_FALL_BACK} tiles toward "
                f"the massing place")
         return "back"
     return None
@@ -4586,6 +4619,7 @@ def recall(io, st, why):
         io.key(key)
         io.sleep(0.05)
         attack_move(io, *fleet_spot())
+    guard_afresh(st)
     io.log(f"army recalled to the massing place: {why}")
     return True
 
@@ -5604,6 +5638,7 @@ def follow_ally_air(io, watch, mapdata, st):
         # the planes are gone: no more following, back to the mass cycle
         st.fleet_task = None
         st.air_home = True
+        guard_afresh(st)
         set_air_state(io, st, "parked", "every Scout lost")
         say(io, st, "my air is gone", force=True)
         io.log("bring air: the fleet has been lost")
@@ -5853,6 +5888,7 @@ def return_air(io, mapdata, st):
         io.sleep(0.05)
         attack_move(io, *fleet_spot())
     st.air_home = True                  # parked until the next hit sends it
+    guard_afresh(st)
     say(io, st, "air coming back", force=True)
     io.log("return air: the fleet called back to its spot")
     return True
