@@ -6941,9 +6941,12 @@ def _defend(c):
 # in the air; a Starport a Factory). The numbers are the map's (its UNIx
 # section): each costs its price in minerals and the same again in gas,
 # which the tax pays alike, so the minerals are read; build times are at
-# the Fastest speed. Every number and choice here is a proposal until the
-# owner confirms it, and none of it has been played (docs/norway-notes.md,
-# 5 December 2026, says what must be seen live first).
+# the Fastest speed. The owner confirmed the rebuild on 5 December 2026
+# (docs/norway-notes.md, "The owner's answers, 5 December 2026"): the
+# money's first call at a tax, also while the enemy is at home, and the
+# 12 s and three looks before a building is named gone. The other numbers
+# here are proposals, and none of it has been played (the notes of 5
+# December 2026 say what must be seen live first).
 REBUILD_ORDER = ("Barracks", "Starport", "Command Center")   # (marines are the army)
 REBUILD = {
     "Barracks": dict(menu="b", key="b", price=500, build=37.8, needs="Command Center"),
@@ -6961,7 +6964,10 @@ REBUILD_TRIES = 3              # tries a building (a placement, and the check th
                                # it started), then it is given up and said
 TAX_EVERY = 300                # game seconds between taxes (the first at TAX_AT)
 TAX_HOLD = 45                  # game seconds from a tax in which the rebuild whose
-                               # turn it is has the money's first call (at most)
+                               # turn it is has the money's first call (at most),
+                               # before marines and Dropships (the owner, 5
+                               # December 2026: right also while the enemy is at
+                               # home)
 TAX_READ = 10                  # game seconds after a tax before the minerals read
                                # are taken for the tax's (the board's middle of its
                                # last three readings); still short then, the rebuild
@@ -8616,7 +8622,9 @@ def _rebuild_done(kind):
 # there: the job "Oslo drop"), and his Battleships there with none of our
 # allies' (nobody walks and nobody flies there: Norway keeps out). With
 # none of his Battleships seen, the men walk as they did, and the Dropships
-# loaded by then drop at Oslo too, once for the attack.
+# loaded by then drop at Oslo too, once for the attack (the owner, 5
+# December 2026, asked whether they should drop there or keep to Russia's
+# words: "Should drop there").
 OSLO = "Oslo 1000"
 OSLO_LOOK_EVERY = 4            # seconds between looks at Oslo while it is attacked
 OSLO_LOOK_WAIT = 0.1           # seconds after the view is moved there before the
@@ -8627,7 +8635,11 @@ OSLO_SHIPS_KEEP = 12           # seconds one of his Battleships seen there is
                                # believed after the look that saw it (the eye
                                # misses a moving one in two looks of six)
 OSLO_ALLIES = 3                # of our allies' units seen there at a look: they
-                               # are in the fight (one or two may be misread)
+                               # are in the fight (one or two may be misread).
+                               # Planes count: the eyes cannot tell the UK's
+                               # Spitfires from men, and the map sends twelve to
+                               # Oslo with Germany's landing (the owner, 5
+                               # December 2026: "Yes they count as allies")
 OSLO_ALLIES_KEEP = 12          # seconds they are believed after the look that saw them
 OSLO_FILL_MOST = 60            # seconds the Dropships are filled for Oslo; then
                                # those full by then go
@@ -8902,7 +8914,9 @@ GONE_HOLD = 12.0               # seconds over which every look must have shown n
 GONE_LOOKS = 3                 # our colour there, and at least so many looks: the
                                # game's bars on the minimap (the frame closing in on a
                                # place) hide a standing building for a picture or two,
-                               # a few times 2.6 s apart (the bench, 5 December 2026)
+                               # a few times 2.6 s apart (the bench, 5 December 2026).
+                               # A real loss is so noticed 12 s later (the owner, 5
+                               # December 2026: "Acceptable")
 
 
 def run(io, mapdata=None, general=None, save_lessons=None, ears=None):

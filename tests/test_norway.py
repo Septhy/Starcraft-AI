@@ -4677,9 +4677,12 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     of Germany's Battleships at Oslo (step 7b.4, the owner's answer that
     day). The owner confirmed the rows that day, but for the lost
     Starport and Barracks, which are rebuilt instead (step 7b.5, with
-    the lost Command Center):
-    proposals still. So is the row that sends the army at Finland again
-    after every failure (trial 72)."""
+    the lost Command Center): those three are confirmed since his
+    answers of 5 December 2026 to the questions put after that step (the
+    rebuild's money first at a tax, also while the enemy is at home:
+    "Yes"; the 12 s and three looks before a building is named gone:
+    "Acceptable"). One row is a proposal still: the one that sends the
+    army at Finland again after every failure (trial 72)."""
     w = World([])
     jobs = norway.norway_jobs(w, norway.State())
     assert jobs.answers is not None
@@ -4687,9 +4690,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
-    assert {s["name"] for s in rows if s.get("proposed")} == {
-        "the Starport lost", "the Barracks lost", "the Command Center lost",
-        "Finland not taken again"}
+    assert {s["name"] for s in rows if s.get("proposed")} == {"Finland not taken again"}
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
@@ -4697,7 +4698,7 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
                       "nothing listed fits",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 4 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 1 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)

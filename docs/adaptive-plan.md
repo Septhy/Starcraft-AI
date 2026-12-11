@@ -698,8 +698,9 @@ to 47: 15 dogfights, 996 pictures):
   reads turrets and bunkers on the screen yet). Damage that does not
   kill counted against us, shields too, so 3 Scouts did not stay to
   kill a lone marine (0.8). Since the owner's answer of 4 December
-  ("Shield should never count") only the hurt to the hull counts, and
-  they do (12).
+  ("Shield should never count") only the hurt to the hull counted, and
+  they do (12); since the answer of 5 December ("No hull damage should
+  not count") only what dies counts.
 Norway's drop signs fired on none of the three drops held.
 
 Norway's drops, by the owner's rule above (docs/norway-notes.md, 4
@@ -722,16 +723,18 @@ answers after step 7", below): the values, the fire's 0.8, the 1.2 and
 1.0, the bunker as manned, and for the drops the seat as a marine, the
 men landing at once, the 12 tiles and the 90 s, all kept; shields no
 longer counted as lost; and no man counted from a minimap dot (a man to
-a pixel goes, step 7b). Still open: whether the hull's hurt counts; an
-eye for turrets and bunkers on the screen, and for his Dragoons and
-Heavy MG Infantry; while the fleet rests (nothing near), looks are 1.5
-s apart.
+a pixel goes, step 7b). Whether the hull's hurt counts was answered on
+5 December: it does not ("The owner's answers after step 7b", below).
+Still open: an eye for turrets and bunkers on the screen, and for his
+Dragoons and Heavy MG Infantry; while the fleet rests (nothing near),
+looks are 1.5 s apart.
 
 ## The owner's answers after step 7 (4 December 2026)
 
 Asked when step 7 was built; the owner's words are quoted. What follows
 from them is step 7b (the order of the work, below). The owner answered
-every check; only whether hull damage counts (17) waits for a word.
+every check; whether hull damage counts (17) waited for a word, which
+came on 5 December 2026: it does not.
 
 Norway, home attacked:
 1. "If Norway notices that Red Battlecruisers are in Oslo, fully load
@@ -795,7 +798,8 @@ The trade (`bot/trade.py`: Russia's air and Norway's drops):
     count either if that makes it easier for the AI to calculate and
     respond quicker)." Shields are no longer counted as lost. Counting
     hull damage costs no time (the fight's estimate takes about 4 ms
-    either way), so it stays counted until the owner says otherwise.
+    either way), so it stayed counted until the owner said otherwise,
+    on 5 December 2026: "No hull damage should not count."
 
 ### Step 7b: the order of the work
 
@@ -806,7 +810,10 @@ Each part with its tests, the bench, and a build:
    off). On the bench only Russia's trade lines change, by a tenth or
    so, and one "the trade against us" goes: 3 Scouts on a lone marine
    (trial 47, 11:56), now worth staying for. Norway's drops do not
-   change (marines and Dropships have no shields).
+   change (marines and Dropships have no shields). Since 5 December
+   2026 the hull's hurt is no loss either (the owner's answer 1 after
+   step 7b, below): only what dies counts, `lost_share` and `HULL_LOST`
+   are gone.
 2. Norway: twelve Dropships; Russia's word goes with what is loaded;
    the catch-all acts; the confirmed rows marked so in the table. Done
    (docs/norway-notes.md, 4 December 2026): twelve and never more, the
@@ -893,6 +900,39 @@ Each part with its tests, the bench, and a build:
    built is guarded for as long as it is there; a held Esc is always
    followed by a let-go; a black picture lets no Esc through. A test
    of random inputs is kept.
+
+### The owner's answers after step 7b (5 December 2026)
+
+Eleven questions were put after step 7b; the owner answered them all.
+Each with what was done is in docs/norway-notes.md, "The owner's
+answers, 5 December 2026" (brought up to date as each is built). In
+short:
+1. Hull damage does not count in the trade: built (only what dies is a
+   loss, both countries).
+2. An "@N drop" also turns home when the attack there has gone: yes.
+   Not built yet.
+3. At Oslo the UK's planes count as allies: confirmed as built.
+4. Men already walking to Oslo are called back when Battlecruisers are
+   first seen there: yes. Not built yet.
+5. With no Battlecruisers at Oslo the loaded Dropships drop there:
+   confirmed as built.
+6. Russia's word goes first while the Dropships are filled for Oslo.
+   Not built yet.
+7. With the enemy at Murmansk the new Starport is built at home with
+   its own tower: yes. Not built yet.
+8. A lost Factory is rebuilt, and a new Barracks repaired: yes. Not
+   built yet.
+9. At a tax the rebuild takes the money before marines and Dropships,
+   also while the enemy is at home: confirmed as built.
+10. A building left half-built is finished by another SCV: yes. Not
+    built yet.
+11. The 12 s and three looks before a building is named gone:
+    acceptable; confirmed as built.
+
+The table: the three rebuild rows are confirmed; "Finland not taken
+again" is the one row still a proposal. A twelfth question, about the
+numbers of the drop zone, Oslo and the rebuild, is not answered: they
+stay proposals.
 
 ## Phase 4: Russia on the same pieces
 

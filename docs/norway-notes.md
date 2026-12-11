@@ -3583,3 +3583,170 @@ on Windows now runs the new test files too (`tests/test_chat.py`,
 `tests/test_team.py`, `tests/test_edge.py`,
 `tests/test_norway_trial72.py`, `tests/test_norway_merge72.py`).
 
+
+## The owner's answers, 5 December 2026
+
+Eleven questions were put to the owner after step 7b (the notes above
+of 4 and 5 December). The owner answered all eleven on 5 December; the
+questions and the answers are quoted word for word. A twelfth question,
+about the numbers of the drop zone, Oslo and the rebuild, is not
+answered: those numbers stay proposals. Nothing built for these
+answers has been played live. This section is brought up to date as
+each answer is built, one commit an answer; what is not built yet says
+so.
+
+### 1. Hull damage does not count in the trade
+
+"Should hull damage count in the trade? It counts now." The owner: "No
+hull damage should not count."
+
+**Built** (`bot/trade.py`, both countries). What either side loses in a
+trade is what of it dies, and nothing else: `engage` sums the dead
+(`lost_share` and `HULL_LOST` are gone). Until now the hurt to the hull
+of ours that lived was a loss, as a share of the hull. What that
+changes, by the estimate's own numbers (the old in brackets):
+
+- A fight in which ours kill and none of ours dies is 99, whatever the
+  hurt: 5 Scouts on two of his fighters (3.8), 8 Scouts on a lone
+  Battleship (9.9), 3 Scouts on a lone marine (12.2).
+- A fight in which some of ours die is reckoned by the dead alone, a
+  little bolder: 5 Scouts on 4 of his fighters 2.0 (1.7); 8 Scouts on a
+  Battleship with a marine, a bunker and a turret beside it 1.7 (1.3).
+  Fights lost stay lost: 5 Scouts on 10 of his fighters 0.3 (0.3).
+- **His guns with nothing else there.** When ours have nothing to
+  shoot, the estimate plays only the two seconds of pulling out
+  (`trade.LEAVE`). Under one or two of his turrets or bunkers no Scout
+  dies in them, so nothing is lost and the trade is even (1.0), where
+  it was a trade of nothing (0.0). Russia's "the trade against us" (it
+  fires under 1.0) therefore no longer turns the fleet away from one or
+  two guns: it takes three (a Scout dies as they pull out). A hop
+  toward such a place is still not made (to go in takes 1.2), and the
+  spots the fleet is sent to are moved off the guns as before. One
+  turret with a man of his beside it is a fight worth taking now (the
+  man dies, no Scout does: 99, where it was 0.5 and the fleet went
+  back out of the turret's reach).
+- The same for losses that nothing seen explains (Russia's "an unseen
+  enemy is reckoned with"): with nothing of his seen, under 130 damage
+  a second no Scout dies in the two seconds, and the trade is even
+  where it was a trade of nothing.
+- Norway's drops: a landing's trade counts our dead, not the wounded:
+  16 men on 12 of his 2.4 (2.0). The 1.2 and the 1.0 are as they were.
+
+Tests: `tests/test_trade.py` (`test_only_what_dies_is_a_loss`, in place
+of the test of the hull's share; in
+`test_buildings_shoot_but_are_not_shot_unless_named` one and two guns
+are an even trade and three cost a Scout; in
+`test_what_cannot_be_seen_makes_the_trade_worse` the unseen fire under
+130 a second), `tests/test_fleet.py`
+(`test_turrets_by_the_fleet_that_would_cost_a_scout_are_a_trade_against_us`
+and `test_a_turret_by_the_fleet_that_costs_no_scout_is_no_trade_against_us`:
+the test that one turret by the fleet turns it away is rewritten, since
+it no longer does), `tests/test_bench.py`
+(`test_turrets_that_would_cost_a_scout_are_found_and_hidden_ones_are_not`:
+the same for the bench's probe of a recorded dogfight).
+
+A question for the owner: should Scouts that are only shot at (his
+guns, nothing of his to shoot) still be turned away, as they were
+while the hull's hurt counted?
+
+### 2. An "@N drop" also turns home when the attack there has gone
+
+"Should an "@N drop" also turn home when the attack there has gone? Now
+only drops for Russia's "gone east" do." The owner: "Yes."
+
+Not built yet.
+
+### 3. At Oslo the UK's planes count as allies
+
+"At Oslo, do the UK's planes count as allies? The eyes cannot tell
+Spitfires from men, and the map sends twelve to Oslo at about 7:21
+every game." The owner: "Yes they count as allies."
+
+**Confirmed as built**; nothing changed in play. The look at Oslo
+counts our allies' units in the place's box by their colour (Russia's
+brown, the UK's teal: `_oslo_look`, `zone.brown + zone.teal`), three or
+more are "our allies there" (`OSLO_ALLIES`), and a plane counts as a
+man does. Written into the row "Germany's Battleships at Oslo, our
+allies there" and beside `OSLO_ALLIES`. The three units, the 12 s and
+the 4 s are still proposals (question 12).
+
+### 4. Men walking to Oslo are called back when Battlecruisers are seen
+
+"Should men already walking to Oslo be called back when Battlecruisers
+are first seen there? Now they are not." The owner: "Yes."
+
+Not built yet.
+
+### 5. With no Battlecruisers at Oslo the loaded Dropships drop there
+
+"With no Battlecruisers at Oslo, should the loaded Dropships drop there
+(as built) or keep to Russia's words?" The owner: "Should drop there."
+
+**Confirmed as built**; nothing changed in play. With the enemy at our
+buildings by Oslo, Oslo looked at once and none of his Battleships
+believed there, the Dropships go to Oslo with whoever is aboard, once
+in the attack (`_oslo_drop_due`, `_oslo_drop`). Written into the answer
+"Oslo drop" of the row "home attacked". (Which goes first when Russia's
+word is waiting is answer 6.)
+
+### 6. Russia's word goes first
+
+"While the Dropships are filled for Oslo, Russia's "gone east" is set
+aside. Should Russia's word go first?" The owner: "Russia word should
+go first."
+
+Not built yet.
+
+### 7. With the enemy at Murmansk the new Starport is built at home
+
+"With the enemy at Murmansk the new Starport waits. Should it be built
+at home with its own tower (500 more)?" The owner: "Yes."
+
+Not built yet.
+
+### 8. A lost Factory is rebuilt, and a new Barracks repaired
+
+"Should a lost Factory be rebuilt, and a new Barracks repaired?" The
+owner: "Yes."
+
+Not built yet.
+
+### 9. At a tax the rebuild takes the money first
+
+"At a tax the rebuild takes the money before marines and Dropships, for
+up to 45 game seconds. Is that right while the enemy is at home?" The
+owner: "Yes."
+
+**Confirmed as built**; nothing changed in play (`rebuild_holds`,
+`TAX_HOLD` = 45). Written into the three rebuild rows and beside
+`TAX_HOLD`.
+
+### 10. A building left half-built is finished by another SCV
+
+"A building left half-built because its SCV died is left as it is.
+Should another SCV finish it?" The owner: "Yes."
+
+Not built yet.
+
+### 11. Twelve seconds and three looks before a building is named gone
+
+"Are the 12 s and three looks before a building is named gone
+acceptable? A real loss is noticed 12 s later." The owner:
+"Acceptable".
+
+**Confirmed as built**; nothing changed in play (`GONE_HOLD` = 12 s,
+`GONE_LOOKS` = 3, in the board's "is gone" tests). Written into the
+three rebuild rows and beside `GONE_HOLD`.
+
+### The table of answers
+
+The rows "the Starport lost", "the Barracks lost" and "the Command
+Center lost" are confirmed (`"proposed": false`): the owner's rule of 4
+December that a lost Barracks, Command Center or Starport is rebuilt,
+with the answers above to what was asked about it as built. The log
+now says "1 of them proposed answers not yet confirmed by the owner":
+"Finland not taken again" (trial 72) is the one row still a proposal.
+Each confirmed row says which of its numbers are proposals still (the
+three tries, the waits and looks while a building is built; at Oslo
+the three units, the 12 s, the 4 s and the 60 s): the owner was not
+asked about them one by one, and question 12 is open.
