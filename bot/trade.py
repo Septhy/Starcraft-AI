@@ -50,6 +50,8 @@ UNITS = {
     # in the air
     "scout": dict(hp=220, shields=40, plasma=2, armour=5, size="large", flies=True,   # Light Fighter (Russia)
                   air=(22, 2, 22, "explosive", 4), ground=(12, 1, 30, "normal", 4)),
+    "wraith": dict(hp=180, shields=0, armour=2, size="large", flies=True,             # Standard Fighter (Norway)
+                   air=(40, 1, 22, "explosive", 5), ground=(10, 1, 30, "normal", 5)),
     "messerschmitt": dict(hp=200, shields=80, plasma=1, armour=5, size="large",       # German Messerschmitt
                           flies=True, air=(27, 2, 22, "explosive", 4),
                           ground=(14, 1, 30, "normal", 4)),
@@ -95,6 +97,7 @@ MAP_CHANGES = {}               # kind -> another map's own numbers (none)
 VALUES = {
     ("ours", "scout"): 1.0, ("theirs", "messerschmitt"): 1.5,  # owner: more than 1
     ("theirs", "battlecruiser"): 5.0,                           # owner: more than 4
+    ("ours", "wraith"): 1.0,                                    # proposal (a Scout's price)
     ("ours", "dropship"): 0.75, ("ours", "marine"): 0.125,      # proposals (price)
     ("ours", "elite marine"): 0.06, ("ours", "rifle soldier"): 0.225,
     ("ours", "elite soldier"): 0.25, ("ours", "flame"): 0.19,
