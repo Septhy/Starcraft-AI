@@ -106,6 +106,8 @@ def test_a_retake_brings_an_scv_and_builds_a_depot_by_the_heavy_industry(monkeyp
     assert st.hi_stage == "walk" and not w.depots
     assert st.scv_busy[scv] >= norway.HI_WALK                       # the depots' job leaves it
     assert any("waits" in l for l in w.lines)
+    turns(w, c, norway.HI_WALK + 20)                                # a long fight
+    assert st.scv_busy[scv] > w.t and not w.depots                  # it is kept for this
     mm.red = block(spot, norway.HI_REACH)                           # the fight is over
     turns(w, c, 10)
     assert w.depots == [norway.HI_DEPOT_SPOTS[0]]

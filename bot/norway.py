@@ -6183,6 +6183,9 @@ def _hi_depot(c):
     elif not heavy_industry_quiet(c.watch, c.picture, c.mapdata):
         say("the SCV for the depot by the Heavy Industry waits: Germany's "
             "men or buildings show there")
+        if st.hi_scv is not None:       # (and is given no depot by Arkhangelsk
+            st.scv_busy[st.hi_scv] = max(st.scv_busy[st.hi_scv],    # meanwhile)
+                                         now + 2 * HI_EVERY)
         return
     else:
         i = st.hi_scv if st.hi_scv is not None else 0
