@@ -326,6 +326,8 @@ class State:
         self.army_called_home = False
         self.ears, self.heard_at, self.go = None, -1e9, None
         self.ally_names = set()         # names read in an ally's colour
+        self.answers = []               # lines owed to an ally's word (answer_line)
+        self.answered = {}              # (name, what was said) -> when it was answered
         self.last_go, self.redrop = None, False   # the last word obeyed; tried again
         self.home_at, self.came_full = -1e9, 0    # home from a drop; found full after
         self.turned_back = False        # the last drop came home with its men on purpose
@@ -3661,10 +3663,108 @@ def heard(io, mapdata, st):
             io.log(f"norway: heard '{said[:40]}': the Dropships go to "
                    f"{word[0]}"
                    + (f" (written {age:.0f} s ago)" if age >= 2 else ""))
+            owe_answer(st, ("go", word[0], word[1]), name, said, clock)
+        elif STATUS_ASKED.search(said):
+            owe_answer(st, ("status",), name, said, clock)
+        elif DROP_ORDER.search(said):
+            owe_answer(st, ("where",), name, said, clock)
     ears.orders(clock)                  # (Russia's "@R" orders are not ours)
     note = ears.trouble()
     if note:
         io.log(note)
+
+
+# Norway's word in the chat (the owner, after trial 74): an ally's "gone
+# east", "gone balks" or "@N drop <city>" is confirmed in one line that
+# says what Norway will do, and "@N status" is answered with the full
+# Dropships and the plan. A line is owed when the word is taken in and
+# typed by the job "tell the allies" at its own turn, like every other
+# line of Norway's: never inside another job's boxes and orders.
+STATUS_ASKED = re.compile(r"@\s*n\s+status\b", re.I)
+SAME_LINE = 30                 # seconds within which the same words from the same
+                               # name are the same line read again, not a new one
+                               # (the reader's own window is bot/team.REPEAT_WINDOW)
+ANSWER_GAP = 3                 # seconds after a chat line of ours before an answer
+                               # is typed (other lines wait trial.CHAT_EVERY)
+CHAT_LONGEST = 60              # letters a chat line of ours may have (trial.say)
+
+
+def owe_answer(st, what, name, said, clock):
+    """An ally's word is owed one line in answer: once for the same words
+    from the same name, and only the latest of its kind is kept."""
+    key = (name, " ".join(said.lower().split()))
+    if clock - st.answered.get(key, -1e9) < SAME_LINE:
+        return False
+    st.answered[key] = clock
+    st.answers = [a for a in st.answers if a[0] != what[0]] + [what]
+    return True
+
+
+def fleet_full(st):
+    """(Dropships known to be full, Dropships on their key)."""
+    n = st.drop_count or 0
+    return min(max(len(st.drop_full), st.sent_full), n), n
+
+
+def plan_words(st):
+    """What Norway is doing now, in a few words, for "@N status"."""
+    from bot import places
+    full, n = fleet_full(st)
+    city = places.plain(st.last_go[0]) if st.last_go else "the drop"
+    if st.home_attack is not None:
+        return "defending " + places.plain(str(st.home_attack[0]))
+    if st.cycle == "out":
+        return "flying to " + city
+    if st.cycle == "hold":
+        return "waiting by " + city
+    if st.cycle == "back":
+        return "flying home"
+    if not st.finland_clear:
+        job = getattr(getattr(st, "jobs", None), "by_name", {}).get("Finland")
+        again = st.finland_again_at is not None or \
+            (job is not None and job.state == job_rules.FAILED)
+        return "retaking Finland" if again else "taking Finland"
+    if st.go is not None:
+        return "going to " + places.plain(st.go[0])
+    if not n:
+        return "making Dropships"
+    return "waiting for the word" if full >= n else "loading"
+
+
+def fit(*forms):
+    """The first of these lines that a chat line can hold, else the last
+    cut short."""
+    for line in forms:
+        if len(line) <= CHAT_LONGEST:
+            return line
+    return forms[-1][:CHAT_LONGEST]
+
+
+def answer_line(st, what):
+    """The line owed to an ally's word, made when it is typed, so that
+    it says how things stand then."""
+    from bot import places
+    full, n = fleet_full(st)
+    if what[0] == "status":
+        plan = plan_words(st)
+        return fit(f"Norway: {full} of {n} Dropships full. Plan: {plan}.",
+                   f"Norway: {full}/{n} Dropships full. Plan: {plan}.",
+                   f"Norway: {full}/{n} full. {plan}.")
+    if what[0] == "where":
+        return "Norway: drop where? I do not know that city."
+    city, why = places.plain(what[1]), what[2]
+    if st.cycle != "home":
+        return fit(f"Norway: {city} heard. The Dropships are away now.",
+                   f"Norway: {city} heard. Dropships away.")
+    if not n:
+        return fit(f"Norway: {city} heard. No Dropships yet.")
+    if not full and not st.men_aboard:
+        return fit(f"Norway: {city} heard. 0 of {n} Dropships full, loading.",
+                   f"Norway: {city} heard. 0/{n} full, loading.")
+    when = "now" if why in AT_ONCE else f"in {GO_DELAY} s"
+    return fit(f"Norway: Dropships to {city} {when}, {full} of {n} full.",
+               f"Norway: Dropships to {city} {when}, {full}/{n} full.",
+               f"Norway: Dropships to {city}, {full}/{n} full.")
 
 
 def cut_here(io, st):
@@ -7061,11 +7161,17 @@ def _again(c):
 
 
 def _tell_due(c):
-    return bool(c.st.to_say) and c.io.now() - c.st.last_chat >= trial.CHAT_EVERY
+    since = c.io.now() - c.st.last_chat
+    return bool(c.st.answers) and since >= ANSWER_GAP or \
+        bool(c.st.to_say) and since >= trial.CHAT_EVERY
 
 
 def _tell(c):
-    trial.say(c.io, c.st, c.st.to_say.pop(0), force=True)
+    st = c.st
+    if st.answers:                      # an ally's word is answered first
+        trial.say(c.io, st, answer_line(st, st.answers.pop(0)), force=True)
+    else:
+        trial.say(c.io, st, st.to_say.pop(0), force=True)
 
 
 # -------------------------------------------- home attacked (step 7.7)

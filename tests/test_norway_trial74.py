@@ -148,3 +148,148 @@ def test_the_depot_goes_on_the_next_spot_and_is_given_up_after_its_tries(monkeyp
     assert not w.depots and st.hi_stage == "given up" and w.refused == 0
     assert sum("given up" in l for l in w.lines) == 1
     assert not norway._hi_depot_due(c)
+
+
+# ------------------------------------------------- Norway's word in the chat
+def chat_world():
+    m = trial.load_map()
+    w = tn.World([])
+    w.type_text = lambda text: w.lines.append("typed " + text)
+    st = norway.State()
+    st.ears = tn.Ears()
+    st.allied_chat = True
+    c = types.SimpleNamespace(io=w, st=st, mapdata=m, watch=None, picture=None)
+    return m, w, st, c
+
+
+def say_heard(w, m, st, *lines):
+    st.ears.queue = list(lines)
+    norway.heard(w, m, st)
+
+
+def tell(w, c, seconds=10):
+    """The job "tell the allies" at its turns; the lines it typed."""
+    before = len(w.lines)
+    end = w.t + seconds
+    while w.t < end:
+        if norway._tell_due(c):
+            norway._tell(c)
+        w.sleep(0.5)
+    return [l[len("typed "):] for l in w.lines[before:] if l.startswith("typed ")]
+
+
+def test_an_ally_s_word_to_go_is_confirmed_in_one_line():
+    """"gone east", "gone balks" and "@N drop <city>" from an ally: one
+    line to the allies saying where the Dropships go, when, and how many
+    of them are full. An enemy's line is not answered."""
+    m, w, st, c = chat_world()
+    st.drop_count, st.drop_full = 5, {0, 1, 2}
+    say_heard(w, m, st, ("red", "Foe: gone east"))
+    assert not st.answers and tell(w, c) == []
+    say_heard(w, m, st, ("brown", "Ally: gone east"))
+    assert st.go[0] == "Berlin 1000"
+    assert tell(w, c) == [f"Norway: Dropships to Berlin in {norway.GO_DELAY} s, 3 of 5 full."]
+    say_heard(w, m, st, ("brown", "Ally: gone balks"))
+    assert tell(w, c) == [f"Norway: Dropships to Romania in {norway.GO_DELAY} s, 3 of 5 full."]
+    say_heard(w, m, st, ("brown", "Ally: @N drop Warsaw"))
+    assert tell(w, c) == ["Norway: Dropships to Warsaw now, 3 of 5 full."]
+    assert all(len(l) <= norway.CHAT_LONGEST for l in w.lines if l.startswith("typed "))
+    # and typed to the allies, never to everyone: Enter with the chat set
+    # to allies, or Ctrl+Enter
+    assert all(l.startswith("chat to allies: Norway:") for l in w.lines
+               if l.startswith("chat to"))
+
+
+def test_the_confirmation_says_when_nothing_can_go():
+    m, w, st, c = chat_world()
+    say_heard(w, m, st, ("brown", "Ally: gone east"))
+    assert tell(w, c) == ["Norway: Berlin heard. No Dropships yet."]
+    st.drop_count = 4
+    say_heard(w, m, st, ("brown", "Ally: gone balks"))
+    assert tell(w, c) == ["Norway: Romania heard. 0 of 4 Dropships full, loading."]
+    st.drop_full, st.cycle = {0, 1}, "out"
+    say_heard(w, m, st, ("brown", "Ally: @N drop Berlin"))
+    assert tell(w, c) == ["Norway: Berlin heard. The Dropships are away now."]
+    st.cycle = "home"
+    say_heard(w, m, st, ("brown", "Ally: @N drop nowhereland"))
+    assert st.go[0] == "Berlin 1000"                 # (the last word stands)
+    assert tell(w, c) == ["Norway: drop where? I do not know that city."]
+
+
+def test_the_same_heard_line_is_answered_once():
+    """The reader may give a line again while it stands on the screen:
+    it is one line. The same words written again later are a new one."""
+    m, w, st, c = chat_world()
+    st.drop_count, st.drop_full = 2, {0, 1}
+    for _ in range(4):
+        say_heard(w, m, st, ("brown", "Ally: gone east"), ("brown", "Ally: @N status"))
+        w.sleep(2)
+    typed = tell(w, c, 20)
+    assert len(typed) == 2 and len(set(typed)) == 2
+    w.sleep(norway.SAME_LINE)
+    say_heard(w, m, st, ("brown", "Ally: @N status"))
+    assert len(tell(w, c)) == 1
+    # two words to go before the first is answered: only the last is confirmed
+    w.sleep(norway.SAME_LINE)
+    say_heard(w, m, st, ("brown", "Ally: gone east"), ("brown", "Ally: gone balks"))
+    assert [l.split(" in ")[0] for l in tell(w, c)] == ["Norway: Dropships to Romania"]
+
+
+def test_status_is_answered_with_the_full_dropships_and_the_plan():
+    """"@N status" from an ally: how many Dropships are full, of how many,
+    and what Norway is doing, in one line of sixty letters at most."""
+    m, w, st, c = chat_world()
+
+    def status():
+        w.sleep(norway.SAME_LINE)
+        say_heard(w, m, st, ("brown", "Ally: @N status"))
+        (line,) = tell(w, c)
+        assert len(line) <= norway.CHAT_LONGEST
+        return line
+    assert status() == "Norway: 0 of 0 Dropships full. Plan: taking Finland."
+    st.finland_again_at = 240.0
+    assert status() == "Norway: 0 of 0 Dropships full. Plan: retaking Finland."
+    st.finland_clear = True
+    assert status() == "Norway: 0 of 0 Dropships full. Plan: making Dropships."
+    st.drop_count, st.drop_full = 6, {0, 1, 2}
+    assert status() == "Norway: 3 of 6 Dropships full. Plan: loading."
+    st.drop_full, st.sent_full = set(range(6)), 6
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting for the word."
+    st.go = ("Berlin 1000", w.t, "gone east")
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: going to Berlin."
+    st.go, st.last_go, st.cycle = None, ("Romania 300", w.t, "gone balks"), "out"
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: flying to Romania."
+    st.cycle = "hold"
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting by Romania."
+    st.cycle = "back"
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: flying home."
+    st.cycle, st.home_attack = "home", ("Oslo 1000", (97, 50))
+    assert status() == "Norway: 6 of 6 Dropships full. Plan: defending Oslo."
+    # a long city and twelve Dropships still fit a chat line
+    st.home_attack, st.cycle = None, "out"
+    st.drop_count, st.drop_full, st.sent_full = 12, set(range(12)), 12
+    st.last_go = ("St. Nazaire 200", w.t, "order")
+    assert status() == "Norway: 12/12 Dropships full. Plan: flying to St. Nazaire."
+    # "@N status" is no word to go, and "@R status" is not Norway's
+    st.cycle, st.go = "home", None
+    w.sleep(norway.SAME_LINE)
+    say_heard(w, m, st, ("brown", "Ally: @R status"))
+    assert st.go is None and tell(w, c) == []
+
+
+def test_an_answer_waits_its_turn_and_comes_before_other_lines():
+    """The answer is typed by the job "tell the allies" at its own turn
+    (the hands are in no other job's boxes then), ANSWER_GAP after the
+    last line of ours and before the lines that wait CHAT_EVERY."""
+    m, w, st, c = chat_world()
+    st.finland_clear = True
+    st.to_say.append("Norway: Finland not taken. Regrouping at Kiruna.")
+    assert len(tell(w, c, 2)) == 1                  # (nothing said before: at once)
+    st.to_say.append("Norway: we go at Finland again with 40 men.")
+    say_heard(w, m, st, ("brown", "Ally: @N status"))
+    assert norway.heard(w, m, st) is None and len(st.answers) == 1   # heard: nothing typed
+    assert not any(l.startswith("typed") for l in w.lines[-1:])
+    typed = tell(w, c, norway.ANSWER_GAP + 2)
+    assert typed == ["Norway: 0 of 0 Dropships full. Plan: making Dropships."]
+    assert st.to_say                                # the other line still waits
+    assert len(tell(w, c, trial.CHAT_EVERY + 2)) == 1 and not st.to_say
