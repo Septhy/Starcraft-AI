@@ -865,3 +865,198 @@ those, four Scouts on two ships kill one and are all lost, and eight on
 four kill three and are all lost (the table above said one and three
 would live). The details are under phase 3c of the adaptive plan.
 
+
+## Trial 48 (5 December 2026; build 7ece6df, 18.6 min): every Scout lost, most of them following the army
+
+The first Russia game on a build with the hands in the dogfight
+(step 5), the trade and its reflex (step 6), the board with the map's
+schedule, and the hardened ship eye. Read off the log, and off the
+recorder's frames where the log is not enough (the frames lie about
+0.15 s behind the log, measured from the mouse's places in both). No
+error and no loop is in the log. Times are the log's.
+
+### The game
+
+- **Opening.** Upgrades at 0:05, the gun and six Scouts on key 9 by
+  0:15, marines at 8 of 8 barracks at 0:23, the starting army ordered
+  to the massing place at 0:46 (26 groups), 12 Scouts keyed afresh on
+  9, 0 and 8 at 1:10.
+- **Hit 1, at Berlin (1:15 to 3:54).** The fleet was put beside the
+  mass at 1:15, the boxes went from 1:17, "most of the ground sent in
+  29 s (34 groups): now the air" at 1:33; all of it sent in 85 s (82
+  boxes, 6 empty, 6.9 units a box). The board named our losses by
+  Krakow at 1:38, Warsaw at 1:51 and Konigsberg at 2:19; the hit was
+  given up at 3:54.
+- **The air in hit 1.** At 1:33 the dogfight found "the fleet" at
+  119, 72: over Konigsberg's line, 41 tiles ahead of the mass, 18 s
+  after it had been told to wait beside the mass. The frames show one
+  or two Scouts there for the whole fight. It gave 13 orders in 42 s
+  and ended at 2:16, "no enemy left near the fleet". The fleet then
+  got no order until 2:50. Counts: 12 at the start, 7 more from the
+  factories at 2:38 to 2:44, 13 on the keys at 2:46, 7 at 3:00, 7 at
+  4:27: the 12 it began with were gone in three minutes.
+- **Hit 2, at Romania and on through Serbia (5:26 to 10:44).** 120
+  men; sent in 71 s (75 groups, 7.7 a box). The fleet (7 and 6 new)
+  followed at 6:48. Four Scouts were lost by 8:01 (the fleet was
+  "near Bunker 3" at 8:02), four more by 10:01. At 10:11 the fleet
+  was ordered after the army to 104, 106, Munich; the board had named
+  Germany's 12 Messerschmitts from the map at 9:55, 28 s before they
+  came. At 10:44 the hit was given up and the fleet sent home; at
+  11:37 the keys held none of the eleven.
+- **Hit 3, at Romania again (13:55 to 18:01).** 153 men, 7.3 minutes
+  after hit 2 was sent (the minerals were at 0 from 10:50 to 13:02);
+  sent in 76 s (82 groups, 7.5 a box). Six new
+  Scouts went along and six more joined at 16:08. At 15:42 the fleet
+  "fell back 10 tiles" for five Scouts it had not lost (below). At
+  16:28 it was ordered to 106, 107, Munich, again; at 16:39 the board
+  wrote "in view by Munich: 0 Battlecruisers, 9 men, 25 fighters"; at
+  16:43 four were gone, at 16:58 "half the Scouts lost (0 of 12
+  left)", at 18:14 the keys held none.
+- **The tax.** Buildings were floated to Warsaw, Krakow and Romania
+  at 3:01 to 3:15 and to Romania again at 8:57. The tax paid 3,350 at
+  8:22 (200 more than Russia's own cities), 2,150 at 13:24 and 3,650
+  at 16:59 (500 more). All three tries to make an SCV for a depot (at
+  7:53 for Krakow, at 9:46 and 17:04 for Factory 7) ended "the command
+  centre did not start an SCV": no depot was built (below).
+- **Heard.** No ally's line and no order to Russia is in the log: 82
+  chat lines, 60 of them the map's, the rest the bot's own
+  announcements read back. The model's general was asked 48 times;
+  twice it ordered the fleet's keys to the mass and "0 of 3 group
+  orders given" followed (the fleet takes orders from its own code
+  only).
+
+### Where the 43 Scouts went
+
+Forty-three Scouts went onto the keys (12 at the start, 31 from the
+factories in five lots) and by the keys' counts none was left at 18:14.
+Not one was lost in a strike on Battlecruisers (none was tried), and
+the two fights the dogfight ran account for few. By sortie:
+
+| sortie | Scouts | lost | where the counts place it |
+|---|---|---|---|
+| 1 (hit 1) | 12, then 7 more | 12 | 6 by 2:46, 6 by 4:27: over Konigsberg's and Warsaw's line, with the army |
+| 2 (hit 2) | 13, then 6 more | 19 | 4 by 8:01 (Romania to Serbia), 4 by 10:01, 11 after the order to Munich at 10:11 |
+| 3 (hit 3) | 6, then 6 more | 12 | 4 within 15 s of the order to Munich at 16:28, 8 in the next 15 s |
+
+What the evidence shows of the causes:
+
+1. **Scouts are boxed with the ground and go where it goes.** The
+   fleet waits beside the mass, inside the hit's views, and since 28
+   November a box that catches Scouts keeps them ("the fleet's own
+   order calls them back"). Frames with the order's cursor up show a
+   Scout among marines at 1:19, two with a marine at 1:26, three with
+   a tank at 5:58, and at 14:32 six Scouts and a tank: the whole
+   fleet, sent by attack-move at the hit's target. The Scouts are
+   faster than the men and arrive first and alone.
+2. **The dogfight takes one Scout's place for the fleet's.** It finds
+   the fleet by the first Scout picture of a key. In hit 1 that Scout
+   was one flown ahead with the ground; all three keys were then
+   ordered to it, and the trade was reckoned with "12 scout" while one
+   or two were on the screen (both times the reflex fired, at 1:49 and
+   2:05, a burning bunker and our own tanks were beside a single
+   Scout). Backing off was right for one Scout; the reckoning was not
+   the fleet's.
+3. **After a dogfight ends the fleet is left where it is.** "No enemy
+   left near the fleet" at 2:16 put it "with the army" with no order;
+   the next came at 2:50. It hung over Konigsberg's line meanwhile.
+4. **The guard between the fights kept old counts** (fixed, below).
+   Its counts start afresh only when the fleet is parked by the guard
+   itself. When a hit is given up the fleet is sent home by another
+   path and the counts stay. So in hit 3, the first count (6, the
+   whole new fleet) was compared with the 11 of hit 2: "5 Scouts lost
+   with the army since the last count (6 left): it falls back 10
+   tiles", for no loss. And the first count of a sortie had nothing to
+   be compared with: 13 on the keys at 2:46 and 7 at 3:00 said nothing,
+   and the fleet stayed out until 3:54.
+5. **With the army, the fleet is steered by a plain move to the
+   army's middle**, wherever that is, every 10 to 60 s. Before the
+   order only his men near the spot are counted (`enemy_near_fleet`),
+   not his fighters, and the trade is not asked. Twice the army's
+   middle was Munich, where Germany's fighters gather; 23 of the 43
+   Scouts were lost there. The board knew both times (the schedule at
+   9:55; "25 fighters" in view at 16:39), and Russia's play does not
+   read the board.
+
+### Against the plans' targets
+
+| measure | target | trial 47 | trial 48 |
+|---|---|---|---|
+| dogfights ended "out of sight" | 0 | 3 of 4 | 0 of 2 |
+| plain moves among the fleet's orders | 80% and more | 98 of 129 (76%) | 88 of 98 (90%) |
+| fleet's orders a minute, whole game | 8 to 10 | 6.5 | 5.3 |
+| orders a minute while fighting | 60 and more | | about 19 (13 in 42 s) |
+| Scouts lost in the worst 20 s | a quarter at most | | 6 of 13 (2:46 to 3:00); 8 of 8 (16:43 to 16:58) |
+| first air action | 1.5 min | | waiting beside the mass at 1:15, with the hit at 1:33 |
+| the fleet found by Ctrl+C | | 69 times, 0.76 s each | 22 times, 0.78 s each; 22 looks followed on one picture; 1.6 s the longest without a look |
+| ground to air, hands | under 0.5 s | 1.97 to 2.20 s | 1.45 s |
+| dogfight orders apart, in the middle | | 2.40 s | 3.26 s (the trade refused the hops) |
+| inputs a minute; share of the game in gaps of a second or more | | 264; 18% | 266; 19% |
+| reflex, from the look to the order | 0.3 s | | 0.59 and 0.66 s (two firings) |
+| the board: a look | under 0.1 s, every 1 to 2 s | | 29 ms, one every 2.1 s (541 looks) |
+
+- The first sortie went with the first wave (an open item of the
+  adaptive plan): met, and it is where the first twelve were lost.
+- "Scouts dropping off the fleet keys": not seen. Every recount whose
+  pictures were kept (2:46 and 4:27) matches its pictures; the counts
+  fell because Scouts died.
+- The reflex "the trade against us" fired twice, neither time falsely
+  for what stood there (a bunker, in flames, beside a single Scout),
+  both times on the wrong number of Scouts (cause 2). No strike was tried; the
+  "Battlecruiser uncovered" reflex did not fire. The share of his men
+  taken as shooting at aircraft (0.7) cannot be judged: one man was
+  near the fleet each time.
+- The board named hit 1's losses at 1:38, 21 s after the first box
+  was sent; the play, which does not read the board, gave the hit up
+  at 3:54. Places flickered: Konigsberg between Germany and
+  "fought over" many times (4:03 to 5:22, 11:21 to 11:32), Munich the
+  same (10:15 to 11:20, 16:54 to 18:29), Antioch between an owner and
+  nobody four times.
+
+### Faults found outside the air
+
+- **The SCV for a tax depot: three tries of three failed, and each
+  failure had made units.** `start_scv` read the minerals 0.15 s after
+  the key and again 0.15 s after a click on the button. The game
+  answers later than that (0.3 to 0.6 s here) and the number then
+  rolls down over about half a second. So both readings showed no
+  drop: the key had queued one SCV, the click a second, and the try
+  was written off ("did not start an SCV") with two SCVs in the queue
+  (the kept pictures of 9:46 and 17:04 show the centre selected and
+  both). The same line is in trials 40, 41 and 47.
+- **At 7:53 the order went to the wrong building.** A building that
+  had just landed at Warsaw was still selected; `pick_building` takes
+  any building selected for the one it clicked. The command centre at
+  157, 51 is never hit by its clicks: they are aimed with the older
+  view formula, which is two to three tiles high there (the building
+  stands at about 936, 684 on the screen, the seven clicks went to
+  y 487 to 557). With nothing selected before, it fails and the other
+  centre is used; with a building selected before, it "succeeds". The
+  button meant for the SCV was that building's first one: an aircraft
+  for 400 minerals and 400 gas was made at Warsaw.
+- **"A body has not moved after 3 orders" (12:16, 13:16, 16:18): none
+  was stuck.** At 12:16 three marines stood on a corner spot of the
+  mass's own grid (12, -12 tiles from its middle) and were sent to
+  that same spot: the grid is 24 tiles across, and what counts as "at
+  the mass" is 15 minimap pixels, about 13 tiles, round the middle. At
+  13:16 four marines stood by another corner spot. At 16:18 two tanks
+  near Factory 2 show the order taken. A spot where new men keep
+  coming counts as one body that never moves.
+- **The hit's boxes are not sized from what they take.** The lines
+  that did it have been unreachable since 28 November (after a
+  `continue`); `screen_per_box` stays at 12. It made no difference
+  that can be shown: 6.0 to 6.6 units a box in trial 40, when the
+  lines ran, 5.2 to 8.4 since.
+- **Boxes at the screen's right edge** (mended on main since, by the
+  edge guard): 43 boxes ended at x 1916 or 1917. After 29 of them the
+  view was a tile or more from where it had been, a dozen times
+  straight to the right by three to twelve tiles within half a second
+  in the middle of a hit's view, whose other boxes had been planned on
+  the picture before. Three times the mouse rested there for 1.8 to
+  3.5 s after the mass's spreading box, and the view ran 40 to 72
+  tiles to the map's end; the next thing done was a click on the
+  minimap, so nothing was lost by those.
+- **The chat's reader** (mended on main since): the bot's own line was
+  read back in an ally's colour three times (0:39, 1:08, 5:28) and in
+  its own nine times. Nothing was done on them, and no order was there
+  to miss, as far as the log and the new eye's reading of the frames
+  show.
