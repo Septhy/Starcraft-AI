@@ -3755,7 +3755,11 @@ simulated game the word that waits and lapses, an order on the city, no
 move back at the front, the fleet, the flight that follows the front,
 what stands, the men's attack-move, and the Dropships found full at
 home. The bench reads "in front of Russia's men" off a drop's line and
-tells the zone's rule so.
+tells the zone's rule so. Run over the 35 recordings held against
+eebb92e it lists no change: it tries the signs on the way and the
+zone's rule on the drops that were flown, and neither moved; it does not
+work out the drop point, which is new, so the minimap pictures above
+are that rule's only test on real pictures. The whole suite: 825 pass.
 
 ### Untried live, and questions for the owner
 
