@@ -989,6 +989,10 @@ Six more, about the retake of Finland and the chat (docs/norway-notes.md,
   of its own, knowing what shoots air), as jobs of its own under the
   chooser. What its priorities and tasks are for Norway is still to be
   asked of the owner; nothing of it is built or begun.
+  *Since built (11 December 2026), untried live: the owner gave the
+  tasks (the UK's air near Norway, a player's call, the escort of far
+  drops), and the job "air" (`bot/norway_air.py`) does them;
+  docs/air-overhaul-plan.md, "Norway's air: as built".*
 
 ## Phase 4: Russia on the same pieces
 

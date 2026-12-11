@@ -1246,7 +1246,7 @@ General, and moved to `bot/air.py` (both countries use it):
 - An ally's ping on the minimap (`yellow_on_minimap`, `find_ping`).
 - An ally's colour on the minimap that may be its air: over the sea,
   or moved between two looks (`flying_groups`, the reckoning inside
-  `air_places`), with the land's picture (`land`).
+  `air_places`), with the land's picture (`_land`).
 
 Already modules of their own, used as they are: the fight's simulation
 (`bot/trade.py`, which gets the Wraith's numbers), the reflexes
@@ -1285,3 +1285,150 @@ of its own.
    (`tests/test_norway_air.py`).
 
 Untried live, all of it.
+
+## Norway's air (11 December 2026): as built
+
+All five steps are built and tested in simulation and on two recorded
+pictures. **None of it has been played live.** Every number below is a
+named constant in `bot/norway_air.py` and a proposal until the owner
+confirms it.
+
+### The shared module (`bot/air.py`)
+
+A pure move out of `bot/trial.py`; the test bench over the 35
+recordings held shows no line of Russia's or Norway's changed by it.
+`bot/trial.py` keeps thin functions under its old names (`enemy_at`,
+`air_trade`, `shot_at_for_nothing`, `away_from`) that hand Russia's own
+data to the shared ones (its guns, its focus order, its massing place),
+so Russia's code and tests read as before.
+
+### The fighters' key and place
+
+- The key (`pick_key`): the Shetland Dropship's (0) once Shetland's
+  stages are over, since nothing presses it for the Dropship after
+  that; before, a spare key that is not one of the army's five and is
+  not wanted by the Dropships, the Vultures or the flight (6 or 8 once
+  the Barracks or the Command Center is down). With none free the
+  fighters stay where they are, said once. `norway.spare_key` does not
+  give the fighters' key to anyone else.
+- Taking them (`take`): a look at a place where the map gives
+  fighters (`sources`, from `data/schedule.json`: the camp from 2:31;
+  Sweden's Heavy Industry six seconds after each tax, when Norway's
+  colour shows there on the minimap); the units of ours seen within
+  `SOURCE_REACH` 9 tiles; one box a turn round the nearest body of at
+  most `BOX_FIGHTERS` 6 seen (`TAKE_BOXES` 1; the rest two seconds
+  later); the panel read once it shows what the box took; every small
+  picture named; a Ctrl+click on a fighter's picture keeps the
+  fighters; onto the key; and off to `HOME`, nine tiles north of the
+  camp, out of the views where the gatherings look for men.
+- A box that held no fighter is left alone for `LEFT_FOR` 90 seconds.
+- One unit alone in a box shows no small picture. It is named beside
+  the key's fighters (`joined`): the key, a Shift+click on it where it
+  was seen, and it counts only if the panel then shows exactly one
+  picture more, every one a fighter. With no fighter on the key yet,
+  one alone is left.
+- The fleet's place (`find_fleet`): the key, the first fighter's small
+  picture clicked, Ctrl+C, the view read off the minimap once a
+  picture shows a unit of ours in the screen's middle; the key again.
+- The count is read at every turn (`fleet_selected`); fewer than
+  before are counted lost; `EMPTY_LOOKS` 3 readings without a fighter
+  and the key holds none.
+
+### The job "air"
+
+Registered in `norway_jobs` after "marines" and before "tell the
+allies". It is due only with the extras running, from `AIR_FROM` 5:00
+on the clock, with the mines' men picked (`CAMP_FREE`), never while a
+launch is ready (`norway.go_ready`), and when its next turn's time has
+come or its task has changed. No pinned opening reaches it (they end
+by 4:01), so no pin moved. Its own test reads the pass's picture for
+the UK's air and for a ping, without hands.
+
+The tasks, by `TASKS`' order:
+
+1. **The escort of a far drop.** Far: the drop point `ESCORT_FAR` 95
+   tiles or more from the Dropships' field. By the map: Frankfurt 97,
+   Serbia 103, Cologne 106, Venice 109, Belgium and London 115,
+   Luxembourg 117, Strasbourg 124, Cherbourg 131, Paris and
+   Marseilles 134, Barcelona 160 and Madrid 173 are far; Oslo 69,
+   Berlin 78, Kiel 79, Prague 80, Munich 87, Hungary 89, Romania 90
+   and Amsterdam 91 are not. Learned from the Dropships' state after
+   `launch` (`st.cycle`, `st.drop_at`); `launch` is not edited. The
+   fighters are attack-moved along the Dropships' way, to
+   `ESCORT_LEAD` 6 tiles ahead of where the Dropships will be at the
+   next turn; where the Dropships wait, they wait. If the Dropships'
+   own look at the drop zone gives the fighters no trade, they stop
+   `SHORT` 12 tiles short of it. When the Dropships turn home, the
+   fighters fly home.
+2. **A player's call.** "@N air <city>" calls them to that city; "@N
+   bring air" (or "@N air" alone) asks for a ping, looked for on the
+   minimap for 10 seconds, as Russia's; "@N air back" (or "@N return
+   air") ends it. A call lasts until it is called back. The place is
+   looked at every `CALL_LOOK_EVERY` 10 seconds while the fleet is on
+   its way or waits short of it. Each word is confirmed in one line
+   by the job "tell the allies": "Norway: 4 fighters to Prague.",
+   "Norway: ping the map for my fighters.", "Norway: my fighters fly
+   home.", "Norway: air where? I do not know that city.", "Norway: I
+   cannot find your ping.", "Norway: my fighters wait short of Kiel:
+   too many there.", "Norway: Prague heard. My fighters escort a drop
+   first.", "Norway: I have no fighters now.".
+3. **The UK's air near Norway.** The UK's colour on the minimap at two
+   looks two to ten seconds apart; what is over the sea or has moved,
+   in groups; the biggest of at least `UK_AIR_PX` 4 pixels whose
+   middle lies in `NORWAY_AIR`, tiles 60 to 165 across and 0 to 62
+   down (Norway, Sweden, Finland, Murmansk and the sea round them;
+   Denmark, Kiel and London are out). The fighters fly `UK_BESIDE` 5
+   tiles on the home side of it, and the UK's aircraft seen beside
+   them count on our side in the trade, as Wraiths. Not seen for
+   `UK_FRESH` 30 seconds: home.
+4. **Else home**, at `HOME`.
+
+The owner gave the escort as the priority and the UK's air as what the
+fighters generally do. A player's call is put between them here: this
+is a guess, and one constant (`TASKS`).
+
+### The fight
+
+At every look at the fleet (every 6 seconds under way, every 1.5
+seconds with his units by it, every 3 while the Dropships are out)
+the trade is reckoned by `bot/air.py` and `bot/trade.py` with the
+Wraith's numbers and the owner's rulings for Russia's air: taken at
+1.2 (an attack-move at where he stands), left under 1.0 on two looks
+running or when shot at with nothing to shoot (a plain move 6 tiles
+away from him and toward home, off his guns, then 4 seconds' hold).
+A Wraith is valued as a Scout (1.0, the same price).
+
+### What is known to be weak, before any live game
+
+- The eyes see the orange of three of four fighters on the recorded
+  picture; the box is drawn round what is seen and reaches the fourth.
+- Men, Vultures and fighters in one clump: a box takes twelve units
+  at most, and may take twelve men and no fighter. The box is then
+  left for 90 seconds.
+- His fighters over a city's buildings are not counted by a look at a
+  place (`norway.read_zone` skips the buildings' circles), and only
+  Germany's units are read at all (eyes/foes.py): Italy's and Spain's
+  aircraft are not seen. The escort to France or Spain flies into
+  what the eyes cannot read.
+- The UK's men walking on land move too, and read as its air.
+- A fighter's place is where Ctrl+C puts the first one on the key; the
+  fleet is taken to be together.
+- The fighters do not defend home, do not go with a retake of Finland,
+  and do nothing before 5:00.
+- The table of answers (`data/answers_norway.json`) has no row for the
+  air: nothing on the board changes its plan yet.
+
+### Tests
+
+`tests/test_norway_air.py`: in the simulated game (the screen answering
+late too): the keying among Vultures and men, a box without fighters
+left alone, one alone named beside the key's, the round's fighters
+added, the key nobody else's, lost fighters counted; the job's test;
+the escort of a far drop and none of a near one, the wait short of a
+drop point; the UK's air near Norway and far from it; a fight taken
+and left; the chat's words and their answers, the ping, the order of
+the tasks; no turn longer than the chooser's 1.5 seconds. On recorded
+pictures: a selection of fighters named, and four fighters by
+Sweden's Heavy Industry seen by their colour
+(`tests/data/fighters_factory_trial73.jpg`, cut from a recording:
+ground and aircraft only).
