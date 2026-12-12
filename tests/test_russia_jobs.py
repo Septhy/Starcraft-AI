@@ -62,8 +62,10 @@ def test_the_script_runs_as_jobs_in_its_parts(monkeypatch):
     assert "jobs: first hit: waiting -> running (its first turn)" in said
     assert said[-1].startswith(f"jobs: {jobs.passes} passes, 0 turns cut; ")
     assert "ended: opening chat done" in said[-1]
-    # nothing is raised and nothing cut: there is no table of answers yet
-    assert jobs.answers is None and jobs.cuts == 0
+    # nothing is raised and nothing cut: the table of answers is written
+    # down only
+    a = jobs.answers
+    assert jobs.cuts == 0 and not a.holds and not a.raises and not a.started
 
 
 def test_the_first_minute_hit_skips_the_first_massing(monkeypatch):

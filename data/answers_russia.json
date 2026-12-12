@@ -1,0 +1,120 @@
+{
+ "format": 1,
+ "country": "Russia",
+ "from": "docs/adaptive-plan.md, step 8, \"The first situations\" (stage 8.3). Every row is a proposal (\"proposed\": true) and is written down only (\"act\": false): when its sign comes the log says so and nothing in the play changes, until the owner confirms the row. The numbers in \"known_by\" are proposals too (bot/russia_jobs.py and bot/trial.py hold them). \"would\" says in words what the answer is to be; \"answer\" holds only what the jobs can be told today. Two situations of the plan's list are not here because the script does them itself since 11 December 2026: his aircraft over our army with the trade ours (the fleet fights them there), and the fleet's move to its waiting spot when a dogfight has ended.",
+ "situations": [
+  {
+   "name": "two hits lost in a row at one front",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "two_hits_lost",
+   "known_by": "The board's situation of the same name (bot/trial.py, board_situations): the last two hits sent, both judged lost by the play, on one front, until the next hit goes.",
+   "would": "The next hit goes to the other front; if that too is lost, the hit after it waits for the big mass (220 men). Nothing in the script can be told this yet: the answer is words only.",
+   "answer": []
+  },
+  {
+   "name": "the enemy at the massing place",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "enemy_at_mass",
+   "known_by": "The board's situation of the same name: 8 or more enemy pixels at the massing place on two looks.",
+   "would": "As built: the script's own recall acts on it already. A hit being sent is finished first unless the mass is being lost. The answer is words only.",
+   "answer": []
+  },
+  {
+   "name": "no money for a round",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "no_money",
+   "known_by": "The board's situation \"no money\": 50 minerals at the most through a whole round (205 s).",
+   "would": "Tax first: a building to every clear city; no upgrades meanwhile. Only the hold on the upgrades can be told to the jobs yet.",
+   "answer": [
+    {
+     "do": "hold",
+     "job": "upgrades",
+     "says": "no upgrades while it stands"
+    }
+   ]
+  },
+  {
+   "name": "the fleet down to a few",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "fleet_few",
+   "known_by": "The board's situation \"the fleet is down to a few\": 4 Scouts or fewer on the keys, and half or less of the most there were.",
+   "would": "The fleet stays parked until the factories have refilled it to a stated least (proposed: 8). The air is not a job yet (stage 8.5): the answer is words only.",
+   "answer": []
+  },
+  {
+   "name": "the hit is lost early",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "hit_lost_early",
+   "known_by": "A hit is out (not broken off, its target not reached), the board has our men falling fast at a place forward of the massing place, and the hit's own verdict does not say \"losing\" yet. Read between the jobs' turns only: not while a hit is being sent.",
+   "would": "The rest of the mass is not sent after it; the fleet waits behind. The hit still runs whole (stage 8.4): the answer is words only.",
+   "answer": []
+  },
+  {
+   "name": "his fighters gather where the army is going",
+   "proposed": true,
+   "act": false,
+   "kind": "standing",
+   "sign": "fighters_gather",
+   "known_by": "A hit is out, and either the board has seen 8 or more of his fighters within 30 s at a place forward of the massing place, or the map's schedule gives a side we fight 8 or more fighters at such a place (from 30 s before to 60 s after, its conditions not seen to fail).",
+   "would": "The fleet is not steered there: it waits behind the army until the trade there is ours. The air is not a job yet (stage 8.5): the answer is words only.",
+   "answer": []
+  },
+  {
+   "name": "the tax's SCV not started on three tries",
+   "proposed": true,
+   "act": false,
+   "kind": "once",
+   "sign": "scv_not_started",
+   "failure_of": "tax",
+   "known_by": "Three tries at an SCV for the tax, one after another, have started none (the command centre not found, or no SCV begun).",
+   "would": "No more tries this game; buildings only; the allies told. Only the line to the allies can be given yet.",
+   "answer": [
+    {
+     "do": "say",
+     "text": "Russia: no SCV for the tax; buildings only.",
+     "times": 1
+    }
+   ]
+  },
+  {
+   "name": "nothing listed fits",
+   "proposed": true,
+   "act": false,
+   "kind": "once",
+   "sign": null,
+   "known_by": "A job named here fails by its own test, and no situation above that names its failure stands.",
+   "would": "Hold what we have, keep making men, tell the allies.",
+   "for": [
+    "opening chat",
+    "the gun's keys",
+    "fleet keys",
+    "first marines",
+    "first orders",
+    "first hit",
+    "air upkeep",
+    "idle groups",
+    "fight",
+    "tax",
+    "upgrades",
+    "the general",
+    "hit"
+   ],
+   "answer": [
+    {
+     "do": "say",
+     "text": "Russia: {job} failed; holding what we have."
+    }
+   ]
+  }
+ ]
+}
