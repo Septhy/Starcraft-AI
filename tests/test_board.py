@@ -497,6 +497,8 @@ def test_russia_and_norway_name_their_own_situations():
     assert names["no money"](b) is None
     b.money = [(t, 0 if t < 380 else 900) for t in range(100, 400, 2)]
     assert names["no money"](b) is None
+    b.money = [(t, 0) for t in range(100, 250, 2)]          # not read for two minutes and
+    assert names["no money"](b) is None                     # more: not known, and no fault
     assert names["the fleet is down to a few"](b) is None
     st.air = trial.AirStats(0.0)
     st.air.counts = [(1.0, 12), (60.0, 3)]

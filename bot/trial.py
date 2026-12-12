@@ -8223,7 +8223,10 @@ def board_situations(st):
     def no_money(b):
         if b.clock is None or not b.money or b.clock - b.money[0][0] < BROKE_SECONDS:
             return None                 # not watched for that long yet
-        most = max(v for t, v in b.money if b.clock - t <= BROKE_SECONDS)
+        last = [v for t, v in b.money if b.clock - t <= BROKE_SECONDS]
+        if not last:
+            return None                 # (the money not read in that time)
+        most = max(last)
         return (f"{most} minerals at the most in the last {BROKE_SECONDS} s"
                 if most <= BROKE else None)
 
