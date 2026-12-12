@@ -107,15 +107,36 @@ def _first_mass_ends(c):
     c.st.part = FIRST_HIT
 
 
+def _hit_turn(c, begin):
+    """One turn of the hit being sent (trial.hit's steps: a view or a box
+    of it, a look of its dogfight); `begin()` gives the steps of a new
+    one. Returns (True, its orders) at the hit's end, else (False,
+    None)."""
+    st = c.st
+    if st.hitting is None:
+        st.hitting = begin()
+    done, orders = trial.one_turn(st.hitting)
+    if done:
+        st.hitting = None
+    return done, orders
+
+
 def _first_hit(c):
     io, st = c.io, c.st
-    c.result["hit_at"] = round(io.now() - c.t0)
-    target = st.chosen_target or st.opening_target or trial.TARGETS[0]
-    if st.opening_target and not st.chosen_target:
-        io.log(f"first target {target} (the general's choice)")
-    st.hit_wanted = False
-    c.result["hits"].append(trial.hit(io, c.watch, c.mapdata, st, target,
-                                      sweeps=trial.FIRST_HIT_SWEEPS))
+
+    def begin():
+        c.result["hit_at"] = round(io.now() - c.t0)
+        c.target = st.chosen_target or st.opening_target or trial.TARGETS[0]
+        if st.opening_target and not st.chosen_target:
+            io.log(f"first target {c.target} (the general's choice)")
+        st.hit_wanted = False
+        return trial.in_turns(trial.hit, io, c.watch, c.mapdata, st, c.target,
+                              sweeps=trial.FIRST_HIT_SWEEPS)
+    done, orders = _hit_turn(c, begin)
+    if not done:
+        return
+    target = c.target
+    c.result["hits"].append(orders)
     st.sent_at.append(target)
     io.log(f"  first hit sent by {since(c)}; {st.boxes} boxes, "
            f"{st.empty} empty")
@@ -149,12 +170,18 @@ def _mass_ends(c):
 
 def _hit(c):
     io, st = c.io, c.st
-    c.target = st.chosen_target or trial.choose_target(io, c.watch, st,
-                                                       c.mapdata, st.battle)
-    trial.close_battle(st, c.mapdata)
-    st.hit_wanted = False
-    c.result["hits"].append(trial.hit(io, c.watch, c.mapdata, st, c.target,
-                                      use_keys=False))
+
+    def begin():
+        c.target = st.chosen_target or trial.choose_target(io, c.watch, st,
+                                                           c.mapdata, st.battle)
+        trial.close_battle(st, c.mapdata)
+        st.hit_wanted = False
+        return trial.in_turns(trial.hit, io, c.watch, c.mapdata, st, c.target,
+                              use_keys=False)
+    done, orders = _hit_turn(c, begin)
+    if not done:
+        return
+    c.result["hits"].append(orders)
     st.sent_at.append(c.target)
     st.part = FLIGHTS
 
@@ -464,7 +491,7 @@ def russia_jobs(io, st):
     loop += [
         J("first mass: ends", _first_mass_ends, whole=True,
           applies=lambda c: c.st.part == FIRST_MASS and c.st.first_mass.left is not None),
-        J("first hit", _first_hit, applies=in_part(FIRST_HIT), whole=True),
+        J("first hit", _first_hit, applies=in_part(FIRST_HIT)),
         J("first flights", _first_flights, applies=in_part(FIRST_FLIGHTS), whole=True),
         J("the massing begins", _mass_begins, applies=in_part(MASS_BEGINS), whole=True),
     ]
@@ -473,7 +500,7 @@ def russia_jobs(io, st):
     loop += [
         J("the massing ends", _mass_ends, whole=True,
           applies=lambda c: c.st.part == MASS and c.st.massing.left is not None),
-        J("hit", _hit, applies=in_part(HIT), whole=True),
+        J("hit", _hit, applies=in_part(HIT)),
         J("flights", _flights, applies=in_part(FLIGHTS), whole=True),
         J("tax with the hit", _hit_tax, applies=in_part(HIT_TAX), whole=True),
         J("last looks", _last_looks, applies=in_part(LAST_LOOKS), whole=True),

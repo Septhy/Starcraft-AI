@@ -1764,7 +1764,7 @@ def test_on_a_balkan_hit_the_air_waits_for_the_army_to_go_on_into_serbia(monkeyp
     """The owner (trial 41): on a Balkan hit the air takes a pause until
     most of the army has reached Romania and been sent on into Serbia."""
     import inspect
-    src = inspect.getsource(trial.hit)
+    src = inspect.getsource(trial.hit.steps)        # (the hit, as its steps)
     assert 'front_of(target) == "balks"' in src and "air_waits_serbia = True" in src
     src = inspect.getsource(trial.into_serbia)
     assert "air_waits_serbia" in src and "dogfight(" in src

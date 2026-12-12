@@ -298,6 +298,7 @@ class State:
         self.first_mass = None     # the first massing (FirstMass), the same
         self.part = None           # the part of the script the game is in (bot/russia_jobs.py)
         self.jobs = None           # the script's jobs and their chooser (bot/jobs.py)
+        self.hitting = None        # the hit being sent, in turns (hit_steps)
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -1976,8 +1977,47 @@ VIEW_LEAST = 8                 # men in a view, in a hit's later passes: fewer
                                # are left for the next hit
 
 
-def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
-                 boxes, least=0):
+# Work that runs in turns (docs/adaptive-plan.md, step 8.4). A long
+# piece of the script (a hit, its sweeps, a dogfight) is written as its
+# steps: the function as it was, with a `yield` at every place where
+# another job may be given the hands (between two views, two boxes, two
+# looks of a fight), never inside a box or an order. Nothing else is
+# changed by a `yield`: run one after another the steps are the function
+# as it was, and the function of the old name does exactly that
+# (`whole`). Its locals live on in the steps between two turns; the
+# chooser's job holds the steps on the state and gives them a turn at a
+# time (`one_turn`).
+def whole(steps):
+    """Run steps to their end without a stop; what they return."""
+    try:
+        while True:
+            next(steps)
+    except StopIteration as done:
+        return done.value
+
+
+def one_turn(steps):
+    """One turn of steps: (False, None) at a cut point, (True, what they
+    return) at their end."""
+    try:
+        next(steps)
+    except StopIteration as done:
+        return True, done.value
+    return False, None
+
+
+def in_turns(fn, *a, **k):
+    """The steps of `fn` (its `steps`), to be given turn by turn. A
+    function without steps runs whole, as one turn: one that only runs
+    whole, or one a test has put in the place of another."""
+    steps = getattr(fn, "steps", None)
+    if steps is not None:
+        return (yield from steps(*a, **k))
+    return fn(*a, **k)
+
+
+def sweep_screen_steps(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
+                       boxes, least=0):
     """One view of a hit, the boxes planned on the game screen (the
     repository owner): our men are found on the screen, every box mapped
     out round them, back to front, before any is drawn; then each is drawn,
@@ -2010,6 +2050,8 @@ def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
     # cost up to 6 s a hit); the fleet's own order calls them back.
     have = False
     for k, (box, men) in enumerate(plan):
+        if k:
+            yield "box"                 # (between two boxes)
         if max_boxes is not None and boxes >= max_boxes:
             break
         boxes += 1
@@ -2049,14 +2091,22 @@ def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
     return orders, boxes
 
 
+def sweep_screen(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
+                 boxes, least=0):
+    """sweep_screen_steps, whole."""
+    return whole(sweep_screen_steps(io, watch, mapdata, st, target, w, cam, dest,
+                                    max_boxes, boxes, least))
+
+
+sweep_screen.steps = sweep_screen_steps
 STILL_GAP = 0.3                # seconds between the two looks at a view
 STILL_PX = 5                   # screen pixels a standing man may seem to move
 
 
-def sweep_mass(io, watch, mapdata, st, target, centre=None, dest=None,
-               radius=MASS_RADIUS, least=12, max_boxes=None, front_first=False,
-               steer=True, skip=(), settle=1.2, plan_first=False,
-               view_least=0):
+def sweep_mass_steps(io, watch, mapdata, st, target, centre=None, dest=None,
+                     radius=MASS_RADIUS, least=12, max_boxes=None, front_first=False,
+                     steer=True, skip=(), settle=1.2, plan_first=False,
+                     view_least=0):
     """One pass over the massing place (or the ground round `centre`):
     every part of it where the minimap shows units standing still is
     boxed, back to front, each box drawn to hold as near to twelve units
@@ -2078,7 +2128,9 @@ def sweep_mass(io, watch, mapdata, st, target, centre=None, dest=None,
     views = order(live.clusters(there, 20, 8), (w["x"], w["y"]),
                   lambda g: live.from_drawn(*g[0]))
     boxes = 0
-    for view in views:
+    for k, view in enumerate(views):
+        if k:
+            yield "view"                # (between two views)
         if max_boxes is not None and boxes >= max_boxes:
             break
         cols = [p[0] for p in view]
@@ -2091,13 +2143,18 @@ def sweep_mass(io, watch, mapdata, st, target, centre=None, dest=None,
         if plan_first:
             # a hit: the boxes planned on the game screen (the repository
             # owner; the old minimap way is in docs/archive/old_hit_boxes.py)
-            o, b = sweep_screen(io, watch, mapdata, st, target, w, cam, dest,
-                                max_boxes, boxes, least=view_least)
+            o, b = yield from in_turns(sweep_screen, io, watch, mapdata, st, target,
+                                       w, cam, dest, max_boxes, boxes,
+                                       least=view_least)
             orders += o
             boxes = b
             continue
         left, later, rounds = set(view), set(), 0
+        first_box = True
         while left or later:
+            if not first_box:
+                yield "box"             # (between two boxes)
+            first_box = False
             if not left:
                 # what full boxes left behind, once the rest of the view
                 # is done (trial 34: boxed again at once, the same men,
@@ -2143,6 +2200,20 @@ def sweep_mass(io, watch, mapdata, st, target, centre=None, dest=None,
                 io.sleep(0.04)
                 st.rekey += 1
     return orders, len(there)
+
+
+def sweep_mass(io, watch, mapdata, st, target, centre=None, dest=None,
+               radius=MASS_RADIUS, least=12, max_boxes=None, front_first=False,
+               steer=True, skip=(), settle=1.2, plan_first=False,
+               view_least=0):
+    """sweep_mass_steps, whole."""
+    return whole(sweep_mass_steps(
+        io, watch, mapdata, st, target, centre=centre, dest=dest, radius=radius,
+        least=least, max_boxes=max_boxes, front_first=front_first, steer=steer,
+        skip=skip, settle=settle, plan_first=plan_first, view_least=view_least))
+
+
+sweep_mass.steps = sweep_mass_steps
 
 
 # The keys version (StarcraftTrialKeys), the repository owner's way:
@@ -2423,12 +2494,15 @@ TAIL_SHARE = 0.2               # a pass that sent fewer than this share of the
 HIT_SETTLE_LOOK = 0.6          # seconds between the two looks of a sweep at a hit
 
 
-def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
+def hit_steps(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
     """Send the mass at the target as a wall, the fleet with it. In the
-    keys version the keyed line goes first."""
+    keys version the keyed line goes first. In turns: a cut point
+    between its parts, and through its sweeps between two views and two
+    boxes; the dogfight in it has its own."""
     orders = 0
     t_hit = io.now()
     regroup_fleet(io, st)               # every Scout parked on a key first
+    yield "the fleet on its keys"
     a = pic = None
     if watch is not None:
         a = watch.units(io.shot("watch", keep=False))
@@ -2442,6 +2516,7 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
         # new hit does not pile up behind them
         orders += clear_choke(io, watch, mapdata, st, a & watch.units(pic),
                               pic, force=True)
+    yield "the men forward sent on"
     keyed = st.mass_keyed if keys_style() and st.mass_keyed and \
         st.mass_keyed[1] and io.now() - st.mass_keyed[0] < KEY_FRESH else None
     spots = [spot for _, spot in st.keyed]
@@ -2454,9 +2529,10 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
         a = watch.units(io.shot("watch", keep=False))
         for spot in spots:
             skip |= near(a, spot, KEYED_ROOM)
-        n, _ = sweep_mass(io, watch, mapdata, st, target,
-                          max_boxes=BACK_FORMATIONS if HIT_STYLE == "back7"
-                          else BACK_BOXES, steer=False, skip=skip)
+        n, _ = yield from in_turns(
+            sweep_mass, io, watch, mapdata, st, target,
+            max_boxes=BACK_FORMATIONS if HIT_STYLE == "back7" else BACK_BOXES,
+            steer=False, skip=skip)
         orders += n
         orders += keyed_attack(io, mapdata, st, target, keyed[1])
     elif use_keys:
@@ -2470,8 +2546,10 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
         io.sleep(0.5)                   # let them step off
     balkan = team_rules.front_of(target) == "balks"
     staged = fought = False
+    yield "the keys sent"
     if DOGFIGHT and AIR_STAGED and own_fleet_keys(st) and not balkan:
         staged = stage_fleet(io, watch, mapdata, st, target) > 0
+        yield "the fleet staged"
     st.rekey = len(free_ground_keys(st)) if (use_keys or keyed) else 0
     # the rest of the mass, back to front, as fast as it goes: no air
     # steering in between, no fetching of far bodies (they come on as
@@ -2480,12 +2558,15 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
     fleet_sent = False
     first_n = None
     for sweep in range(sweeps):
+        if sweep:
+            yield "sweep"               # (between two passes over the mass)
         # (the later passes: only views with a body of men left; a few
         # stragglers wait for the next hit. Trial 40: after the fleet was
         # sent, 18 to 24 s went on views of 1 to 18 men)
-        n, found = sweep_mass(io, watch, mapdata, st, target, steer=False,
-                              settle=HIT_SETTLE_LOOK, plan_first=True,
-                              view_least=VIEW_LEAST if sweep else 0)
+        n, found = yield from in_turns(
+            sweep_mass, io, watch, mapdata, st, target, steer=False,
+            settle=HIT_SETTLE_LOOK, plan_first=True,
+            view_least=VIEW_LEAST if sweep else 0)
         orders += n
         start = start or max(found, 1)
         if first_n is None:
@@ -2505,13 +2586,15 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
             fought = True
             io.log(f"hit: most of the ground sent in {io.now() - t_hit:.0f} s "
                    f"({orders} groups): now the air")
-            dogfight(io, watch, mapdata, st, target)
+            yield "the ground sent"
+            yield from in_turns(dogfight, io, watch, mapdata, st, target)
             if hit_gone(watch, io.shot("watch", keep=False), mapdata, MASS):
                 io.log("hit: nothing of it is left forward: the men still at "
                        "the massing place wait for the next")
                 break
             continue
         io.sleep(0.4)
+    yield "the ground sent"
     if not fleet_sent and not staged:
         orders += send_fleet_with_hit(io, mapdata, st, target)
     io.log(f"hit: the ground and the fleet sent in {io.now() - t_hit:.0f} s "
@@ -2529,7 +2612,8 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
                "on into Serbia")
     elif DOGFIGHT and own_fleet_keys(st):
         # most of the hit is out: now only the air (the repository owner)
-        dogfight(io, watch, mapdata, st, target)
+        yield "the fleet sent"
+        yield from in_turns(dogfight, io, watch, mapdata, st, target)
     st.hit_sent = io.now()
     st.hits_sent += 1
     st.go_pending = False
@@ -2537,6 +2621,15 @@ def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
     io.log(f"hit: {orders} groups sent at {target}; its boxes have held "
            f"{per_box:.1f} units each on average so far")
     return orders
+
+
+def hit(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
+    """hit_steps, whole: the hit sent without a stop."""
+    return whole(hit_steps(io, watch, mapdata, st, target, use_keys=use_keys,
+                           sweeps=sweeps))
+
+
+hit.steps = hit_steps
 
 
 def push_front(io, watch, mapdata, st, target, limit=20, side="all"):

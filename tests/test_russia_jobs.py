@@ -52,7 +52,10 @@ def test_the_script_runs_as_jobs_in_its_parts(monkeypatch):
     watched = by["first mass: watched"].turns
     assert watched >= 5 and by["first mass: the gate"].turns == watched
     assert by["first mass: idle groups"].turns == watched - 1     # (the gate said go)
-    assert [by[n].turns for n in ("first mass: ends", "first hit", "first flights")] == [1, 1, 1]
+    assert [by[n].turns for n in ("first mass: ends", "first flights")] == [1, 1]
+    # the hits are sent in turns (step 8.4): a view or a box of it a turn
+    assert by["first hit"].turns > 5 and by["hit"].turns > 5 and st.hitting is None
+    assert not by["first hit"].whole and not by["hit"].whole
     # the massing's passes: every step once a pass, in the script's order,
     # and the pass that ends it stops there
     names = [name for name, _ in trial.MASS_STEPS]
@@ -82,7 +85,8 @@ def test_the_first_minute_hit_skips_the_first_massing(monkeypatch):
     by = st.jobs.by_name
     assert st.first_mass is None
     assert all(by[name].turns == 0 for name, _ in trial.FIRST_MASS_STEPS)
-    assert by["first mass: ends"].turns == 0 and by["first hit"].turns == 1
+    assert by["first mass: ends"].turns == 0 and by["first hit"].turns > 1
+    assert by["first flights"].turns == 1           # (the hit was sent to its end)
 
 
 def test_the_loops_alone_run_the_same_steps(monkeypatch):
