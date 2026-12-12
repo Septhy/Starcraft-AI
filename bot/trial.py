@@ -2159,7 +2159,8 @@ def sweep_mass_steps(io, watch, mapdata, st, target, centre=None, dest=None,
         cx, cy = live.from_drawn((min(cols) + max(cols)) / 2,
                                  (min(rows) + max(rows)) / 2)
         if steer:
-            fleet_tick(io, watch, mapdata, st)   # the air is looked after meanwhile
+            # the air is looked after meanwhile
+            yield from in_turns(fleet_tick, io, watch, mapdata, st)
         cam = look_at(io, *centred(cx, cy))
         if plan_first:
             # a hit: the boxes planned on the game screen (the repository
@@ -4237,8 +4238,10 @@ def into_serbia(io, watch, mapdata, st, picture):
     if getattr(st, "air_waits_serbia", False):
         st.air_waits_serbia = False
         if DOGFIGHT and own_fleet_keys(st) and not st.air_home:
-            # now the air: from where it waits, with the army
-            dogfight(io, watch, mapdata, st, SERBIA)
+            # now the air: from where it waits, with the army; as
+            # dogfight(io, watch, mapdata, st, SERBIA), a look of it a turn
+            yield "the men sent on into Serbia"
+            yield from in_turns(dogfight, io, watch, mapdata, st, SERBIA)
     return True
 
 
@@ -4491,6 +4494,7 @@ def defend_home(io, watch, mapdata, st, picture, still):
     return orders
 
 
+@stepped
 def fight(io, watch, mapdata, st, picture):
     """Look after a hit once it is in contact.
 
@@ -4534,7 +4538,7 @@ def fight(io, watch, mapdata, st, picture):
     if st.air_keys and not st.air_home and st.fleet_task is None and \
             io.now() - st.air_moved >= AIR_FOLLOW_EVERY:
         st.air_moved = io.now()
-        steer_fleet(io, watch, mapdata, st, picture)
+        yield from in_turns(steer_fleet, io, watch, mapdata, st, picture)
     return orders
 
 
@@ -4710,6 +4714,7 @@ def enemy_men_near(hostile, xy, radius=AIR_DANGER):
 HIT_SETTLE = 60                # seconds after a hit before its air may be parked
 
 
+@stepped
 def fleet_tick(io, watch, mapdata, st):
     """Keep the fleet over the army now and then, also while a hit is
     being sent (the sweeps take a while)."""
@@ -4722,7 +4727,7 @@ def fleet_tick(io, watch, mapdata, st):
     battle.sample(io, watch, mapdata, picture)
     if battle.front:
         st.air_moved = io.now()
-        steer_fleet(io, watch, mapdata, st, picture)
+        yield from in_turns(steer_fleet, io, watch, mapdata, st, picture)
 
 
 ASIDE_GROUPS = 4               # groups to be boxed forward: the fleet moves away first
@@ -4899,6 +4904,7 @@ def steer_trade(st, mapdata, spot, pic):
     return air_trade(fleet_scouts(st), theirs)
 
 
+@stepped
 def steer_fleet(io, watch, mapdata, st, picture):
     """Keep the fleet, as one stack, over our own army at the front.
 
@@ -4964,7 +4970,7 @@ def steer_fleet(io, watch, mapdata, st, picture):
         # his aircraft over the middle of our troops, and the trade ours:
         # the fleet is fought there, not sent by a plain move (not from a
         # spot it has just been held back to: there it waits)
-        fight_over_army(io, watch, mapdata, st, spot, *ours)
+        yield from in_turns(fight_over_army, io, watch, mapdata, st, spot, *ours)
         return spot
     last = st.fleet_spot
     if last is not None and why is None and \
@@ -5437,8 +5443,10 @@ def massing_battle(c):
                                 c.watch)
 
 
+@stepped
 def massing_fight(c):
-    fight(c.io, c.watch, c.mapdata, c.st, c.st.massing.picture)
+    yield from in_turns(fight, c.io, c.watch, c.mapdata, c.st,
+                        c.st.massing.picture)
 
 
 def massing_defend(c):
@@ -7981,6 +7989,7 @@ ARMY_FIGHT_REST = 20           # seconds the ground then has the hands before
                                # most while his aircraft stay. A proposal.
 
 
+@stepped
 def fight_over_army(io, watch, mapdata, st, spot, q, said):
     """His aircraft are over the middle of our troops and the trade is
     ours: the fleet is fought there by hand, in place of the plain move
@@ -7995,8 +8004,8 @@ def fight_over_army(io, watch, mapdata, st, spot, q, said):
     io.log(f"fleet: his aircraft are over our troops by "
            f"{place_name(mapdata, *spot)} and the trade is ours ({q:.1f}; {said}): "
            f"the fleet fights them there, {ARMY_FIGHT_TIME} s at most")
-    n = dogfight(io, watch, mapdata, st, st.battle.target, over=spot,
-                 limit=ARMY_FIGHT_TIME)
+    n = yield from in_turns(dogfight, io, watch, mapdata, st, st.battle.target,
+                            over=spot, limit=ARMY_FIGHT_TIME)
     st.army_fight_at = io.now()
     # (the fight counted its own Scouts: the guard between the fights
     # starts from the keys as it left them, not from its count before)
