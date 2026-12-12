@@ -287,6 +287,7 @@ class State:
         self.planned_target = None # where the hit being announced goes
         self.chosen_target = None  # where the hit that has gone goes
         self.blind, self.over = 0, False   # looks without a minimap; game ended
+        self.massing = None        # the massing going on (Massing), its steps' own state
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -5028,6 +5029,331 @@ def consult(io, watch, mapdata, st):
     return advice
 
 
+class Massing:
+    """One massing's own state, from its first training to the hit that
+    ends it. These were build_big_mass's local variables; since step 8.2
+    of docs/adaptive-plan.md its passes are steps (MASS_STEPS) that
+    Russia's jobs (bot/russia_jobs.py) give their turns one by one, and
+    what one step works out for the next is kept here."""
+
+    def __init__(self, now, battle=None):
+        self.began = self.last_train = now
+        self.went = False
+        self.collected, self.tried, self.gathered = False, {}, 0
+        self.need, self.readings, self.strength, self.massed = WANT_HIT, [], 0, 0
+        self.capped, self.told = False, -99
+        self.battle = battle            # the hit being watched, as the pass has it
+        # the pass's own: its look, and what it reckoned from it
+        self.picture, self.still = None, set()
+        self.supply, self.waited = None, 0.0
+        self.ready, self.target = False, None
+        self.left = None                # why the massing is over: "go", "over", "time"
+
+
+def massing_begin(c, battle=None):
+    """A massing begins: the barracks first."""
+    m = c.st.massing = Massing(c.io.now(), battle)
+    train_everywhere(c.io, c.mapdata, c.st)
+    return m
+
+
+def massing_clock(c):
+    if c.io.now() - c.t0 >= TRIAL_SECONDS:
+        c.st.massing.left = "time"
+
+
+def massing_moved(c):
+    relocate_mass(c.io, c.watch, c.mapdata, c.st)
+
+
+def massing_new_scouts(c):
+    collect_new_scouts(c.io, c.watch, c.mapdata, c.st)
+
+
+def massing_ally_air(c):
+    follow_ally_air(c.io, c.watch, c.mapdata, c.st)
+
+
+def massing_air_upkeep(c):
+    air_upkeep(c.io, c.watch, c.mapdata, c.st)
+
+
+def massing_idle(c):
+    """The pass's look, and every idle body brought in."""
+    io, st, m = c.io, c.st, c.st.massing
+    orders, m.picture, m.still = gather_idle(io, c.watch, c.mapdata, st, m.tried)
+    m.gathered += orders
+    st.blind = 0 if live.minimap_showing(m.picture) else st.blind + 1
+    if st.blind >= GAME_OVER_LOOKS:
+        st.over = True
+        io.log("the minimap has gone: the game seems to be over")
+        m.left = "over"
+
+
+def massing_front(c):
+    m = c.st.massing
+    advance_front(c.io, c.watch, c.mapdata, c.st, m.still, m.picture)
+
+
+def massing_choke(c):
+    m = c.st.massing
+    clear_choke(c.io, c.watch, c.mapdata, c.st, m.still, m.picture)
+
+
+def massing_balkans(c):
+    # at the start of the cycle, and every few seconds: men of earlier
+    # hits idle in the Balkans go on to the road's next stop first
+    m = c.st.massing
+    sweep_balkans(c.io, c.watch, c.mapdata, c.st, m.still, m.picture,
+                  force=c.io.now() - m.began < 5)
+
+
+def massing_count(c):
+    """How many men the next hit has: the mass, and the reserve forward."""
+    io, watch, st, m = c.io, c.watch, c.st, c.st.massing
+    picture = m.picture
+    battle = m.battle = st.battle       # it may have moved on to a new objective
+    # The minimap gives a rough figure cheaply, and says when it is
+    # worth counting properly. It jumps about as troops arrive, so
+    # take the middle of the last few looks.
+    mass_pixels = at_mass(watch.units(picture))
+    m.readings.append(len(mass_pixels))
+    rough = sorted(m.readings[-5:])[len(m.readings[-5:]) // 2]
+    # At the supply limit the army cannot grow: whatever is there
+    # is the hit, so the least is enough.
+    supply = numbers.read_supply(picture)
+    if supply:
+        st.supply_seen = (supply, io.now())
+    elif st.supply_seen:
+        # unreadable this look: the last one, however old (trial 25:
+        # with none, the count jumped from 101 to 272 men)
+        supply = st.supply_seen[0]
+    m.supply = supply
+    capped = m.capped = bool(supply) and supply[0] >= supply[1] - SUPPLY_SLACK
+    st.capped = capped
+    # How many are there is judged at a glance, with no boxes drawn.
+    ours = watch.units(picture)
+    massed = men_at_mass(supply, rough, len(ours - mass_pixels))
+    if capped and rough >= CAPPED_CROWD:
+        # full supply and a real crowd at the mass: this is the army
+        # (trial 26: just after a hit, supply was still full with
+        # the army gone, and a hit of 22 men followed)
+        massed = max(massed, MIN_HIT)
+    m.massed = massed
+    if rough >= 20:
+        st.men_per_pixel = min(6.0, max(0.3, massed / rough))
+    # troops forward count toward the next hit only if it goes the
+    # same way (trial 25: troops fighting near Konigsberg were counted
+    # for a Balkans hit, which went with 28 men)
+    reserve = st.reserve if battle and same_front(st, battle, io, c.t0) \
+        else 0
+    strength = m.strength = st.strength = int(massed + reserve * SPREAD_MEN)
+    if st.clock:
+        st.strength_log.append((st.clock.time(), strength))
+        del st.strength_log[:-120]
+    if abs(massed - m.told) >= 25:
+        m.told = massed
+        io.log(f"about {massed} men at the massing place (supply "
+               f"{supply[0] if supply else '?'}, {rough} minimap "
+               f"pixels there, {len(ours - mass_pixels)} elsewhere)")
+    m.waited = io.now() - m.began
+
+
+def massing_recall(c):
+    # the fast rule: the enemy is at the mass
+    io, st, m = c.io, c.st, c.st.massing
+    axis_mass = len(at_mass(c.watch.others(m.picture, AXIS)))
+    if axis_mass >= ENEMY_AT_MASS and \
+            io.now() - getattr(st, "hit_sent", -1e9) >= RECALL_AFTER_HIT:
+        recall(io, st, f"{axis_mass} pixels of Axis colour there")
+
+
+def massing_battle(c):
+    """The last hit judged, and its city held once it is reached."""
+    io, st, m = c.io, c.st, c.st.massing
+    battle = m.battle
+    if battle:
+        battle.sample(io, c.watch, c.mapdata, m.picture)
+        if battle.verdict()[0] in ("losing", "stalled"):
+            m.need = BIG_HIT            # come back with more
+        if battle.arrived and not battle.taxed:
+            battle.taxed = True         # the city is ours: fly a building in
+            st.reached.add(battle.target)
+            io.log(f"{battle.target} reached: holding it")
+            flights_after(io, c.mapdata, st, battle.target, c.watch)
+
+
+def massing_fight(c):
+    fight(c.io, c.watch, c.mapdata, c.st, c.st.massing.picture)
+
+
+def massing_defend(c):
+    m = c.st.massing
+    defend_home(c.io, c.watch, c.mapdata, c.st, m.picture, m.still)
+
+
+def massing_tax(c):
+    tax_rounds(c.io, c.watch, c.mapdata, c.st, c.st.massing.picture)
+
+
+def massing_tax_orders(c):
+    tax_order_step(c.io, c.watch, c.mapdata, c.st, c.st.massing.picture)
+
+
+def massing_upgrades(c):
+    upgrade_step(c.io, c.mapdata, c.st)
+
+
+def massing_general(c):
+    """The general asked, or without one a picture of the front."""
+    io, st, m = c.io, c.st, c.st.massing
+    battle = m.battle
+    st.need = m.need
+    if c.general:
+        consult(io, c.watch, c.mapdata, st)
+    elif battle and m.waited >= 12 * (battle.looked + 1) and battle.looked < 4:
+        battle.looked += 1          # a picture of the front for the record
+        w = place(c.mapdata, battle.target)
+        fx, fy = battle.front or (w["x"], w["y"])
+        look_at(io, *centred(fx, fy), wait=0.35)
+        io.shot("front")
+
+
+def massing_next_hit(c):
+    """Whether the next hit is ready, and where it goes."""
+    io, st, m = c.io, c.st, c.st.massing
+    need, capped, supply, massed = m.need, m.capped, m.supply, m.massed
+    strength, battle = m.strength, m.battle
+    # A new hit needs new troops at the massing place to send. Troops
+    # already forward are moved by advance_front, not by a new hit.
+    # At the supply limit the army cannot grow any more: whatever is
+    # there is the hit, so the least is enough. (This comes after the
+    # "last hit was lost: want more" rule, which must not undo it:
+    # in trial 19 it did, and the bot never hit again.)
+    if capped and need > MIN_HIT:
+        if not st.told_capped:
+            io.log(f"supply is full ({supply[0]}/{supply[1]}): the army "
+                   f"cannot grow, so {MIN_HIT} men are enough")
+        st.told_capped = True
+        need = MIN_HIT
+    elif not capped:
+        st.told_capped = False
+    if supply and need > MIN_HIT:
+        # never wait for more than the supply limit can give: the men
+        # away from the mass count against it (trial 26: 240 wanted,
+        # 136 there, two minutes standing idle)
+        can = int(SUPPLY_REACH * (supply[1] - max(0, supply[0] - massed)))
+        need = max(MIN_HIT, min(need, can))
+    m.need = st.need = need
+    fresh = massed >= NEW_TROOPS
+    ready = fresh and strength >= need
+    if ready and battle and io.now() - getattr(st, "hit_sent", -1e9) \
+            < HIT_GAP and battle.verdict()[0] not in ("losing", "arrived"):
+        ready = False               # the last hit is still going in
+    if st.hit_wanted and fresh and strength >= MIN_HIT:
+        if not ready:
+            io.log("the general says hit now")
+        ready = True
+    else:
+        st.hit_wanted = False       # not enough for a hit: asked again later
+    # Russia's own plan for where it goes, fixed when it is first ready
+    target = st.planned_target
+    if ready and target is None:
+        target = choose_target(io, c.watch, st, c.mapdata, battle)
+    m.ready, m.target = ready, target
+
+
+def massing_keys(c):
+    # the keys version: all through the massing, the mass goes on
+    # keys a dozen at a time, left to right, each moved aside into
+    # its place in a line (the repository owner's way)
+    io, st, m = c.io, c.st, c.st.massing
+    if keys_style():
+        key_step(io, c.watch, c.mapdata, st,
+                 m.target or st.planned_target or road_start(st, next_front_name(st, io, c.t0)))
+
+
+def massing_gate(c):
+    # the allies have the last word on when, and where
+    m = c.st.massing
+    if team_gate(c.io, c.watch, c.mapdata, c.st, m.ready,
+                 m.target or TARGETS[0]) == "go":
+        m.went = True
+        m.left = "go"
+
+
+def massing_middle_east(c):
+    m = c.st.massing
+    if not m.collected:
+        m.collected = collect_middle_east(c.io, c.watch, c.st) > 0
+
+
+def massing_marines(c):
+    io, m = c.io, c.st.massing
+    if io.now() - m.last_train >= RETRAIN_EVERY:
+        m.last_train = io.now()
+        train_everywhere(io, c.mapdata, c.st)
+        spread_at_mass(io, c.watch, c.mapdata, c.st)
+
+
+def massing_pause(c):
+    c.io.sleep(0.5 if c.general else 1.5)
+
+
+def massing_end(c):
+    """The massing is over (the hit goes, the game or the time is up):
+    its picture and its lines. Returns the strength and whether it goes."""
+    io, m = c.io, c.st.massing
+    io.shot("mass")
+    battle = m.battle
+    if battle:
+        io.log(f"last hit at {battle.target}: {battle.verdict(c.mapdata)[0]} "
+               f"({battle.verdict(c.mapdata)[1]})")
+    io.log(f"mass at {io.now() - c.t0:.0f} s: {m.strength} men for the next "
+           f"hit (about {m.massed} at the massing place, about "
+           f"{m.strength - m.massed} forward in reserve) after "
+           f"{io.now() - m.began:.0f} s; {m.gathered} idle groups brought in; "
+           f"wanted {m.need}")
+    return m.strength, m.went
+
+
+# One pass of the massing, in the script's order: each a job of Russia's
+# (bot/russia_jobs.py). A step that ends the massing says so in
+# `Massing.left`, and the steps after it are not run.
+MASS_STEPS = [
+    ("the game's time", massing_clock),
+    ("mass moved", massing_moved),
+    ("new Scouts", massing_new_scouts),
+    ("ally's air", massing_ally_air),
+    ("air upkeep", massing_air_upkeep),
+    ("idle groups", massing_idle),
+    ("front", massing_front),
+    ("choke", massing_choke),
+    ("Balkans", massing_balkans),
+    ("the mass counted", massing_count),
+    ("recall", massing_recall),
+    ("the battle judged", massing_battle),
+    ("fight", massing_fight),
+    ("defend home", massing_defend),
+    ("tax", massing_tax),
+    ("tax orders", massing_tax_orders),
+    ("upgrades", massing_upgrades),
+    ("the general", massing_general),
+    ("the next hit", massing_next_hit),
+    ("keys line", massing_keys),
+    ("the gate", massing_gate),
+    ("Middle East", massing_middle_east),
+    ("marines", massing_marines),
+    ("pause", massing_pause),
+]
+
+
+def script_ctx(io, watch, mapdata, st, t0, general=None):
+    """What every step of the script is handed."""
+    return types.SimpleNamespace(io=io, watch=watch, mapdata=mapdata, st=st,
+                                 t0=t0, general=general)
+
+
 def build_big_mass(io, watch, mapdata, st, t0, battle=None, general=None):
     """Build the next hit, and do not send it until it is big enough.
 
@@ -5038,166 +5364,18 @@ def build_big_mass(io, watch, mapdata, st, t0, battle=None, general=None):
     when it reaches what is wanted, or when the general says to hit and
     there is at least the minimum. Until then everyone is held back.
     All the while it reacts: the rules to an enemy at the mass, the
-    general to what it is shown."""
-    began = last_train = io.now()
-    went = False
-    train_everywhere(io, mapdata, st)
-    collected, tried, gathered = False, {}, 0
-    need, readings, strength, massed = WANT_HIT, [], 0, 0
-    capped, told = False, -99
-    while io.now() - t0 < TRIAL_SECONDS:
-        relocate_mass(io, watch, mapdata, st)
-        collect_new_scouts(io, watch, mapdata, st)
-        follow_ally_air(io, watch, mapdata, st)
-        air_upkeep(io, watch, mapdata, st)
-        orders, picture, still = gather_idle(io, watch, mapdata, st, tried)
-        gathered += orders
-        st.blind = 0 if live.minimap_showing(picture) else st.blind + 1
-        if st.blind >= GAME_OVER_LOOKS:
-            st.over = True
-            io.log("the minimap has gone: the game seems to be over")
-            break
-        advance_front(io, watch, mapdata, st, still, picture)
-        clear_choke(io, watch, mapdata, st, still, picture)
-        # at the start of the cycle, and every few seconds: men of earlier
-        # hits idle in the Balkans go on to the road's next stop first
-        sweep_balkans(io, watch, mapdata, st, still, picture,
-                      force=io.now() - began < 5)
-        battle = st.battle              # it may have moved on to a new objective
-        # The minimap gives a rough figure cheaply, and says when it is
-        # worth counting properly. It jumps about as troops arrive, so
-        # take the middle of the last few looks.
-        mass_pixels = at_mass(watch.units(picture))
-        readings.append(len(mass_pixels))
-        rough = sorted(readings[-5:])[len(readings[-5:]) // 2]
-        # At the supply limit the army cannot grow: whatever is there
-        # is the hit, so the least is enough.
-        supply = numbers.read_supply(picture)
-        if supply:
-            st.supply_seen = (supply, io.now())
-        elif st.supply_seen:
-            # unreadable this look: the last one, however old (trial 25:
-            # with none, the count jumped from 101 to 272 men)
-            supply = st.supply_seen[0]
-        capped = bool(supply) and supply[0] >= supply[1] - SUPPLY_SLACK
-        st.capped = capped
-        # How many are there is judged at a glance, with no boxes drawn.
-        ours = watch.units(picture)
-        massed = men_at_mass(supply, rough, len(ours - mass_pixels))
-        if capped and rough >= CAPPED_CROWD:
-            # full supply and a real crowd at the mass: this is the army
-            # (trial 26: just after a hit, supply was still full with
-            # the army gone, and a hit of 22 men followed)
-            massed = max(massed, MIN_HIT)
-        if rough >= 20:
-            st.men_per_pixel = min(6.0, max(0.3, massed / rough))
-        # troops forward count toward the next hit only if it goes the
-        # same way (trial 25: troops fighting near Konigsberg were counted
-        # for a Balkans hit, which went with 28 men)
-        reserve = st.reserve if battle and same_front(st, battle, io, t0) \
-            else 0
-        strength = st.strength = int(massed + reserve * SPREAD_MEN)
-        if st.clock:
-            st.strength_log.append((st.clock.time(), strength))
-            del st.strength_log[:-120]
-        if abs(massed - told) >= 25:
-            told = massed
-            io.log(f"about {massed} men at the massing place (supply "
-                   f"{supply[0] if supply else '?'}, {rough} minimap "
-                   f"pixels there, {len(ours - mass_pixels)} elsewhere)")
-        waited = io.now() - began
-        # the fast rule: the enemy is at the mass
-        axis_mass = len(at_mass(watch.others(picture, AXIS)))
-        if axis_mass >= ENEMY_AT_MASS and \
-                io.now() - getattr(st, "hit_sent", -1e9) >= RECALL_AFTER_HIT:
-            recall(io, st, f"{axis_mass} pixels of Axis colour there")
-        if battle:
-            battle.sample(io, watch, mapdata, picture)
-            if battle.verdict()[0] in ("losing", "stalled"):
-                need = BIG_HIT          # come back with more
-            if battle.arrived and not battle.taxed:
-                battle.taxed = True     # the city is ours: fly a building in
-                st.reached.add(battle.target)
-                io.log(f"{battle.target} reached: holding it")
-                flights_after(io, mapdata, st, battle.target, watch)
-        fight(io, watch, mapdata, st, picture)
-        defend_home(io, watch, mapdata, st, picture, still)
-        tax_rounds(io, watch, mapdata, st, picture)
-        tax_order_step(io, watch, mapdata, st, picture)
-        upgrade_step(io, mapdata, st)
-        st.need = need
-        if general:
-            consult(io, watch, mapdata, st)
-        elif battle and waited >= 12 * (battle.looked + 1) and battle.looked < 4:
-            battle.looked += 1          # a picture of the front for the record
-            w = place(mapdata, battle.target)
-            fx, fy = battle.front or (w["x"], w["y"])
-            look_at(io, *centred(fx, fy), wait=0.35)
-            io.shot("front")
-        # A new hit needs new troops at the massing place to send. Troops
-        # already forward are moved by advance_front, not by a new hit.
-        # At the supply limit the army cannot grow any more: whatever is
-        # there is the hit, so the least is enough. (This comes after the
-        # "last hit was lost: want more" rule, which must not undo it:
-        # in trial 19 it did, and the bot never hit again.)
-        if capped and need > MIN_HIT:
-            if not st.told_capped:
-                io.log(f"supply is full ({supply[0]}/{supply[1]}): the army "
-                       f"cannot grow, so {MIN_HIT} men are enough")
-            st.told_capped = True
-            need = MIN_HIT
-        elif not capped:
-            st.told_capped = False
-        if supply and need > MIN_HIT:
-            # never wait for more than the supply limit can give: the men
-            # away from the mass count against it (trial 26: 240 wanted,
-            # 136 there, two minutes standing idle)
-            can = int(SUPPLY_REACH * (supply[1] - max(0, supply[0] - massed)))
-            need = max(MIN_HIT, min(need, can))
-        st.need = need
-        fresh = massed >= NEW_TROOPS
-        ready = fresh and strength >= need
-        if ready and battle and io.now() - getattr(st, "hit_sent", -1e9) \
-                < HIT_GAP and battle.verdict()[0] not in ("losing", "arrived"):
-            ready = False               # the last hit is still going in
-        if st.hit_wanted and fresh and strength >= MIN_HIT:
-            if not ready:
-                io.log("the general says hit now")
-            ready = True
-        else:
-            st.hit_wanted = False       # not enough for a hit: asked again later
-        # Russia's own plan for where it goes, fixed when it is first ready
-        target = st.planned_target
-        if ready and target is None:
-            target = choose_target(io, watch, st, mapdata, battle)
-        # the keys version: all through the massing, the mass goes on
-        # keys a dozen at a time, left to right, each moved aside into
-        # its place in a line (the repository owner's way)
-        if keys_style():
-            key_step(io, watch, mapdata, st,
-                     target or st.planned_target or road_start(st, next_front_name(st, io, t0)))
-        # the allies have the last word on when, and where
-        if team_gate(io, watch, mapdata, st, ready,
-                     target or TARGETS[0]) == "go":
-            went = True
-            break
-        if not collected:
-            collected = collect_middle_east(io, watch, st) > 0
-        if io.now() - last_train >= RETRAIN_EVERY:
-            last_train = io.now()
-            train_everywhere(io, mapdata, st)
-            spread_at_mass(io, watch, mapdata, st)
-        io.sleep(0.5 if general else 1.5)
-    io.shot("mass")
-    if battle:
-        io.log(f"last hit at {battle.target}: {battle.verdict(mapdata)[0]} "
-               f"({battle.verdict(mapdata)[1]})")
-    io.log(f"mass at {io.now() - t0:.0f} s: {strength} men for the next "
-           f"hit (about {massed} at the massing place, about "
-           f"{strength - massed} forward in reserve) after "
-           f"{io.now() - began:.0f} s; {gathered} idle groups brought in; "
-           f"wanted {need}")
-    return strength, went
+    general to what it is shown.
+
+    A massing alone, pass after pass of MASS_STEPS. In a game Russia's
+    jobs give the same steps their turns (bot/russia_jobs.py)."""
+    c = script_ctx(io, watch, mapdata, st, t0, general)
+    m = massing_begin(c, battle)
+    while m.left is None:
+        for _, step in MASS_STEPS:
+            step(c)
+            if m.left is not None:
+                break
+    return massing_end(c)
 
 
 def next_front(st, io, t0):

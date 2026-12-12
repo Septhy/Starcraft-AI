@@ -359,7 +359,8 @@ def test_the_massing_goes_on_while_the_fleet_is_away(monkeypatch):
     """The check-ups are part of the massing loop: training and gathering
     carry on in between."""
     import inspect
-    src = inspect.getsource(trial.build_big_mass)
+    # (the loop's passes are steps since step 8.2 of docs/adaptive-plan.md)
+    src = "".join(inspect.getsource(step) for _, step in trial.MASS_STEPS)
     assert "follow_ally_air(" in src and "gather_idle(" in src \
         and "train_everywhere(" in src
     assert "follow_ally_air(" in inspect.getsource(trial.wait_for_mass)
