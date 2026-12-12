@@ -1383,7 +1383,8 @@ in the play changes. Not played live.
   clock, no supply and no enemy on the game screen, and drawing them
   would need a hook in `bot/trial.py`. With the table and with none
   the play is the same, input for input. The suite passes (951, ten
-  of them new).
+  of them new). The bench over the 35 recordings against d1fa655: 0
+  changed.
 - **For the owner.** As it stands, "the hit is lost early" cannot
   carry an answer: it would hold back the mass in nearly every hit.
   It needs a sharper rule (a share of the hit's own men, sooner than
