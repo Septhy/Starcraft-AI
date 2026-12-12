@@ -288,6 +288,7 @@ class State:
         self.chosen_target = None  # where the hit that has gone goes
         self.blind, self.over = 0, False   # looks without a minimap; game ended
         self.massing = None        # the massing going on (Massing), its steps' own state
+        self.first_mass = None     # the first massing (FirstMass), the same
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -1610,64 +1611,151 @@ def at_home(pixels, mapdata):
     return out
 
 
+class FirstMass:
+    """The first massing's own state (it was wait_for_mass's local
+    variables; its passes are the steps of FIRST_MASS_STEPS, as the later
+    massings' are MASS_STEPS)."""
+
+    def __init__(self, now, earliest, latest):
+        self.earliest, self.latest = earliest, latest
+        self.tried, self.history, self.collected = set(), [], False
+        self.ready, self.why, self.last_train = False, "", now
+        # the pass's own: its two looks, and what it reckoned from them
+        self.a, self.b = set(), set()
+        self.now, self.massed = 0.0, 0
+        self.left = None                # "go" once the hit is to leave
+
+
+def first_mass_begin(c, earliest, latest):
+    c.st.first_mass = FirstMass(c.io.now(), earliest, latest)
+    return c.st.first_mass
+
+
+def first_mass_watched(c):
+    """The pass's two looks: how the mass grows, and whether it is time."""
+    io, watch, f = c.io, c.watch, c.st.first_mass
+    f.a = watch.units(io.shot("watch", keep=False))
+    io.sleep(1.0)
+    f.b = watch.units(io.shot("watch", keep=False))
+    now = f.now = io.now() - c.t0
+    massed = f.massed = len(at_mass(f.b))
+    f.history.append((now, massed))
+    old = [m for (t, m) in f.history if t <= now - 6]
+    if not f.ready:
+        if now >= OPENING_ANNOUNCE:
+            # announced now, it goes in 30 seconds: by then the
+            # starting army has had a minute to gather
+            f.ready, f.why = True, "announced at the usual time"
+        elif now >= f.latest:
+            f.ready, f.why = True, "time is up"
+        elif now >= f.earliest and old and massed <= old[-1] * 1.04:
+            f.ready, f.why = True, "the mass stopped growing"
+
+
+def first_mass_general(c):
+    st, f = c.st, c.st.first_mass
+    consult(c.io, c.watch, c.mapdata, st)
+    if not f.ready and st.hit_wanted and f.now >= 40 and f.massed >= MIN_HIT:
+        f.ready, f.why = True, "the general says hit now"
+
+
+def first_mass_gate(c):
+    st, f = c.st, c.st.first_mass
+    target = st.opening_target or TARGETS[0]
+    if st.go_pending or \
+            team_gate(c.io, c.watch, c.mapdata, st, f.ready, target) == "go":
+        f.left = "go"
+
+
+def first_mass_moved(c):
+    relocate_mass(c.io, c.watch, c.mapdata, c.st)
+
+
+def first_mass_ally_air(c):
+    follow_ally_air(c.io, c.watch, c.mapdata, c.st)
+
+
+def first_mass_air_upkeep(c):
+    air_upkeep(c.io, c.watch, c.mapdata, c.st)
+
+
+def first_mass_middle_east(c):
+    f = c.st.first_mass
+    if not f.collected:
+        f.collected = collect_middle_east(c.io, c.watch, c.st) > 0
+
+
+def first_mass_fleet_spot(c):
+    io, st, f = c.io, c.st, c.st.first_mass
+    if not st.fleet_moved and f.now >= FLEET_MOVE_AFTER:
+        st.fleet_moved = True       # the Middle East scouts are there
+        set_air_state(io, st, "parked", "to its spot by the mass",
+                      target=fleet_spot())
+        for key in st.air_keys:
+            io.key(key)
+            io.sleep(0.04)
+            attack_move(io, *fleet_spot())
+
+
+def first_mass_marines(c):
+    io, f = c.io, c.st.first_mass
+    if io.now() - f.last_train >= RETRAIN_EVERY:
+        f.last_train = io.now()       # waiting on the allies: keep building
+        train_everywhere(io, c.mapdata, c.st)
+
+
+def first_mass_idle(c):
+    io, st, f = c.io, c.st, c.st.first_mass
+    a, b = f.a, f.b
+    idle = at_home((a & b) - at_mass(b) - near(b, MIDDLE_EAST, 6), c.mapdata)
+    for group in live.clusters(idle, *GROUP)[:2]:
+        key = min(group)
+        if len(group) >= 9 and key not in f.tried and len(f.tried) < 6:
+            f.tried.add(key)
+            if select_group(io, group, st, c.watch):
+                attack_move(io, *MASS)
+
+
+def first_mass_end(c):
+    io, f = c.io, c.st.first_mass
+    io.shot("mass")
+    io.log(f"mass at {f.now:.0f} s: {f.massed} minimap pixels of units there "
+           f"({f.why or 'the allies asked'})")
+    return f.massed
+
+
+# One pass of the first massing, in the script's order (as MASS_STEPS).
+FIRST_MASS_STEPS = [
+    ("first mass: watched", first_mass_watched),
+    ("first mass: the general", first_mass_general),
+    ("first mass: the gate", first_mass_gate),
+    ("first mass: mass moved", first_mass_moved),
+    ("first mass: ally's air", first_mass_ally_air),
+    ("first mass: air upkeep", first_mass_air_upkeep),
+    ("first mass: Middle East", first_mass_middle_east),
+    ("first mass: fleet to its spot", first_mass_fleet_spot),
+    ("first mass: marines", first_mass_marines),
+    ("first mass: idle groups", first_mass_idle),
+]
+
+
 def wait_for_mass(io, watch, mapdata, st, t0, earliest, latest):
     """Watch the mass grow; meanwhile pick up groups standing still away
     from it. Once it is time to hit, the hit is announced to the allies
     and goes 30 seconds later, unless they say to wait (then the army
-    keeps gathering and training) or send it elsewhere."""
-    tried, history, collected = set(), [], False
-    ready, why, last_train = False, "", io.now()
-    while True:
-        a = watch.units(io.shot("watch", keep=False))
-        io.sleep(1.0)
-        b = watch.units(io.shot("watch", keep=False))
-        now = io.now() - t0
-        massed = len(at_mass(b))
-        history.append((now, massed))
-        old = [m for (t, m) in history if t <= now - 6]
-        if not ready:
-            if now >= OPENING_ANNOUNCE:
-                # announced now, it goes in 30 seconds: by then the
-                # starting army has had a minute to gather
-                ready, why = True, "announced at the usual time"
-            elif now >= latest:
-                ready, why = True, "time is up"
-            elif now >= earliest and old and massed <= old[-1] * 1.04:
-                ready, why = True, "the mass stopped growing"
-        consult(io, watch, mapdata, st)
-        if not ready and st.hit_wanted and now >= 40 and massed >= MIN_HIT:
-            ready, why = True, "the general says hit now"
-        target = st.opening_target or TARGETS[0]
-        if st.go_pending or \
-                team_gate(io, watch, mapdata, st, ready, target) == "go":
-            break
-        relocate_mass(io, watch, mapdata, st)
-        follow_ally_air(io, watch, mapdata, st)
-        air_upkeep(io, watch, mapdata, st)
-        if not collected:
-            collected = collect_middle_east(io, watch, st) > 0
-        if not st.fleet_moved and now >= FLEET_MOVE_AFTER:
-            st.fleet_moved = True       # the Middle East scouts are there
-            set_air_state(io, st, "parked", "to its spot by the mass",
-                          target=fleet_spot())
-            for key in st.air_keys:
-                io.key(key)
-                io.sleep(0.04)
-                attack_move(io, *fleet_spot())
-        if io.now() - last_train >= RETRAIN_EVERY:
-            last_train = io.now()       # waiting on the allies: keep building
-            train_everywhere(io, mapdata, st)
-        idle = at_home((a & b) - at_mass(b) - near(b, MIDDLE_EAST, 6), mapdata)
-        for group in live.clusters(idle, *GROUP)[:2]:
-            key = min(group)
-            if len(group) >= 9 and key not in tried and len(tried) < 6:
-                tried.add(key)
-                if select_group(io, group, st, watch):
-                    attack_move(io, *MASS)
-    io.shot("mass")
-    io.log(f"mass at {now:.0f} s: {massed} minimap pixels of units there "
-           f"({why or 'the allies asked'})")
-    return massed
+    keeps gathering and training) or send it elsewhere.
+
+    The first massing alone, pass after pass of FIRST_MASS_STEPS. In a
+    game Russia's jobs give the same steps their turns
+    (bot/russia_jobs.py)."""
+    c = script_ctx(io, watch, mapdata, st, t0, st.general)
+    f = first_mass_begin(c, earliest, latest)
+    while f.left is None:
+        for _, step in FIRST_MASS_STEPS:
+            step(c)
+            if f.left is not None:
+                break
+    return first_mass_end(c)
 
 
 def target_for_front(st, mapdata, front, battle=None):
