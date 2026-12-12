@@ -24,12 +24,12 @@
    "answer": []
   },
   {
-   "name": "no money for a round",
+   "name": "no money for two minutes",
    "proposed": true,
    "act": false,
    "kind": "standing",
    "sign": "no_money",
-   "known_by": "The board's situation \"no money\": 50 minerals at the most through a whole round (205 s).",
+   "known_by": "The board's situation \"no money\": 50 minerals at the most for 120 s (the owner, 12 December 2026: after about two minutes; the exact number is a proposal).",
    "would": "Tax first: a building to every clear city; no upgrades meanwhile. Only the hold on the upgrades can be told to the jobs yet.",
    "answer": [
     {

@@ -489,8 +489,11 @@ def test_russia_and_norway_name_their_own_situations():
     looks(b, screen(buildings=home), 10.0)
     assert names["the enemy at the massing place"](b) is None
     b.clock, b.money = 400.0, [(t, 0) for t in range(100, 400, 2)]
-    assert names["no money"](b) == "0 minerals at the most in the last round"
-    b.money = [(t, 0) for t in range(300, 400, 2)]          # not watched a whole round yet
+    assert names["no money"](b) == "0 minerals at the most in the last 120 s"
+    # (the owner, 12 December 2026: after about two minutes, not a whole round)
+    b.money = [(t, 0) for t in range(400 - trial.BROKE_SECONDS, 400, 2)]
+    assert names["no money"](b) == "0 minerals at the most in the last 120 s"
+    b.money = [(t, 0) for t in range(300, 400, 2)]          # not watched that long yet
     assert names["no money"](b) is None
     b.money = [(t, 0 if t < 380 else 900) for t in range(100, 400, 2)]
     assert names["no money"](b) is None

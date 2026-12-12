@@ -433,7 +433,7 @@ def test_every_row_of_the_table_is_a_proposal_written_down_only():
     table = rows()
     assert list(table) == [
         "two hits lost in a row at one front", "the enemy at the massing place",
-        "no money for a round", "the fleet down to a few",
+        "no money for two minutes", "the fleet down to a few",
         "his fighters gather where the army is going",
         "the tax's SCV not started on three tries", "nothing listed fits"]
     assert all(s["proposed"] is True and s["act"] is False for s in table.values())
@@ -462,12 +462,13 @@ def test_the_board_s_four_situations_are_said_by_the_table_and_nothing_is_done()
     tb.looks(d.b, tb.screen(buildings=d.home), 10.0)
     d.jobs.check(d.c)
     assert d.io.lines[-1] == f"jobs: situation '{name}' over"
-    # no money through a whole round
-    d.b.money = [(t, 0) for t in range(100, 400, 2)]
+    # no money for two minutes (the owner, 12 December 2026; it was a round)
+    d.b.money = [(t, 0) for t in range(400 - trial.BROKE_SECONDS, 400, 2)]
     tb.looks(d.b, tb.screen(buildings=d.home), 20.0, clock=400.0)
-    assert said(d, "no money for a round") == [
-        "situation 'no money for a round' (a proposed answer): 0 minerals at the "
-        f"most in the last round{NOT_ACTED}"]
+    assert trial.BROKE_SECONDS == 120
+    assert said(d, "no money for two minutes") == [
+        "situation 'no money for two minutes' (a proposed answer): 0 minerals at the "
+        f"most in the last 120 s{NOT_ACTED}"]
     # (its answer would hold the upgrades: written down only, it holds nothing)
     assert not d.jobs.answers.holds and not d.jobs.answers.held(d.jobs.by_name["upgrades"])
     # the fleet down to a few

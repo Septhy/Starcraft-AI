@@ -8124,7 +8124,12 @@ BOARD_WATCHED = ["Berlin 1000", "Romania 300", "Serbia 100", "Warsaw 200",
                  "Moscow 1000"]   # followed from the start; others once we stand there
 MASS_RAID = 8                  # enemy minimap pixels at the massing place: named
 BROKE = 50                     # minerals: at most this many,
-BROKE_SECONDS = 205            # for a whole round (3:22), is "no money"
+BROKE_SECONDS = 120            # for this long, is "no money". The owner (12
+                               # December 2026): after about two minutes; the
+                               # exact number is a proposal. It was a whole
+                               # round (205 s), which a tax paid in it always
+                               # broke: it never once spoke. Russia's own:
+                               # Norway's board has no such situation.
 FLEET_FEW = 4                  # Scouts: this few, and at most half the most
                                # there were, is "down to a few"
 
@@ -8172,9 +8177,10 @@ def board_situations(st):
 
     def no_money(b):
         if b.clock is None or not b.money or b.clock - b.money[0][0] < BROKE_SECONDS:
-            return None                 # not watched for a whole round yet
+            return None                 # not watched for that long yet
         most = max(v for t, v in b.money if b.clock - t <= BROKE_SECONDS)
-        return f"{most} minerals at the most in the last round" if most <= BROKE else None
+        return (f"{most} minerals at the most in the last {BROKE_SECONDS} s"
+                if most <= BROKE else None)
 
     def few_scouts(b):
         a = st.air
