@@ -1156,7 +1156,7 @@ play is the same until the stage that says otherwise.
    the signs spoke where they should and, two of them, elsewhere too.*
 4. **8.4 The hit and the dogfight in turns, nobody cutting in.** The
    resumed steps, a cut point between views and between boxes. Still
-   a pure move: the pins the same.
+   a pure move: the pins the same. *Built 12 December 2026 (below).*
 5. **8.5 Air turns outside the sending of a hit** (the air plan's
    phase 3, stage 1; the rule as the owner has it now). The job "air"
    with its own urgency; the dogfight started by his aircraft over the
@@ -1403,6 +1403,124 @@ in the play changes. Not played live.
   first-minute hit and the dogfight inside the hit. Two tests read
   the source text of `trial.hit` and `trial.dogfight`
   (`tests/test_fleet.py`) and will read the steps instead.
+
+**Stage 8.4 as built (12 December 2026).** The hit, the dogfight
+inside it and the flights after it are given to their jobs a turn at a
+time. Nobody cuts in yet, so the play is the same: the pins say so.
+
+- **How a step is resumed.** Not by objects of locals on the state, as
+  the plan had it, but by Python's own means: the function is written
+  as its steps (`hit_steps`, `sweep_mass_steps`, `sweep_screen_steps`,
+  `dogfight_steps`, `flights_after_steps` in `bot/trial.py`), the body
+  as it was with a `yield` at each cut point, and the old name runs
+  those steps without a stop (`whole`) and carries them as `.steps`.
+  The locals stay where they were, in the function; what the job holds
+  on the state between two turns is the steps begun (`st.hitting`,
+  `st.flying`). Chosen because a `yield` gives no key, click or
+  picture and moves no line of the body: the 470 lines of the dogfight
+  and their `continue`s and `break`s are untouched, where cutting them
+  by hand into an object's fields would have been the change most
+  likely to alter the play unseen. What it costs: the locals are not
+  named on the state and cannot be read from outside or written on the
+  board; and steps left unfinished stop where they stand (see "Before
+  anybody cuts in").
+- **The three helpers** (`bot/trial.py`): `whole(steps)` runs steps to
+  their end; `one_turn(steps)` runs to the next cut point and says
+  whether that was the end; `in_turns(fn, ...)` is how steps call
+  other work: by its steps if it has them, whole and in one turn if it
+  has none. So a function a test has put in another's place (the tests
+  put their own `dogfight`, `sweep_mass` and `hit`) still works, and
+  no test of those had to change.
+- **The cut points**, named by what has just been done:
+  - in the hit: "the fleet on its keys", "the men forward sent on"
+    (the Balkans' sweep and the choke at its start), "the keys sent",
+    "the fleet staged", "sweep" (between two passes over the mass),
+    "the ground sent" (before a dogfight inside the passes, and before
+    the fleet goes with the hit), "the fleet sent" (before the last
+    dogfight);
+  - in the boxing: "view" between two views, "box" between two boxes
+    of a view (and between two boxes of the older path by the
+    minimap);
+  - in the dogfight: "look", between two looks of the fight;
+  - in the flights: "flight", after each building flown.
+- **The jobs** (`bot/russia_jobs.py`): "first hit", "hit", "first
+  flights" and "flights" are no longer whole. A turn (`_turn`) begins
+  the steps if none are held, runs to the next cut point, and at the
+  end clears them and moves the script on. The chooser reads the signs
+  after every turn, so they are now read between two boxes of a hit
+  and between two looks of a dogfight, not only after the hit.
+- **Left whole.** `tax_with_hit` (one building at most, and already
+  one job's one turn). The dogfight begun by the steering
+  (`fight_over_army`) and `into_serbia` call `dogfight` whole, inside
+  a step of the massing: they run the same steps, but the massing's
+  steps are not yet cut, so there is nothing to hand the turns to. The
+  opening, the marines and the pause, as before.
+- **The tests.** Two read source text and now read the steps
+  (`tests/test_fleet.py`: the Balkan hit, the trial-42 dogfight). No
+  other test of `tests/test_fleet.py` or `tests/test_trial.py` is
+  changed; the dogfight's scripted looks, the fight over the army and
+  the strike call `dogfight` whole and so run the steps. New in
+  `tests/test_russia_jobs.py`: the work in turns is the same work
+  whole, a function without steps is one turn, a job's steps are held
+  on the state between turns; and the turn counts of the hit's and the
+  flights' jobs.
+- **Checked.** The seven pins are the same event for event; none was
+  written again. The suite passes (952, one of
+  them new). The bench over the 35 recordings against 7a95902: 0
+  changed.
+- **The turns, measured** in the pinned pretend games (the chooser's
+  summary; 0 turns cut in both). A box of a hit is a turn of 0.9 to
+  1.0 s (longest 1.7 s); a view's two looks and its first box 1.0 to
+  1.3 s (longest 2.2 s); a look of the dogfight 0.5 to 0.7 s; a flight
+  4.4 to 4.9 s. Still long inside a hit: the Balkans' sweep and the
+  choke at its start (3.7 s, and 9 to 10.5 s when an ally's order is
+  carried out in it) and the keys (2.5 to 3.9 s). Long outside it, and
+  not touched by this stage: the front (17 to 28 s), the Balkans
+  (19 s), the mass moved (18 s), the tax (14 to 18 s), the idle groups
+  (12 s), the massing begun (8.5 s), new Scouts (4 s), and at the
+  start the first orders (26 s) and the first marines (8 s).
+- **Before anybody cuts in** (stage 8.5 or 8.7, whichever first lets
+  another job's turn fall between two of these):
+  - a hit resumed after another job's turn finds the camera and the
+    selection as that job left them. The boxes of a view are planned
+    on one picture, so a view cut into must be gone to, looked at and
+    planned again, and its next box counted (what is selected then is
+    the fleet, not the men); the dogfight must find the fleet again
+    (Ctrl+C) and not follow the gold from its last look;
+  - steps given up half way (a hit stopped by an answer) must be
+    closed, so that the dogfight lets go of its listening
+    (`Scanner`): a `finally` in `dogfight_steps`, and the job closing
+    what it holds;
+  - the massing's long steps need cut points of their own (between two
+    bodies fetched, two groups sent on, two buildings of the tax); the
+    same means serves, and it is again a pure move.
+- **What stage 8.5 needs.** Much of what the plan gave it is built
+  already: his aircraft over the army with the trade ours start a
+  dogfight (`fight_over_army`), and a dogfight's last act is the move
+  to the waiting spot. What is left is the job "air" taking its own
+  turns between the ground's.
+  - Can be built with no word from the owner, the play unchanged: the
+    cut points in the massing's steps (above); the job's own urgency,
+    said in the log only ("air: due, N s since its last order", at
+    each cut point where it would have cut in), which measures on the
+    pins and on a live game's log how long the fleet waits now and
+    what the turns would cost; the look-again after a cut and the
+    closing of steps given up, each tested with a cut forced in the
+    pretend game; the dogfight from the steering given in turns.
+  - Waits on the owner: how much longer a pass of the massing may
+    become for the air's turns (proposed: a fifth); and, for the
+    dogfight over the army, how long it may keep the hands (60 s at
+    most now), whether the ground gets a few seconds in between or
+    nothing until it ends, and whether a hit already announced to the
+    allies goes at its time or waits for it. Also to be agreed before
+    it is played: that the pins are written again there, and the two
+    rates proposed for the air (a look every `AIR_FOLLOW_EVERY` with
+    nothing near, every 2 to 3 s with his units near).
+  - Not needed for it: the word on air turns while a hit is sent
+    (8.7); the answers to the situations (8.8); whether the allies'
+    orders may wait for the end of a turn (8.8). Until that last is
+    answered an ally's order is carried out inside whichever turn
+    takes the picture, the air's turns too.
 
 ## Phase 4b: teamwork
 
@@ -1682,9 +1800,10 @@ Each step ends with a test game.
    own units. Needs the owner's rule on air and ground taking turns
    changed. *The owner changed half of it on 11 December 2026; the
    stages are in phase 4, "Step 8: the order of the work"; the first
-   three (Russia's play pinned; its script on the jobs, a pure move;
-   done, failed and a table of answers written down only) are built,
-   none played live.*
+   four (Russia's play pinned; its script on the jobs, a pure move;
+   done, failed and a table of answers written down only; the hit and
+   the dogfight in turns with nobody cutting in) are built, none
+   played live and none a change of play.*
 9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
