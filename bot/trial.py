@@ -37,6 +37,7 @@ API key, Claude is shown the fight every few seconds and advises
 (bot/general.py): keep massing, hit now, or pull back, and where.
 """
 import functools
+import inspect
 import json
 import math
 import re
@@ -196,11 +197,17 @@ def whole(steps):
         return done.value
 
 
-def one_turn(steps):
+def one_turn(steps, cut=False):
     """One turn of steps: (False, None) at a cut point, (True, what they
-    return) at their end."""
+    return) at their end. `cut`: another job has had the hands since
+    these steps' last turn; the cut point they stand at is told so (its
+    `yield` gives True), and looks again before it goes on: the camera
+    and the selection are no longer what its last turn left."""
     try:
-        next(steps)
+        if cut and inspect.getgeneratorstate(steps) == inspect.GEN_SUSPENDED:
+            steps.send(True)
+        else:
+            next(steps)
     except StopIteration as done:
         return True, done.value
     return False, None
@@ -352,8 +359,10 @@ class State:
         self.jobs = None           # the script's jobs and their chooser (bot/jobs.py)
         self.hitting = None        # the hit being sent, in turns (hit_steps)
         self.flying = None         # the flights after a hit, in turns
-        self.stepping = None       # a massing's step in turns, and
-        self.step_of = None        # the job whose step it is
+        self.stepping = None       # a massing's step in turns
+        self.held_by = {}          # which job holds each of these three
+        self.last_turn = None      # the job that has the hands, or had them
+        self.turn_before = None    # last; and the one before it
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -2071,8 +2080,17 @@ def sweep_screen_steps(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
     # cost up to 6 s a hit); the fleet's own order calls them back.
     have = False
     for k, (box, men) in enumerate(plan):
-        if k:
-            yield "box"                 # (between two boxes)
+        if k and (yield "box"):         # (between two boxes)
+            # Cut into: another job has had the hands since the last box.
+            # The view is gone to again, looked at and planned again (the
+            # men already sent are walking, and the two looks leave them
+            # out), and its first box is counted: what is selected now
+            # is not the hit's.
+            cam = look_at(io, cam[0], cam[1])
+            o, boxes = yield from sweep_screen_steps(
+                io, watch, mapdata, st, target, w, cam, dest, max_boxes, boxes,
+                least=least)
+            return orders + o, boxes
         if max_boxes is not None and boxes >= max_boxes:
             break
         boxes += 1
@@ -2174,8 +2192,8 @@ def sweep_mass_steps(io, watch, mapdata, st, target, centre=None, dest=None,
         left, later, rounds = set(view), set(), 0
         first_box = True
         while left or later:
-            if not first_box:
-                yield "box"             # (between two boxes)
+            if not first_box and (yield "box"):     # (between two boxes)
+                cam = look_at(io, *centred(cx, cy))     # cut into: the view again
             first_box = False
             if not left:
                 # what full boxes left behind, once the rest of the view
@@ -7544,7 +7562,23 @@ def dogfight_steps(io, watch, mapdata, st, target, over=None, limit=None):
     looks_had = 0
     while io.now() - start < (limit or DOGFIGHT_TIME):
         if looks_had:
-            yield "look"                    # (between two looks of the fight)
+            try:
+                cut = yield "look"          # (between two looks of the fight)
+            except GeneratorExit:
+                # Given up between two looks (its steps closed): what it
+                # holds open is let go, and the fleet is not left written
+                # down as fighting. No order is given: whoever gave the
+                # fight up says where the fleet goes.
+                scanner.close()
+                io.log(f"dogfight: given up after {orders} orders in "
+                       f"{io.now() - start:.0f} s")
+                set_air_state(io, st, "with the army", "dogfight given up",
+                              target=fleet_xy)
+                raise
+            if cut:
+                # another job has had the hands: the fleet is found again
+                # (Ctrl+C), not followed from where the last look had it
+                last_seen = None
         looks_had += 1
         # Between finds (REFIND_EVERY), one picture: the view has not
         # moved, and the fleet's gold is followed from where it was.

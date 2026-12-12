@@ -107,18 +107,53 @@ def _first_mass_ends(c):
     c.st.part = FIRST_HIT
 
 
-def _turn(c, held, begin):
+def _turn(c, held, begin, by=None):
     """One turn of work that runs in turns (trial.in_turns): its steps
-    are held on the state under `held` between two turns; `begin()`
-    gives the steps of a new one. Returns (True, what the work returns)
-    at its end, else (False, None)."""
+    are held on the state under `held` between two turns, with the name
+    of the job that holds them (`by`, else the job whose turn it is);
+    `begin()` gives the steps of a new one. Steps resumed after another
+    job has had a turn are told so, and look again (trial.one_turn).
+    Returns (True, what the work returns) at its end, else (False,
+    None)."""
     st = c.st
+    cut = False
     if getattr(st, held) is None:
         setattr(st, held, begin())
-    done, out = trial.one_turn(getattr(st, held))
+        st.held_by[held] = by or st.last_turn
+    else:
+        cut = st.turn_before is not None and st.turn_before != st.last_turn
+    done, out = trial.one_turn(getattr(st, held), cut=cut)
     if done:
         setattr(st, held, None)
+        st.held_by.pop(held, None)
     return done, out
+
+
+HELD = ("hitting", "flying", "stepping")    # where the state holds steps
+
+
+def let_go(st, held=None):
+    """Steps given up half way are closed (all that are held, or those
+    under `held`): a step stops where it stands, and what it holds open
+    it lets go (the dogfight its listening). Nothing is held after."""
+    for name in ((held,) if held else HELD):
+        steps = getattr(st, name, None)
+        if steps is not None:
+            steps.close()
+            setattr(st, name, None)
+        st.held_by.pop(name, None)
+
+
+def close_ended(c):
+    """A job that has ended (an answer stopped it) with its steps half
+    way gives them up: looked at once a pass, and before a massing's
+    step waits for another's."""
+    st, jobs = c.st, c.st.jobs
+    for held, name in sorted(st.held_by.items()):
+        job = jobs.by_name.get(name) if jobs is not None else None
+        if job is not None and job.ended():
+            jobs.say(f"{name}: ended with its steps half way: they are given up")
+            let_go(st, held)
 
 
 def _hit_turn(c, begin):
@@ -494,10 +529,7 @@ def step_turn(name, step):
         return step
 
     def turn(c):
-        c.st.step_of = name
-        done, _ = _turn(c, "stepping", lambda: step.steps(c))
-        if done:
-            c.st.step_of = None
+        _turn(c, "stepping", lambda: step.steps(c), by=name)
     return turn
 
 
@@ -505,7 +537,27 @@ def in_order(name, due):
     """A massing's step is due as `due` says, but while another step of
     the pass has its steps held it waits: the pass goes on from where it
     stood, in the script's order, however many turns a step takes."""
-    return lambda c: due(c) and c.st.step_of in (None, name)
+    def applies(c):
+        if c.st.held_by.get("stepping") not in (None, name):
+            close_ended(c)              # (not for a step whose job has ended)
+        return due(c) and c.st.held_by.get("stepping") in (None, name)
+    return applies
+
+
+def taking(name, turn):
+    """A job's turn, with who has the hands written down: steps resumed
+    after another job's turn are told so (`_turn`)."""
+    def taken(c):
+        st = c.st
+        st.turn_before, st.last_turn = st.last_turn, name
+        return turn(c)
+    return taken
+
+
+def job(name, turn, **kw):
+    """One of Russia's jobs: its turn, and its own tests by its name."""
+    done, failed = TESTS.get(name, (None, None))
+    return job_rules.Job(name, taking(name, turn), done=done, failed=failed, **kw)
 
 
 def russia_jobs(io, st):
@@ -514,9 +566,7 @@ def russia_jobs(io, st):
     the first hit, and the massing's steps with the hit that follows
     them. Each is due by the part the game is in. With the game's io,
     the table of answers is read (every row of it written down only)."""
-    def J(name, turn, **kw):
-        done, failed = TESTS.get(name, (None, None))
-        return job_rules.Job(name, turn, done=done, failed=failed, **kw)
+    J = job
     prologue = [
         J("opening chat", _chat, once=True, whole=True),
         J("first upgrades", _upgrades, once=True, whole=True),
@@ -564,10 +614,14 @@ def play(c):
     st = c.st
     st.part = OPENING
     st.jobs = russia_jobs(c.io, st)
-    st.jobs.begin(c)
-    while st.part != OVER:
-        turns = sum(j.turns for j in st.jobs.all)
-        st.jobs.one_pass(c)
-        if sum(j.turns for j in st.jobs.all) == turns:
-            # (a part with no job due would turn here for ever)
-            raise RuntimeError(f"no job of Russia's is due in the part {st.part!r}")
+    try:
+        st.jobs.begin(c)
+        while st.part != OVER:
+            turns = sum(j.turns for j in st.jobs.all)
+            close_ended(c)
+            st.jobs.one_pass(c)
+            if sum(j.turns for j in st.jobs.all) == turns:
+                # (a part with no job due would turn here for ever)
+                raise RuntimeError(f"no job of Russia's is due in the part {st.part!r}")
+    finally:
+        let_go(st)                      # (nothing is left held, however it ends)

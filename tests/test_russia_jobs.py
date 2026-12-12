@@ -19,22 +19,36 @@ from tests import test_russia_pins as pins
 from tests.test_trial import FakeGame
 
 
-def game(monkeypatch, seconds, **settings):
-    """A pretend game played by trial.run; its lines and its chooser."""
+def add_job(jobs, job):
+    """One more job for a chooser already made (a test's own), last in
+    its order."""
+    job.rank = len(jobs.all)
+    jobs.jobs.append(job)
+    jobs.all.append(job)
+    jobs.by_name[job.name] = job
+
+
+def game(monkeypatch, seconds, also=None, **settings):
+    """A pretend game played by trial.run; its lines and its chooser.
+    `also(jobs, g, st)`: the test's own doing once the chooser is made."""
     monkeypatch.setattr(trial, "TRIAL_SECONDS", seconds)
     for name, value in settings.items():
         monkeypatch.setattr(trial, name, value)
     m = trial.load_map()
     g = FakeGame(m)
-    lines, got = [], {}
+    lines, got = [], {"game": g}
     g.log = lambda text, quiet=False: lines.append(text)
     real = russia_jobs.russia_jobs
 
     def made(io, st):
         got["st"] = st
-        return real(io, st)
+        jobs = real(io, st)
+        if also is not None:
+            also(jobs, g, st)
+        return jobs
     monkeypatch.setattr(russia_jobs, "russia_jobs", made)
     result = trial.run(g, m)
+    got["st"].pretend = g
     return result, lines, got["st"]
 
 
@@ -72,7 +86,7 @@ def test_the_script_runs_as_jobs_in_its_parts(monkeypatch):
         passes - ended <= by[n].turns and (n in cut or by[n].turns <= passes)
         for n in names)
     assert any(by[n].turns > passes for n in cut)
-    assert st.stepping is None and st.step_of is None
+    assert st.stepping is None and not st.held_by
     # (a massing begins only while there is time; the last look at the
     # clock is the same job's)
     assert by["the massing begins"].turns in (ended, ended + 1)
@@ -163,6 +177,135 @@ def test_work_in_turns_is_the_same_work_whole():
     assert russia_jobs._turn(c, "hitting", lambda: trial.in_turns(work, 1)) == (False, None)
     assert c.st.hitting is not None
     assert russia_jobs._turn(c, "hitting", None) == (True, 10) and c.st.hitting is None
+
+
+# ------------------------------------------------------------ step 8.5a
+def hit_played(monkeypatch, meddle):
+    """The pretend game to the end of its first hit; with `meddle`,
+    another job has a turn after every turn of the hit: it looks at
+    Berlin and selects the fleet. What the hit did: its orders, boxes
+    that took nobody, plans, men sent, and orders that reached Scouts."""
+    sent, fleet = [], set()
+
+    def also(jobs, g, st):
+        far = trial.place(trial.load_map(), "Berlin 1000")
+        plain = g.send
+
+        def send(units, mx, my):
+            if st.hitting is not None:
+                sent.append([id(u) for u in units])
+            plain(units, mx, my)
+        g.send = send
+
+        def turn(c):
+            fleet.update(id(u) for k in st.air_keys for u in g.groups.get(k, []))
+            g.click(*live.minimap_point(far["x"], far["y"]))
+            if st.air_keys and st.air_keys[0] in g.groups:
+                g.key(st.air_keys[0])
+        if meddle:
+            add_job(jobs, russia_jobs.job("meddler", turn,
+                                          applies=lambda c: c.st.hitting is not None))
+    mp = pytest.MonkeyPatch()
+    try:
+        result, lines, st = game(mp, 100, also=also)
+    finally:
+        mp.undo()
+    fleet.update(id(u) for k in st.air_keys for u in st.pretend.groups.get(k, []))
+    men = {u for ids in sent for u in ids} - fleet
+    return types.SimpleNamespace(
+        orders=result["hits"][0], empty=st.empty, men=len(men),
+        plans=sum("boxes planned" in l for l in lines),
+        to_fleet=sum(1 for ids in sent if set(ids) & fleet), jobs=st.jobs)
+
+
+def test_a_hit_cut_into_goes_to_its_view_again_and_plans_again(monkeypatch):
+    """Before anybody cuts in: a hit resumed after another job has had
+    the hands (the camera elsewhere, the fleet selected) goes to its
+    view again, looks, plans its boxes again and counts the first, so
+    it sends the same men, draws no more empty boxes, and no order of
+    the ground's reaches the fleet. Cut after every box here."""
+    whole = hit_played(monkeypatch, False)
+    cut = hit_played(monkeypatch, True)
+    by = cut.jobs.by_name
+    assert by["meddler"].turns >= 20 and by["first hit"].turns >= 20
+    assert cut.plans > whole.plans                   # planned again after a cut
+    assert cut.orders >= whole.orders - 1 and cut.men >= 0.95 * whole.men
+    assert cut.empty <= whole.empty + 1
+    assert cut.to_fleet == whole.to_fleet            # (the fleet's own, with the hit)
+    assert whole.men > 100
+
+
+def test_a_dogfight_cut_into_finds_the_fleet_again_and_one_given_up_lets_go(monkeypatch):
+    """Between two finds by Ctrl+C the dogfight follows the fleet on one
+    picture; after another job's turn it asks the game again at once.
+    Given up half way, it closes its listening and the fleet is no
+    longer written down as fighting."""
+    from PIL import Image
+    from tests import test_fleet as tf
+    m = trial.load_map()
+    fleet = live.CENTRE
+    enemy = (fleet[0] + 9 * 72 // 2, fleet[1])
+    st, io = tf.fight_setup(monkeypatch, [(fleet, [enemy])] * 400)
+    screen = Image.new("RGB", (100, 100))
+    io.shot = lambda label, keep=True: screen
+    monkeypatch.setattr(trial, "same_view", lambda pic, view: True)
+    finds, closed = [], []
+    monkeypatch.setattr(trial, "where_is_fleet", lambda io_, st_, quiet=False:
+                        finds.append(io_.now()) or trial.fleet_spot())
+
+    plain = trial.Scanner
+
+    class Listening(plain):
+        def close(self):
+            closed.append(io.now())
+            plain.close(self)
+    monkeypatch.setattr(trial, "Scanner", Listening)
+    c = types.SimpleNamespace(st=st, io=io)
+
+    def turn(before):
+        st.turn_before, st.last_turn = before, "hit"
+        return russia_jobs._turn(c, "hitting", lambda: trial.in_turns(
+            trial.dogfight, io, None, m, st, "Warsaw 200"))
+    for _ in range(4):
+        assert turn("hit") == (False, None)
+    assert len(finds) == 1 and st.held_by == {"hitting": "hit"}
+    assert turn("air") == (False, None)              # another job had the hands
+    assert len(finds) == 2 and finds[1] - finds[0] < trial.REFIND_EVERY
+    assert turn("hit") == (False, None) and len(finds) == 2
+    assert st.air.state == "fighting" and not closed
+    russia_jobs.let_go(st)
+    assert len(closed) == 1 and st.hitting is None and not st.held_by
+    assert st.air.state == "with the army"
+    assert any(l.startswith("dogfight: given up after") for l in io.lines)
+
+
+def test_a_step_whose_job_has_ended_gives_up_its_steps(monkeypatch):
+    """A massing's step in turns keeps the other steps of the pass
+    waiting; when its job is ended with the steps half way (an answer
+    stopping it), they are closed and the pass goes on."""
+    st = trial.State()
+    io = types.SimpleNamespace(now=lambda: 0.0, lines=[])
+    io.log = io.lines.append
+    jobs = st.jobs = russia_jobs.russia_jobs(None, st)
+    jobs.io = io
+    st.part, st.massing = russia_jobs.MASS, trial.Massing(0.0)
+    c = types.SimpleNamespace(st=st, io=io)
+    let = []
+
+    def steps():
+        try:
+            yield "group"
+            yield "group"
+        finally:
+            let.append("closed")
+    by = jobs.by_name
+    russia_jobs._turn(c, "stepping", steps, by="front")
+    assert st.held_by == {"stepping": "front"}
+    assert by["front"].applies(c) and not by["tax"].applies(c) and not let
+    jobs.stop(by["front"], job_rules.FAILED, "stopped by a test", c, own=False)
+    assert by["tax"].applies(c) and let == ["closed"]
+    assert st.stepping is None and not st.held_by
+    assert any("front: ended with its steps half way" in l for l in io.lines)
 
 
 # ------------------------------------------------------------ step 8.3
