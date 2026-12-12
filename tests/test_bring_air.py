@@ -361,7 +361,9 @@ def test_the_massing_goes_on_while_the_fleet_is_away(monkeypatch):
     import inspect
     # (the loop's passes are steps since step 8.2 of docs/adaptive-plan.md)
     src = "".join(inspect.getsource(step) for _, step in trial.MASS_STEPS)
-    assert "follow_ally_air(" in src and "gather_idle(" in src \
+    # (and the gathering is given in turns since step 8.5a: its name is
+    # handed to trial.in_turns, not called)
+    assert "follow_ally_air(" in src and "in_turns(\n        gather_idle," in src \
         and "train_everywhere(" in src
     assert "follow_ally_air(" in "".join(inspect.getsource(step)
                                          for _, step in trial.FIRST_MASS_STEPS)

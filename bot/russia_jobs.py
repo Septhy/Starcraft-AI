@@ -485,6 +485,29 @@ def massing(c):
 WHOLE_STEPS = ("marines", "pause", "first mass: marines")
 
 
+def step_turn(name, step):
+    """The turn of a massing's step. A step that only runs whole is its
+    own turn. One written as steps (trial.stepped: a body fetched, a
+    group sent on, a building of the tax a turn) has them held on the
+    state under the job's name from its first turn to its last."""
+    if getattr(step, "steps", None) is None:
+        return step
+
+    def turn(c):
+        c.st.step_of = name
+        done, _ = _turn(c, "stepping", lambda: step.steps(c))
+        if done:
+            c.st.step_of = None
+    return turn
+
+
+def in_order(name, due):
+    """A massing's step is due as `due` says, but while another step of
+    the pass has its steps held it waits: the pass goes on from where it
+    stood, in the script's order, however many turns a step takes."""
+    return lambda c: due(c) and c.st.step_of in (None, name)
+
+
 def russia_jobs(io, st):
     """Russia's jobs in the script's order: the opening's eight steps
     (each once, whole), then, pass after pass, the first massing's steps,
@@ -504,7 +527,8 @@ def russia_jobs(io, st):
         J("first marines", _marines, once=True, whole=True),
         J("first orders", _first_orders, once=True, whole=True),
     ]
-    loop = [J(name, step, applies=first_massing, whole=name in WHOLE_STEPS)
+    loop = [J(name, step_turn(name, step), applies=in_order(name, first_massing),
+              whole=name in WHOLE_STEPS)
             for name, step in trial.FIRST_MASS_STEPS]
     loop += [
         J("first mass: ends", _first_mass_ends, whole=True,
@@ -513,7 +537,8 @@ def russia_jobs(io, st):
         J("first flights", _first_flights, applies=in_part(FIRST_FLIGHTS)),
         J("the massing begins", _mass_begins, applies=in_part(MASS_BEGINS), whole=True),
     ]
-    loop += [J(name, step, applies=massing, whole=name in WHOLE_STEPS)
+    loop += [J(name, step_turn(name, step), applies=in_order(name, massing),
+               whole=name in WHOLE_STEPS)
              for name, step in trial.MASS_STEPS]
     loop += [
         J("the massing ends", _mass_ends, whole=True,

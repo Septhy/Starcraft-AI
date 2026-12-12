@@ -64,7 +64,15 @@ def test_the_script_runs_as_jobs_in_its_parts(monkeypatch):
     passes = by["the game's time"].turns
     assert passes >= 3 and by["the massing begins"].turns >= 1
     ended = by["the massing ends"].turns
-    assert ended >= 1 and all(passes - ended <= by[n].turns <= passes for n in names)
+    # (a step written as steps takes a turn for each body, group or
+    # building of it: more turns than passes; the others one a pass)
+    cut = {n for n, step in trial.MASS_STEPS if hasattr(step, "steps")}
+    assert {"idle groups", "front", "Balkans", "tax", "mass moved"} <= cut
+    assert ended >= 1 and all(
+        passes - ended <= by[n].turns and (n in cut or by[n].turns <= passes)
+        for n in names)
+    assert any(by[n].turns > passes for n in cut)
+    assert st.stepping is None and st.step_of is None
     # (a massing begins only while there is time; the last look at the
     # clock is the same job's)
     assert by["the massing begins"].turns in (ended, ended + 1)

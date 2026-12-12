@@ -36,6 +36,7 @@ call the army back when the Axis reaches the massing place. With an
 API key, Claude is shown the fight every few seconds and advises
 (bot/general.py): keep massing, hit now, or pull back, and where.
 """
+import functools
 import json
 import math
 import re
@@ -176,6 +177,57 @@ FIRST_HIT_SWEEPS = 3           # passes over the massing place at the first hit
 HIT_SWEEPS = 4                 # and at the later ones, stopping once it is empty
 
 
+# Work that runs in turns (docs/adaptive-plan.md, step 8.4). A long
+# piece of the script (a hit, its sweeps, a dogfight) is written as its
+# steps: the function as it was, with a `yield` at every place where
+# another job may be given the hands (between two views, two boxes, two
+# looks of a fight), never inside a box or an order. Nothing else is
+# changed by a `yield`: run one after another the steps are the function
+# as it was, and the function of the old name does exactly that
+# (`whole`). Its locals live on in the steps between two turns; the
+# chooser's job holds the steps on the state and gives them a turn at a
+# time (`one_turn`).
+def whole(steps):
+    """Run steps to their end without a stop; what they return."""
+    try:
+        while True:
+            next(steps)
+    except StopIteration as done:
+        return done.value
+
+
+def one_turn(steps):
+    """One turn of steps: (False, None) at a cut point, (True, what they
+    return) at their end."""
+    try:
+        next(steps)
+    except StopIteration as done:
+        return True, done.value
+    return False, None
+
+
+def in_turns(fn, *a, **k):
+    """The steps of `fn` (its `steps`), to be given turn by turn. A
+    function without steps runs whole, as one turn: one that only runs
+    whole, or one a test has put in the place of another."""
+    steps = getattr(fn, "steps", None)
+    if steps is not None:
+        return (yield from steps(*a, **k))
+    return fn(*a, **k)
+
+
+def stepped(steps):
+    """The function that runs `steps` whole and carries them as its
+    `steps`: written above a function with a `yield` at its cut points,
+    it leaves the name what it was to every caller, and gives the
+    chooser's jobs the steps to hand on turn by turn."""
+    @functools.wraps(steps)
+    def run(*a, **k):
+        return whole(steps(*a, **k))
+    run.steps = steps
+    return run
+
+
 class Stopped(Exception):
     pass
 
@@ -300,6 +352,8 @@ class State:
         self.jobs = None           # the script's jobs and their chooser (bot/jobs.py)
         self.hitting = None        # the hit being sent, in turns (hit_steps)
         self.flying = None         # the flights after a hit, in turns
+        self.stepping = None       # a massing's step in turns, and
+        self.step_of = None        # the job whose step it is
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -1591,6 +1645,7 @@ def first_orders(io, watch, mapdata, st, t0, rush=None):
     return orders
 
 
+@stepped
 def collect_middle_east(io, watch, st):
     """If the Middle East marines have appeared, send them to the mass."""
     there = near(watch.units(io.shot("watch", keep=False)), MIDDLE_EAST, 6)
@@ -1600,6 +1655,7 @@ def collect_middle_east(io, watch, st):
             if select_group(io, group, st, watch):
                 attack_move(io, *MASS)
                 orders += 1
+                yield "group"           # (between two groups sent on)
         io.shot("middle-east")
         io.log(f"Middle East: {orders} groups sent to the massing place")
     return orders
@@ -1678,8 +1734,9 @@ def first_mass_gate(c):
         f.left = "go"
 
 
+@stepped
 def first_mass_moved(c):
-    relocate_mass(c.io, c.watch, c.mapdata, c.st)
+    yield from in_turns(relocate_mass, c.io, c.watch, c.mapdata, c.st)
 
 
 def first_mass_ally_air(c):
@@ -1690,10 +1747,12 @@ def first_mass_air_upkeep(c):
     air_upkeep(c.io, c.watch, c.mapdata, c.st)
 
 
+@stepped
 def first_mass_middle_east(c):
     f = c.st.first_mass
     if not f.collected:
-        f.collected = collect_middle_east(c.io, c.watch, c.st) > 0
+        f.collected = (yield from in_turns(collect_middle_east, c.io, c.watch,
+                                           c.st)) > 0
 
 
 def first_mass_fleet_spot(c):
@@ -1976,45 +2035,6 @@ CHECK_EVERY = 4                # in a hit, every fourth box is looked at (and th
                                # first of each view): what it took is counted
 VIEW_LEAST = 8                 # men in a view, in a hit's later passes: fewer
                                # are left for the next hit
-
-
-# Work that runs in turns (docs/adaptive-plan.md, step 8.4). A long
-# piece of the script (a hit, its sweeps, a dogfight) is written as its
-# steps: the function as it was, with a `yield` at every place where
-# another job may be given the hands (between two views, two boxes, two
-# looks of a fight), never inside a box or an order. Nothing else is
-# changed by a `yield`: run one after another the steps are the function
-# as it was, and the function of the old name does exactly that
-# (`whole`). Its locals live on in the steps between two turns; the
-# chooser's job holds the steps on the state and gives them a turn at a
-# time (`one_turn`).
-def whole(steps):
-    """Run steps to their end without a stop; what they return."""
-    try:
-        while True:
-            next(steps)
-    except StopIteration as done:
-        return done.value
-
-
-def one_turn(steps):
-    """One turn of steps: (False, None) at a cut point, (True, what they
-    return) at their end."""
-    try:
-        next(steps)
-    except StopIteration as done:
-        return True, done.value
-    return False, None
-
-
-def in_turns(fn, *a, **k):
-    """The steps of `fn` (its `steps`), to be given turn by turn. A
-    function without steps runs whole, as one turn: one that only runs
-    whole, or one a test has put in the place of another."""
-    steps = getattr(fn, "steps", None)
-    if steps is not None:
-        return (yield from steps(*a, **k))
-    return fn(*a, **k)
 
 
 def sweep_screen_steps(io, watch, mapdata, st, target, w, cam, dest, max_boxes,
@@ -2510,13 +2530,13 @@ def hit_steps(io, watch, mapdata, st, target, use_keys=True, sweeps=HIT_SWEEPS):
         io.sleep(1.0)
         pic = io.shot("watch", keep=False)
         # men of earlier hits idle in the Balkans go on first (trial 38)
-        orders += sweep_balkans(io, watch, mapdata, st, a & watch.units(pic),
-                                pic, force=True)
+        orders += yield from in_turns(sweep_balkans, io, watch, mapdata, st,
+                                      a & watch.units(pic), pic, force=True)
     if team_rules.front_of(target) == "balks" and watch is not None:
         # the last hit's troops still in the choke go on first, so the
         # new hit does not pile up behind them
-        orders += clear_choke(io, watch, mapdata, st, a & watch.units(pic),
-                              pic, force=True)
+        orders += yield from in_turns(clear_choke, io, watch, mapdata, st,
+                                      a & watch.units(pic), pic, force=True)
     yield "the men forward sent on"
     keyed = st.mass_keyed if keys_style() and st.mass_keyed and \
         st.mass_keyed[1] and io.now() - st.mass_keyed[0] < KEY_FRESH else None
@@ -3485,6 +3505,7 @@ def busy(st):
     return st.team is not None and st.team.announced is not None
 
 
+@stepped
 def tax_rounds(io, watch, mapdata, st, picture):
     """Look after the tax cities: float a building over each that has
     none, if no enemies are near; send a detachment first if there are
@@ -3517,6 +3538,7 @@ def tax_rounds(io, watch, mapdata, st, picture):
         if st.depots.get(name, {}).get("stage") in ("supply", "training",
                                                      "building"):
             sent += depot_at(io, watch, mapdata, st, name, ours)
+            yield "building"            # (between two cities of the tax)
             continue                    # an SCV is seeing to it
         # (our troops standing there do not tax it: a building must
         # float over the beacon, so they do not stop one being sent)
@@ -3548,8 +3570,10 @@ def tax_rounds(io, watch, mapdata, st, picture):
                 continue                # a job for a hit, not twelve men
             if io.now() - st.guards.get(name, -1e9) >= GUARD_EVERY:
                 send_guard(io, watch, mapdata, st, name, picture)
+                yield "building"        # (between two cities of the tax)
             continue
         sent += float_to(io, watch, mapdata, st, name, ours, to_arrive)
+        yield "building"                # (between two cities of the tax)
     return sent
 
 
@@ -3932,6 +3956,7 @@ def beyond_choke(st, mapdata, hostile, ours):
     return at
 
 
+@stepped
 def clear_choke(io, watch, mapdata, st, still, picture, force=False):
     """Send the troops standing in the Odessa-Romania choke, or idle in
     Romania, on to the next stop of the Balkan road, so the way stays
@@ -3956,6 +3981,7 @@ def clear_choke(io, watch, mapdata, st, still, picture, force=False):
         if select_group(io, group, st, watch, margin=45):
             send_at(io, mapdata, st, dest)
             orders += 1
+            yield "group"               # (between two groups sent on)
     if orders:
         io.log(f"  choke: {orders} groups standing between Odessa and "
                f"Romania sent on to {dest}")
@@ -4018,6 +4044,7 @@ def on_the_way(st, spot, mass):
     return False
 
 
+@stepped
 def gather_idle(io, watch, mapdata, st, tried):
     """Send every body of ours that is standing still to the mass, so
     the next hit has everyone: the reinforcements the map gives Russia
@@ -4066,15 +4093,16 @@ def gather_idle(io, watch, mapdata, st, tried):
             # all over in one go, a dozen at a time
             x, y = live.from_drawn(cx, cy)
             ahead = reinforce_target(io, st)
-            n, found = sweep_mass(io, watch, mapdata, st, ahead,
-                                  centre=(x, y),
-                                  dest=None if ahead else spawn_spot(st),
-                                  radius=CROWD_REACH, least=GATHER_LEAST)
+            n, found = yield from in_turns(
+                sweep_mass, io, watch, mapdata, st, ahead, centre=(x, y),
+                dest=None if ahead else spawn_spot(st),
+                radius=CROWD_REACH, least=GATHER_LEAST)
             if n:
                 orders += n
                 st.walking.append((io.now(), (cx, cy)))
                 swept |= {(c, r) for c in range(cx - CROWD_REACH, cx + CROWD_REACH + 1)
                           for r in range(cy - CROWD_REACH, cy + CROWD_REACH + 1)}
+            yield "body"                # (between two bodies fetched)
             continue
         key = (cx // 4, cy // 4)
         # a place is tried again after a while: new troops appear at
@@ -4111,6 +4139,7 @@ def gather_idle(io, watch, mapdata, st, tried):
                 io.log(f"  a body near {place_name(mapdata, x, y)} has not "
                        f"moved after {STUCK_AFTER} orders: left alone "
                        f"(picture 'stuck')")
+            yield "body"                # (between two bodies fetched)
     if orders:
         io.log(f"  {orders} idle bodies sent to the massing place")
     return orders, b_picture, still
@@ -4139,6 +4168,7 @@ SERBIA_ARRIVED = 16            # minimap pixels round Serbia: men there have arr
 SERBIA_PASSES = 2              # looks for men left behind before the air is worked
 
 
+@stepped
 def into_serbia(io, watch, mapdata, st, picture):
     """The repository owner (trial 38): once Romania has no enemy left
     and our troops have got past it (BALKS_POINT), with Serbia not yet
@@ -4171,6 +4201,7 @@ def into_serbia(io, watch, mapdata, st, picture):
                 select_group(io, group, st, watch, margin=45):
             send_at(io, mapdata, st, SERBIA)
             orders += 1
+            yield "group"               # (between two groups sent on)
     io.log(f"  {orders} groups sent on into Serbia")
     # (the owner, trial 43: many were left behind round 154, 142 and at
     # Romania while the air was worked for a minute: every one of them is
@@ -4195,7 +4226,9 @@ def into_serbia(io, watch, mapdata, st, picture):
                     select_group(io, group, st, watch, margin=45):
                 send_at(io, mapdata, st, SERBIA)
                 more += 1
-        more += clear_choke(io, watch, mapdata, st, still, pic2, force=True)
+                yield "group"           # (between two groups sent on)
+        more += yield from in_turns(clear_choke, io, watch, mapdata, st, still,
+                                    pic2, force=True)
         if more:
             io.log(f"  {more} more groups left behind sent on into Serbia")
         orders += more
@@ -4223,6 +4256,7 @@ def balkan_objective(st):
 BALKS_SWEEP_EVERY = 5          # seconds between sweeps of the Balkans for idle men
 
 
+@stepped
 def sweep_balkans(io, watch, mapdata, st, still, picture, force=False):
     """The repository owner (trial 38): men of earlier hits idle in the
     Balkans (round BALKS_POINT, Romania, Serbia, Greece) are sent on to
@@ -4250,6 +4284,7 @@ def sweep_balkans(io, watch, mapdata, st, still, picture, force=False):
         if select_group(io, group, st, watch, margin=45):
             send_at(io, mapdata, st, objective)
             orders += 1
+            yield "group"               # (between two groups sent on)
     if orders:
         io.log(f"  {orders} idle groups left in the Balkans sent on to "
                f"{objective}")
@@ -4278,6 +4313,7 @@ def balkan_hit_on(st):
         team_rules.front_of(st.battle.target) == "balks"
 
 
+@stepped
 def advance_front(io, watch, mapdata, st, still, picture):
     """Keep the troops forward from standing idle.
 
@@ -4292,7 +4328,7 @@ def advance_front(io, watch, mapdata, st, still, picture):
     if battle is None or io.now() - st.last_advance < every:
         return 0
     w = place(mapdata, battle.target)
-    if into_serbia(io, watch, mapdata, st, picture):
+    if (yield from in_turns(into_serbia, io, watch, mapdata, st, picture)):
         return 1
     # only the troops of this hit: those around its target or its front.
     # Troops holding somewhere else, such as Berlin, are left alone.
@@ -4375,6 +4411,7 @@ def advance_front(io, watch, mapdata, st, still, picture):
         if select_group(io, group, st, watch, margin=45):
             send_at(io, mapdata, st, objective)
             orders += 1
+            yield "group"               # (between two groups sent on)
     if orders:
         io.log(f"  {orders} idle groups forward sent at {objective}")
     return orders
@@ -5269,8 +5306,9 @@ def massing_clock(c):
         c.st.massing.left = "time"
 
 
+@stepped
 def massing_moved(c):
-    relocate_mass(c.io, c.watch, c.mapdata, c.st)
+    yield from in_turns(relocate_mass, c.io, c.watch, c.mapdata, c.st)
 
 
 def massing_new_scouts(c):
@@ -5285,10 +5323,12 @@ def massing_air_upkeep(c):
     air_upkeep(c.io, c.watch, c.mapdata, c.st)
 
 
+@stepped
 def massing_idle(c):
     """The pass's look, and every idle body brought in."""
     io, st, m = c.io, c.st, c.st.massing
-    orders, m.picture, m.still = gather_idle(io, c.watch, c.mapdata, st, m.tried)
+    orders, m.picture, m.still = yield from in_turns(
+        gather_idle, io, c.watch, c.mapdata, st, m.tried)
     m.gathered += orders
     st.blind = 0 if live.minimap_showing(m.picture) else st.blind + 1
     if st.blind >= GAME_OVER_LOOKS:
@@ -5297,22 +5337,27 @@ def massing_idle(c):
         m.left = "over"
 
 
+@stepped
 def massing_front(c):
     m = c.st.massing
-    advance_front(c.io, c.watch, c.mapdata, c.st, m.still, m.picture)
+    yield from in_turns(advance_front, c.io, c.watch, c.mapdata, c.st, m.still,
+                        m.picture)
 
 
+@stepped
 def massing_choke(c):
     m = c.st.massing
-    clear_choke(c.io, c.watch, c.mapdata, c.st, m.still, m.picture)
+    yield from in_turns(clear_choke, c.io, c.watch, c.mapdata, c.st, m.still,
+                        m.picture)
 
 
+@stepped
 def massing_balkans(c):
     # at the start of the cycle, and every few seconds: men of earlier
     # hits idle in the Balkans go on to the road's next stop first
     m = c.st.massing
-    sweep_balkans(c.io, c.watch, c.mapdata, c.st, m.still, m.picture,
-                  force=c.io.now() - m.began < 5)
+    yield from in_turns(sweep_balkans, c.io, c.watch, c.mapdata, c.st, m.still,
+                        m.picture, force=c.io.now() - m.began < 5)
 
 
 def massing_count(c):
@@ -5375,6 +5420,7 @@ def massing_recall(c):
         recall(io, st, f"{axis_mass} pixels of Axis colour there")
 
 
+@stepped
 def massing_battle(c):
     """The last hit judged, and its city held once it is reached."""
     io, st, m = c.io, c.st, c.st.massing
@@ -5387,7 +5433,8 @@ def massing_battle(c):
             battle.taxed = True         # the city is ours: fly a building in
             st.reached.add(battle.target)
             io.log(f"{battle.target} reached: holding it")
-            flights_after(io, c.mapdata, st, battle.target, c.watch)
+            yield from in_turns(flights_after, io, c.mapdata, st, battle.target,
+                                c.watch)
 
 
 def massing_fight(c):
@@ -5399,8 +5446,10 @@ def massing_defend(c):
     defend_home(c.io, c.watch, c.mapdata, c.st, m.picture, m.still)
 
 
+@stepped
 def massing_tax(c):
-    tax_rounds(c.io, c.watch, c.mapdata, c.st, c.st.massing.picture)
+    yield from in_turns(tax_rounds, c.io, c.watch, c.mapdata, c.st,
+                        c.st.massing.picture)
 
 
 def massing_tax_orders(c):
@@ -5489,10 +5538,12 @@ def massing_gate(c):
         m.left = "go"
 
 
+@stepped
 def massing_middle_east(c):
     m = c.st.massing
     if not m.collected:
-        m.collected = collect_middle_east(c.io, c.watch, c.st) > 0
+        m.collected = (yield from in_turns(collect_middle_east, c.io, c.watch,
+                                           c.st)) > 0
 
 
 def massing_marines(c):
@@ -5736,6 +5787,7 @@ def reset_orders(io, mapdata, st):
 RELOCATE_SWEEPS = 4            # passes over the old massing place, at most
 
 
+@stepped
 def relocate_mass(io, watch, mapdata, st):
     """The massing place has moved: the army standing at the old one is
     swept over to the new one as one body, pass after pass until the old
@@ -5747,13 +5799,14 @@ def relocate_mass(io, watch, mapdata, st):
     st.old_mass = None
     orders, start = 0, None
     for _ in range(RELOCATE_SWEEPS):
-        n, found = sweep_mass(io, watch, mapdata, st, None, centre=old,
-                              dest=MASS)
+        n, found = yield from in_turns(sweep_mass, io, watch, mapdata, st, None,
+                                       centre=old, dest=MASS)
         orders += n
         start = start or max(found, 1)
         if n == 0 or found < 0.1 * start:
             break
         io.sleep(1.0)
+        yield "sweep"                   # (between two passes over the old place)
     io.log(f"the army at {place_name(mapdata, *old)} sent to the new massing "
            f"place, {place_name(mapdata, *MASS)}: {orders} groups")
     return orders
