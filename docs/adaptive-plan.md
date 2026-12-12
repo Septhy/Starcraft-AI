@@ -1146,7 +1146,7 @@ play is the same until the stage that says otherwise.
    two massing loops become jobs under `jobs.Jobs`, every turn the
    step as it is; the hit, the flights and the dogfight run whole.
    Checked: the pins the same event for event, "jobs:" lines apart;
-   the bench 0 changed.
+   the bench 0 changed. *Built 12 December 2026 (below).*
 3. **8.3 Done, failed and the signs, in the log only.** The tests of
    the table above and `data/answers_russia.json` with every row
    written down only. Checked: the pins the same; each sign forced in
@@ -1215,6 +1215,58 @@ tests.test_russia_pins --write` writes them again).
   pretend game, no more; the bench and a live game say the rest.
 - The first hit's times are held too, with 1.5 s of slack, for pins
   written again after a meant change.
+
+**Stage 8.2 as built (12 December 2026).** Russia's script runs under
+`jobs.Jobs`, moved without a change of play, on the code as it stood at
+829caea (with the fight over the army in it).
+- **The two massing loops are steps** (`bot/trial.py`). A pass of
+  `build_big_mass` is `MASS_STEPS`, 24 steps from "the game's time" to
+  "pause", each the lines it was; what were the loop's local variables
+  are a `Massing` on the state (`st.massing`), and what one step works
+  out for the next (the pass's picture, the supply, the count, whether
+  the hit is ready and where) is kept there too. A pass of
+  `wait_for_mass` is `FIRST_MASS_STEPS`, ten steps, with a `FirstMass`
+  (`st.first_mass`). A step that ends a massing (the gate's go, the
+  minimap gone, the time up) says so in `left`, and the steps after it
+  are not run. Both functions are kept as a massing alone, pass after
+  pass of the same steps, as their own tests call them.
+- **The jobs** (`bot/russia_jobs.py`, new): the opening's eight steps
+  are the prologue, once each. Then, in the order of a pass: the first
+  massing's steps, its end, "first hit", "first flights", "the massing
+  begins", the massing's steps, "the massing ends", "hit", "flights",
+  "tax with the hit", "last looks": 51 jobs. A job is due by the part
+  the game is in (`st.part`), and the job that ends a part names the
+  next, so a pass of the chooser is one pass of the massing going on,
+  and the hit and the flights come in the pass in which the gate said
+  go, as they came straight after the loop. `run` keeps the setup and
+  the end (the lessons, the reports) and hands the script to
+  `russia_jobs.play`. A part in which no job is due is an error, not a
+  loop for ever.
+- **Whole, as before:** the hit with the dogfight inside it, the
+  flights, the tax with the hit, the opening's steps, a round of the
+  barracks, the pass's pause.
+- **`bot/jobs.py` is not changed.** There is no table and no job has a
+  test for done or failed, so nothing is raised, stopped or cut: 8.3.
+  Russia's play still does not read the board.
+- **What the log gains**, all under "jobs:": each job's first turn,
+  the summary at the end, and for a step not marked whole a line (once
+  a minute a job at the most) when a turn took more than 1.5 s. In the
+  simulated game with the allies' orders these were: front 22 s,
+  Balkans 19 s, mass moved 18 s, tax 18 s, idle groups 12 s, new
+  Scouts 4 s. They are where stages 8.4 and 8.5 need cut points.
+- **Checked.** The seven pins are the same event for event, after
+  each of the three steps of the move, "jobs:" lines left out. The
+  suite passes (941, four of them new: `tests/test_russia_jobs.py`).
+  The bench over the 35 recordings against 829caea: 0 changed.
+- **Two tests changed with it.** Both read source text for the order
+  of two calls (`build_big_mass`'s and `run`'s); they now read the
+  massings' steps and the order of the opening's jobs.
+- **Found on the way, not changed** (each as it was before the move):
+  `SCOUT_WAIT` and `SPREAD_GAP` are each set twice in `bot/trial.py`,
+  and the later value holds for the whole file. So the Middle East's
+  spawn point is left alone for 3 s, not the 150 s its line says; and
+  the mass's spreading leaves 4 minimap pixels round a box, not 2.
+  Mending either changes the play.
 
 ## Phase 4b: teamwork
 
@@ -1493,8 +1545,9 @@ Each step ends with a test game.
    bars, as Norway finds its Dropships) and the Scouts following our
    own units. Needs the owner's rule on air and ground taking turns
    changed. *The owner changed half of it on 11 December 2026; the
-   stages are in phase 4, "Step 8: the order of the work", and the
-   first (Russia's play pinned) is built.*
+   stages are in phase 4, "Step 8: the order of the work"; the first
+   two (Russia's play pinned; its script on the jobs, a pure move)
+   are built, neither played live.*
 9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
