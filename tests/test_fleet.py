@@ -2290,3 +2290,237 @@ def test_a_strike_on_a_battlecruiser_is_said_as_a_reflex(monkeypatch):
     noted = [l for l in io.lines if l.startswith("reflex: a Battlecruiser uncovered")]
     assert noted and "the fleet goes for it" in noted[0]
     assert st.air_reflexes.fired["a Battlecruiser uncovered"] >= 1
+
+
+# --------------------------------- his aircraft over our army: the fight
+def army_fight_setup(monkeypatch, readings, counts=None):
+    """A fleet of twenty by its parking spot, our troops' middle two
+    tiles east of it, and what the eye reads at each look."""
+    st, io = strike_setup(monkeypatch, readings, counts)
+    fleet = trial.live.CENTRE
+    cam = trial.view_centred_on(trial.fleet_spot())
+    fleet_xy = trial.screen_to_map(fleet[0], fleet[1], cam)
+    over = (fleet_xy[0] + 2 * 32, fleet_xy[1])
+    st.battle = trial.Battle("Warsaw 200", io.t)
+    return st, io, fleet, over
+
+
+def waiting_place(m, over):
+    return trial.off_guns(trial.off_turrets(
+        trial.toward(over, trial.MASS, trial.LOITER_BACK), m), m, guns=())
+
+
+def test_his_aircraft_over_our_troops_with_a_trade_that_is_ours_start_the_fight(monkeypatch):
+    """The owner, 11 December 2026: "yes the bot should control the
+    fighters to fight them." Where the steering's look at the middle of
+    our troops shows his aircraft and the trade is ours, the dogfight is
+    begun there in place of the plain move: over that spot, for
+    ARMY_FIGHT_TIME seconds at most. Not again before the ground has had
+    the hands for ARMY_FIGHT_REST seconds; and with fewer Scouts, the
+    trade not ours, the fleet holds back as before (the test above)."""
+    from tests.test_trial import StubWatch
+    m = trial.load_map()
+    pic, front = munich_look("a")           # (ten of his fighters on it)
+    fights = []
+
+    def fight(io_, watch_, m_, st_, target, over=None, limit=None):
+        fights.append((target, over, limit))
+        io_.t += 12                         # (it lasted twelve seconds)
+        return 5
+    monkeypatch.setattr(trial, "dogfight", fight)
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (4, pic))
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: 36)
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": k, "scouts": 12, "ha": None} for k in "908"]
+    st.air_keys = list("908")
+    st.battle = trial.Battle("Factory 7", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    st.air_guard_last = st.air_guard_most = 36
+    st.air_guard_at = io.t                  # (counted just now: 36)
+    c, r = (int(v) for v in live.to_drawn(*front))
+    watch = StubWatch({(c + i, r + j) for i in range(-3, 4)
+                       for j in range(-3, 4)}, set())
+    army = trial.middle(trial.near(trial.forward_units(watch.units(None), m), front, 14))
+    spot = trial.steer_fleet(io, watch, m, st, None)
+    assert fights == [("Factory 7", army, trial.ARMY_FIGHT_TIME)] and spot == army
+    assert st.air_guard_last is None        # (the guard counts afresh after it)
+    assert not io.keys and not io.clicks    # no plain move of the steering's own
+    said = [l for l in io.lines if "his aircraft are over our troops" in l]
+    assert len(said) == 1 and "the trade is ours" in said[0] and "messerschmitt" in said[0]
+    assert st.army_fights == 1
+    # the next look, while the ground has its turn: no second fight yet
+    io.t += trial.AIR_LOOK_EVERY + 1
+    assert io.t - st.army_fight_at < trial.ARMY_FIGHT_REST
+    st.fleet_spot = army                    # (the fleet is still over them)
+    trial.steer_fleet(io, watch, m, st, None)
+    assert len(fights) == 1 and not io.keys
+    # and once it has had it, his aircraft still there: again
+    io.t += trial.ARMY_FIGHT_REST
+    trial.steer_fleet(io, watch, m, st, None)
+    assert len(fights) == 2
+
+
+def test_no_fight_is_begun_from_a_spot_the_fleet_was_just_held_back_to(monkeypatch):
+    """The trade at the middle of our troops is not ours, and four tiles
+    back the picture shows fewer of his and a trade that is: the fleet
+    waits there (the owner: "they should wait behind the army"), by a
+    plain move; no fight is begun."""
+    from tests.test_trial import StubWatch
+    m = trial.load_map()
+    pic, front = munich_look("a")
+    monkeypatch.setattr(trial, "dogfight", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(trial, "enemy_near_fleet", lambda io_, spot: (4, pic))
+    monkeypatch.setattr(trial, "fleet_left", lambda io_, st_: 12)
+    trades_said = iter([(0.5, "twelve of his"), (3.0, "three of his")])
+    monkeypatch.setattr(trial, "steer_trade", lambda *a: next(trades_said))
+    st, io = trial.State(), StubIO()
+    st.fleet = [{"key": "9", "scouts": 12, "ha": None}]
+    st.air_keys = ["9"]
+    st.battle = trial.Battle("Factory 7", io.t - 100)
+    st.battle.front = front
+    st.air_home = False
+    c, r = (int(v) for v in live.to_drawn(*front))
+    watch = StubWatch({(c + i, r + j) for i in range(-3, 4)
+                       for j in range(-3, 4)}, set())
+    spot = trial.steer_fleet(io, watch, m, st, None)
+    assert sum("holding further back" in l for l in io.lines) == 1
+    assert io.keys == ["9"] and io.clicks == [(*live.minimap_point(*spot), "right")]
+    assert st.army_fights == 0
+
+
+def test_over_our_army_his_fighters_are_fought_as_the_eye_reads_them(monkeypatch):
+    """The fight begun for his aircraft over our troops: his fighters,
+    read off each picture, are enemy near and are attacked (A and a click
+    on one, every fleet key), without the model naming them. When none
+    is left the fight ends, and its last act sends the fleet, by a plain
+    move, to wait behind our army's front. In the dogfight after a hit
+    his fighters are still left to the model's naming."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    his = (fleet[0] + 220, fleet[1], 3)             # three, three tiles east
+    looks = [Reading(flyers=[his])] * 60
+    st, io, fleet, over = army_fight_setup(monkeypatch, looks)
+    t0 = io.t
+    n = trial.dogfight(io, None, m, st, "Warsaw 200", over=over,
+                       limit=trial.ARMY_FIGHT_TIME)
+    attacks = [c for c in io.clicks if c[2] == "left"
+               and abs(c[0] - his[0]) < 3 and abs(c[1] - his[1]) < 3]
+    assert len(attacks) >= 2 * 2 and io.keys.count("a") == len(attacks)   # both keys
+    assert any("the trade is ours" in l and "attacked first" in l for l in io.lines)
+    assert any("focus fire on a fighter" in l for l in io.lines)
+    assert any("dogfight:" in l and "(no enemy left near the fleet)" in l for l in io.lines)
+    assert io.t - t0 <= trial.ARMY_FIGHT_TIME + 1
+    # every hop stayed by our troops' middle
+    cam = trial.view_centred_on(trial.fleet_spot())
+    for x, y, button in io.clicks:
+        if button == "right" and y < trial.live.GAME_AREA[3]:
+            px, py = trial.screen_to_map(x, y, cam)
+            assert (px - over[0]) ** 2 + (py - over[1]) ** 2 \
+                <= ((trial.ANCHOR_REACH + 1) * 32) ** 2
+    # the last act: both keys, a right-click on the minimap behind the front
+    wait_at = waiting_place(m, over)
+    assert io.clicks[-2:] == [(*live.minimap_point(*wait_at), "right")] * 2
+    assert io.keys[-2:] == ["9", "0"]
+    assert any("the fleet waits behind our army's front" in l for l in io.lines)
+    assert st.fleet_spot == wait_at and st.air_moved == io.t
+    assert st.air.state == "with the army" and n >= 3
+    # after a hit, the same sky: nothing is attacked on the eye's word
+    st2, io2, _, _ = army_fight_setup(monkeypatch, looks)
+    trial.dogfight(io2, None, m, st2, "Warsaw 200")
+    assert "a" not in io2.keys
+    assert any("nothing to shoot near the fleet" in l for l in io2.lines)
+
+
+def test_the_fight_over_our_army_ends_when_its_time_is_up(monkeypatch):
+    """The ground gets no orders meanwhile, so the fight is short:
+    ARMY_FIGHT_TIME seconds at most, the span the trade is reckoned over
+    (20 s). His fighters still there and the trade still ours: the Scouts
+    are left shooting, with no order away, and the steering looks again."""
+    from eyes.foes import Reading
+    from bot import trade
+    assert trial.ARMY_FIGHT_TIME == trade.SECONDS <= trial.DOGFIGHT_TIME / 2
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    looks = [Reading(flyers=[(fleet[0] + 220, fleet[1], 3)])] * 2000
+    st, io, fleet, over = army_fight_setup(monkeypatch, looks)
+    t0 = io.t
+    trial.dogfight(io, None, m, st, "Warsaw 200", over=over,
+                   limit=trial.ARMY_FIGHT_TIME)
+    assert any("dogfight:" in l and "(time is up)" in l for l in io.lines)
+    assert trial.ARMY_FIGHT_TIME <= io.t - t0 <= trial.ARMY_FIGHT_TIME + 3
+    assert not any("the fleet waits behind" in l for l in io.lines)
+    assert not any(y >= trial.live.GAME_AREA[3] for x, y, b in io.clicks)
+    assert st.fleet_spot == over and st.air.state == "with the army"
+
+
+def test_the_fight_over_our_army_ends_when_the_trade_turns(monkeypatch):
+    """It was begun for a trade that was ours. More of his come and the
+    trade is against us: one step away from them, the fight is over, and
+    the fleet is sent to wait behind the army (the owner: "they should
+    wait behind the army")."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    few = Reading(flyers=[(fleet[0] + 220, fleet[1], 3)])
+    many = Reading(flyers=[(fleet[0] + 220, fleet[1], 15), (fleet[0] + 150, fleet[1] - 90, 15)])
+    st, io, fleet, over = army_fight_setup(monkeypatch, [few] * 6 + [many] * 400)
+    assert trial.air_trade(20, {"messerschmitt": 30})[0] < trial.TRADE_KEEP
+    t0 = io.t
+    trial.dogfight(io, None, m, st, "Warsaw 200", over=over,
+                   limit=trial.ARMY_FIGHT_TIME)
+    assert any("dogfight:" in l and f"({trial.TRADE_TURNED})" in l for l in io.lines)
+    assert io.t - t0 < trial.ARMY_FIGHT_TIME / 2
+    wait_at = waiting_place(m, over)
+    assert io.clicks[-2:] == [(*live.minimap_point(*wait_at), "right")] * 2
+    assert st.fleet_spot == wait_at and st.air.state == "with the army"
+
+
+def test_a_dogfight_that_is_over_sends_the_fleet_to_wait_behind_the_front(monkeypatch):
+    """Trial 48: "no enemy left near the fleet" at 2:16, and no order
+    until 2:50; the fleet hung where the fight had been. The dogfight's
+    last act is now the plain move to its waiting place, five tiles
+    behind our army's front; where no army of ours is seen, there is no
+    such place and no order, as before."""
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    enemy = (fleet[0] + 9 * 72 // 2, fleet[1])
+    looks = [(fleet, [enemy])] * 18 + [(fleet, [])] * (trial.QUIET_END + 1)
+    st, io = fight_setup(monkeypatch, looks)
+    cam = trial.view_centred_on(trial.fleet_spot())
+    fleet_xy = trial.screen_to_map(fleet[0], fleet[1], cam)
+    front = (fleet_xy[0] + 3 * 32, fleet_xy[1])
+    monkeypatch.setattr(trial, "army_anchor", lambda w, pic, goal: front)
+    was = st.fleet_spot = (1, 2)
+    trial.dogfight(io, None, m, st, "Warsaw 200")
+    assert any("dogfight:" in l and "no enemy left" in l for l in io.lines)
+    wait_at = waiting_place(m, front)
+    assert io.clicks[-2:] == [(*live.minimap_point(*wait_at), "right")] * 2
+    assert io.keys[-2:] == ["9", "0"] and st.fleet_spot == wait_at
+    # no army of ours seen: nothing new
+    st2, io2 = fight_setup(monkeypatch, looks)
+    st2.fleet_spot = was
+    trial.dogfight(io2, None, m, st2, "Warsaw 200")
+    assert not any("the fleet waits behind" in l for l in io2.lines)
+    assert st2.fleet_spot == was
+    assert not any(y >= trial.live.GAME_AREA[3] for x, y, b in io2.clicks)
+
+
+def test_the_fight_over_our_army_from_its_start_to_the_wait_behind(monkeypatch):
+    """The whole of it, as the steering begins it: said in the log with
+    its limit, fought on the eye's reading, over within the limit, the
+    fleet sent to wait behind the front, and the time noted from which
+    the ground has its turn."""
+    from eyes.foes import Reading
+    m = trial.load_map()
+    fleet = trial.live.CENTRE
+    looks = [Reading(flyers=[(fleet[0] + 220, fleet[1], 3)])] * 40
+    st, io, fleet, over = army_fight_setup(monkeypatch, looks)
+    t0 = io.t
+    n = trial.fight_over_army(io, None, m, st, over, 3.2, "20 scout against 3 messerschmitt")
+    assert n >= 2 and st.army_fights == 1 and st.army_fight_at == io.t
+    assert io.t - t0 <= trial.ARMY_FIGHT_TIME + 1
+    assert f"the fleet fights them there, {trial.ARMY_FIGHT_TIME} s at most" in io.lines[0]
+    assert "a" in io.keys and st.fleet_spot == waiting_place(m, over)
+    assert st.air_guard_last is None and st.air.state == "with the army"

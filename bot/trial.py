@@ -245,6 +245,8 @@ class State:
         self.air_guard_last = None # and the last count
         self.air_hold_until = -1e9 # fallen back: left there until then
         self.fleet_looked = -1e9   # when the enemy round it was last counted
+        self.army_fights = 0       # fights begun for his aircraft over our army
+        self.army_fight_at = -1e9  # when the last of them ended
         self.spread_next = 0       # the next spot the mass is spread to
         self.spawn_next = 0        # the next spot a group brought in goes to
         self.keyed = []            # keys version: (key, its place in the line)
@@ -4659,8 +4661,10 @@ def steer_fleet(io, watch, mapdata, st, picture):
     them. Where there are more than three enemy (marines, mostly) to one
     Scout round that point, or his aircraft are there and the trade is
     not ours (steer_trade), it holds further back over our army, toward
-    the mass. Once the hit begins to fade (half its men gone) the fleet
-    is pulled back to its spot to wait for the next hit."""
+    the mass. Where his aircraft are over that point and the trade is
+    ours, the fleet is fought there by hand (fight_over_army). Once the
+    hit begins to fade (half its men gone) the fleet is pulled back to
+    its spot to wait for the next hit."""
     if st.fleet_task is not None:
         return None                     # with an ally: "@R bring air" has it
     guard = fleet_guard(io, mapdata, st)
@@ -4688,9 +4692,10 @@ def steer_fleet(io, watch, mapdata, st, picture):
     st.fleet_looked = io.now()
     # count the enemy on the game screen round where the fleet would go;
     # too many (more than three to a Scout): further back over our army
+    ours, back = None, 0
     for _ in range(4):
         seen, pic = enemy_near_fleet(io, spot)
-        why = None
+        why = ours = None
         if seen > limit:
             why = f"about {seen} enemy near {place_name(mapdata, *spot)} " \
                   f"(limit {limit})"
@@ -4699,13 +4704,23 @@ def steer_fleet(io, watch, mapdata, st, picture):
             if q is not None and q < TRADE_TAKE:
                 why = f"the trade by {place_name(mapdata, *spot)} is not " \
                       f"ours ({q:.1f}; {said})"
+            elif q is not None:
+                ours = (q, said)        # his aircraft there, and the trade ours
         if why is None:
             break
+        back += 1
         st.fleet_checks += 1
         if st.fleet_checks % 5 == 1:     # now and then, for the record
             io.shot("fleet-too-many")
         io.log(f"fleet: {why}: holding further back")
         spot = toward(spot, MASS, AIR_STEP)
+    if ours is not None and not back and DOGFIGHT and \
+            io.now() - st.army_fight_at >= ARMY_FIGHT_REST:
+        # his aircraft over the middle of our troops, and the trade ours:
+        # the fleet is fought there, not sent by a plain move (not from a
+        # spot it has just been held back to: there it waits)
+        fight_over_army(io, watch, mapdata, st, spot, *ours)
+        return spot
     last = st.fleet_spot
     if last is not None and why is None and \
             max(abs(spot[0] - last[0]), abs(spot[1] - last[1])) < AIR_MOVE_LEAST * 32:
@@ -7010,13 +7025,27 @@ def air_reflexes(io, st, mapdata, watch):
     return st.air_reflexes
 
 
-def dogfight(io, watch, mapdata, st, target):
+def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
     """Work the air alone, once most of the hit has been sent: the
     camera on the fleet, short bursts of hops round the edge of the
     enemy near it, kept over our own army; the Scouts counted every few
     seconds. Ends when the fight is over (no enemy for a while), the
     fleet is lost from sight, half the Scouts are gone, or after
-    DOGFIGHT_TIME seconds. Returns how many orders it gave."""
+    DOGFIGHT_TIME seconds (`limit`, if given). Its last act, when the
+    fight is over or the fleet is lost from sight, is a plain move of
+    the fleet to its waiting place behind our army's front (trial 48:
+    left where the fight had been, with no order for 34 s). Returns how
+    many orders it gave.
+
+    `over` (a map point): the fight begun by the steering because his
+    aircraft are over the middle of our troops there and the trade is
+    ours (fight_over_army; the owner, 11 December 2026). That point is
+    then the army's place for the whole fight, so nothing the fleet is
+    told takes it more than ANCHOR_REACH tiles from it, whichever Scout
+    the game shows when asked where the fleet is. His fighters count as
+    the eye reads them: as enemy near, and as targets without waiting
+    for the model to name them. And the fight ends as soon as the trade
+    turns against us: the fleet then waits behind the army."""
     if not st.air_keys:
         return 0
     w = place(mapdata, target)
@@ -7030,7 +7059,8 @@ def dogfight(io, watch, mapdata, st, target):
     origin = found0 or \
         (a.seen[0] if a.seen and io.now() - a.seen[1] < 300 else fleet_spot())
     fleet_xy = origin
-    set_air_state(io, st, "fighting", f"dogfight on the way to {target}",
+    set_air_state(io, st, "fighting", "his aircraft over our troops"
+                  if over is not None else f"dogfight on the way to {target}",
                   target=fleet_xy)
     start = io.now()
     first = fleet_left(io, st) or 0
@@ -7061,7 +7091,8 @@ def dogfight(io, watch, mapdata, st, target):
     st.trade_bad = 0                      # (each fight starts afresh)
     hidden, hidden_until = 0.0, -1e9      # damage a second no seen enemy explains
     last_theirs, waited_said = {}, -1e9   # the enemy by the fleet at the last look
-    while io.now() - start < DOGFIGHT_TIME:
+    anchor, guns = over, ()               # our army's place; his guns seen standing
+    while io.now() - start < (limit or DOGFIGHT_TIME):
         # Between finds (REFIND_EVERY), one picture: the view has not
         # moved, and the fleet's gold is followed from where it was.
         quick, read_now = False, None
@@ -7129,6 +7160,11 @@ def dogfight(io, watch, mapdata, st, target):
             seen = read_now if quick and read_now is not None else \
                 foes.read(pic, lamps, ship_skip=no_ships)
             enemies = [(x, y) for x, y, k in seen.soldiers for _ in range(k)]
+        # (over the army, begun for his aircraft: his fighters as the eye
+        # reads them, the nearest first)
+        flyers = sorted(((x, y) for x, y, k in seen.flyers for _ in range(k)),
+                        key=lambda e: (e[0] - fleet[0]) ** 2 + (e[1] - fleet[1]) ** 2) \
+            if over is not None and seen is not None else []
         got = scanner.result(io)            # the model's last look, if done
         if got is not None:
             fighters_seen = (sum(1 for t in got if t["kind"] == "fighter"),
@@ -7138,7 +7174,7 @@ def dogfight(io, watch, mapdata, st, target):
         fleet_xy = screen_to_map(fleet[0], fleet[1], cam)
         origin = fleet_xy                   # a later search starts here
         a.seen = (fleet_xy, io.now())
-        anchor = army_anchor(watch, pic, goal) or fleet_xy
+        anchor = over or army_anchor(watch, pic, goal) or fleet_xy
         # the reflexes (phase 3c): at every look, before anything else
         guns, guns_seen = guns_standing(watch, pic, mapdata)
         look = types.SimpleNamespace(
@@ -7264,6 +7300,9 @@ def dogfight(io, watch, mapdata, st, target):
             orders += 1
             fought, busy_at = True, io.now()
             to_shoot, hop_back = [], False
+            if over is not None:
+                why = TRADE_TURNED          # (it was begun for a trade that
+                break                       # was ours: behind the army now)
             io.sleep(TICK)
             continue
         if io.now() < held_until:
@@ -7272,7 +7311,7 @@ def dogfight(io, watch, mapdata, st, target):
             io.sleep(LOOK_EVERY)
             continue
         reach = ENGAGE * 32 * live.ZOOM
-        close = sorted((e for e in enemies
+        close = sorted((e for e in enemies + flyers
                         if (e[0] - fleet[0]) ** 2 + (e[1] - fleet[1]) ** 2
                         <= reach ** 2),
                        key=lambda e: (e[0] - fleet[0]) ** 2 + (e[1] - fleet[1]) ** 2)
@@ -7341,6 +7380,10 @@ def dogfight(io, watch, mapdata, st, target):
             continue
         if not to_shoot:
             got, pending = pending, None
+            by_eye = not got and bool(flyers)
+            if by_eye:
+                got = [{"kind": "fighter", "xy": screen_to_map(x, y, cam)}
+                       for x, y in flyers]
             if got:
                 over_army = anchor != fleet_xy and \
                     (fleet_xy[0] - anchor[0]) ** 2 + (fleet_xy[1] - anchor[1]) ** 2 \
@@ -7366,9 +7409,14 @@ def dogfight(io, watch, mapdata, st, target):
                     order_fleet(io, st, live.on_screen(back[0], back[1], cam))
                     held_until = io.now() + TRADE_HOLD
                     orders += 1
+                    if over is not None:
+                        why = TRADE_TURNED
+                        break
                     io.sleep(TICK)
                     continue
-                to_shoot = got[:FOCUS_MAX]
+                # (his fighters fly: of those the eye read, only the
+                # nearest is taken, and the next from the next picture)
+                to_shoot = got[:1 if by_eye else FOCUS_MAX]
             elif not scanner.busy() and io.now() - last_scan >= TARGET_LOOK:
                 last_scan = io.now()
                 scanner.start(pic, fleet, cam)   # looks while the fight goes on
@@ -7436,9 +7484,71 @@ def dogfight(io, watch, mapdata, st, target):
         st.fleet_task = None            # nobody left to fly with: home
         park_fleet(io, st, "the hit is gone")
         return orders
+    # The last act. The fight is over, the trade has turned or the fleet
+    # is lost from sight: a plain move to its waiting place behind our
+    # army's front, where the fight itself puts it when nothing is near.
+    # Not when the time is up with the enemy still there: the Scouts are
+    # left shooting, and the steering looks again.
+    wait_at = None
+    if why != "time is up" and anchor is not None and anchor != fleet_xy:
+        wait_at = off_guns(off_turrets(toward(anchor, MASS, LOITER_BACK), mapdata),
+                           mapdata, guns=guns)
+        if (wait_at[0] - fleet_xy[0]) ** 2 + (wait_at[1] - fleet_xy[1]) ** 2 \
+                <= (LOITER_NEAR * 32) ** 2 and not why.startswith("the fleet is out"):
+            wait_at = None              # (it is there already)
     set_air_state(io, st, "with the army", f"dogfight over: {why}",
-                  target=fleet_xy)
+                  target=wait_at or fleet_xy)
+    if wait_at is not None:
+        for key in st.air_keys:
+            io.key(key)
+            io.sleep(0.05)
+            io.click(*live.minimap_point(*wait_at), button="right")
+        st.air_selected = False
+        io.log(f"air: the fleet waits behind our army's front, at "
+               f"{wait_at[0] / 32:.0f}, {wait_at[1] / 32:.0f}")
+    if wait_at is not None or over is not None:
+        # (where the steering last sent it is no longer where it is; and
+        # the steering leaves it a moment before it looks again)
+        st.fleet_spot = wait_at or over
+        st.air_moved = io.now()
     return orders
+
+
+TRADE_TURNED = "the trade turned against us"
+ARMY_FIGHT_TIME = 20           # seconds at most the fleet is fought over our
+                               # army for his aircraft there, while the ground
+                               # gets no orders: a proposal. It is the span the
+                               # trade is reckoned over (bot/trade.py plays a
+                               # fight out for SECONDS = 20), so beyond it the
+                               # trade that began the fight says nothing; the
+                               # steering then looks at the spot afresh.
+ARMY_FIGHT_REST = 20           # seconds the ground then has the hands before
+                               # another such fight: as long as a fight may
+                               # take, so the air has them half the time at
+                               # most while his aircraft stay. A proposal.
+
+
+def fight_over_army(io, watch, mapdata, st, spot, q, said):
+    """His aircraft are over the middle of our troops and the trade is
+    ours: the fleet is fought there by hand, in place of the plain move
+    (the owner, 11 December 2026, asked whether the bot may take the
+    fighters over for this though the ground gets no orders meanwhile:
+    "yes the bot should control the fighters to fight them."). One fight
+    of ARMY_FIGHT_TIME seconds at most; what ends it sooner is the
+    dogfight's own: no enemy near for a while, the trade turned against
+    us, the fleet lost from sight, half the Scouts gone, too little of
+    our ground under them, the hit gone. Returns the dogfight's orders."""
+    st.army_fights += 1
+    io.log(f"fleet: his aircraft are over our troops by "
+           f"{place_name(mapdata, *spot)} and the trade is ours ({q:.1f}; {said}): "
+           f"the fleet fights them there, {ARMY_FIGHT_TIME} s at most")
+    n = dogfight(io, watch, mapdata, st, st.battle.target, over=spot,
+                 limit=ARMY_FIGHT_TIME)
+    st.army_fight_at = io.now()
+    # (the fight counted its own Scouts: the guard between the fights
+    # starts from the keys as it left them, not from its count before)
+    guard_afresh(st)
+    return n
 
 
 class AirCounting:
