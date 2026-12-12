@@ -1167,7 +1167,10 @@ play is the same until the stage that says otherwise.
    the air report of a live game: the fleet gets an order at least
    every 5 s while his units are near it outside a hit's sending, and
    a pass of the massing is no more than a stated margin longer
-   (proposed: a fifth).
+   (proposed: a fifth). *What of it needs no word from the owner
+   (8.5a: the massing's steps in turns, the look-again after a cut,
+   the air's urgency said only) built 12 December 2026 (below); the
+   air does not cut in yet.*
 6. **8.6 The faster look and following our own units.** The fleet
    found by the selected Scouts' life bars on the screen (as Norway
    finds its Dropships; `bot/air.py`), Ctrl+C only when they have
@@ -1522,6 +1525,132 @@ time. Nobody cuts in yet, so the play is the same: the pins say so.
     answered an ally's order is carried out inside whichever turn
     takes the picture, the air's turns too.
 
+**Stage 8.5a as built (12 December 2026).** The part of stage 8.5
+that needs no word from the owner. Nobody cuts in yet and nothing is
+done about the air's turns: the play is the same, and the pins say so.
+
+- **The massing's long steps in turns** (`bot/trial.py`, by the same
+  means as the hit; `stepped` above a function makes it its steps and
+  leaves its name what it was). A cut point after each body fetched
+  ("body": the idle groups), each group sent on ("group": the front,
+  the choke, the Balkans, the Middle East, the men sent on into
+  Serbia and at a hit's start), each city of the tax seen to
+  ("building") and each pass over the old massing place ("sweep": the
+  mass moved); the crowd swept by the idle pickup and the flights
+  after a city is reached hand their own turns on. A step's turns are
+  held on the state (`st.stepping`), and while they are no other step
+  of the pass is due (`in_order` in `bot/russia_jobs.py`), so a pass
+  keeps the script's order however many turns a step takes.
+- **Not cut.** The first orders at the start (26 s): the chooser gives
+  a job of the prologue one turn and no more, so it would have to
+  become a job of the loop, or `bot/jobs.py` be changed, and the fleet
+  is at home then. The marines (13 s) and the massing's first round of
+  the barracks (8.5 s) stay whole, as before. One city of the tax is
+  one turn, up to 8.5 s when its building is flown.
+- **The dogfights from the steering and into Serbia in turns.** The
+  fight, the steering, its tick between a hit's views, the fight over
+  the army and the move into Serbia hand their dogfight on, a look a
+  turn. `tests/test_fleet.py` is unchanged.
+- **Before anybody cuts in.** Steps resumed after another job has had
+  a turn are told so (the chooser's jobs write down who has the hands;
+  `trial.one_turn(steps, cut=True)` makes the cut point's `yield` give
+  True), and look again:
+  - a view of a hit cut into between two boxes is gone to again,
+    looked at twice and planned again, and its first box counted (the
+    men already sent are walking and the two looks leave them out;
+    what is selected is no longer the hit's);
+  - a dogfight finds the fleet again by Ctrl+C at once, and does not
+    follow it from its last look;
+  - the other cut points need nothing: what follows them goes to its
+    place by the minimap and selects afresh.
+  A dogfight given up between two looks closes its listening, says so
+  and no longer has the fleet written down as fighting (no order is
+  given: whoever gave it up says where the fleet goes). A job that has
+  ended with its steps half way gives them up (`close_ended`, once a
+  pass and before a step waits for another's), and nothing is left
+  held when the script ends (`let_go`).
+- **The air's own urgency, said only** (`air_due` in
+  `bot/russia_jobs.py`; the chooser's note, on no board). At the end
+  of every turn, which is where another job could be given the hands,
+  it is reckoned whether the air would have taken a turn: the fleet
+  out (with the army, with the hit, fighting, travelling; not with an
+  ally) and without an order for `AIR_FOLLOW_EVERY` (8 s) with nothing
+  near, or for `AIR_NEAR_EVERY` (2.5 s, a proposal) with his units
+  near it: it is fighting, or the board has seen him within 15 s at
+  the place where the fleet is. Then one line, "jobs: air: due, N s
+  since its last order (nothing near; at a cut point of front)", at
+  most every 10 s unless the fleet has had an order since (the turns
+  due meanwhile are counted in the next line), and at the game's end
+  how often it was due, at whose cut points, and how long the fleet
+  had waited. The lines are the chooser's ("jobs:"), which the pins
+  leave free already: no pin was written again and the pin test is
+  unchanged.
+- **The tests.** `tests/test_russia_jobs.py`, five new and one
+  widened (the massing's steps take more turns than passes and hold
+  nothing at the end): a hit cut into after every box by a job of the test's own (it looks
+  at Berlin and selects the fleet) sends the same men with no more
+  empty boxes and no order of the ground's to the fleet (without the
+  look-again: 91 boxes for 65, 28 empty for 5, and two of the ground's
+  orders given to the fleet); a dogfight cut into finds the fleet
+  again, and given up lets go; a step whose job has ended gives up
+  its steps; the air's lines by both rates. One test that reads source
+  text reads the gathering as it is handed on now
+  (`tests/test_bring_air.py`).
+- **Checked.** The seven pins are the same event for event; none was
+  written again. The suite passes (957, five of
+  them new). The bench over the 35 recordings against 37c8a0a: 0
+  changed.
+- **The turns now**, in the pinned pretend games: the idle groups 3.3
+  to 4.0 s at the longest (12 s before), the front 2.6 to 5.1 s (17 to
+  28 s), the Balkans 3.0 s (19 s), the mass moved 3.3 s (18 s), the
+  tax 8.5 s (14 to 18 s). Still long: the first orders 26 s, the
+  marines 12 to 14 s, the massing's first round 8.5 s, a city of the
+  tax 8.5 s, the fleet's keys at the start 6.5 s, a flight 4.4 to
+  4.9 s, new Scouts 4.2 s.
+- **How long the fleet waits for an order now** (the logs of trials
+  46 to 48, every input timed; 53 minutes of play):
+  - with the army, outside a dogfight (19 minutes): 19 s in the
+    middle, 9 waits in 10 under 48 s, the longest 73 s; 96 % of that
+    time lies in waits of more than 8 s, 87 % in waits of more than
+    15 s;
+  - while a hit is sent (5 minutes): one order as the sending begins,
+    then none until it ends, 38 to 51 s; the ground takes 29 to 76 s
+    to send, 47 s in the middle, with 64 boxes;
+  - in a dogfight (4 minutes): 1.6 s in the middle, 9 in 10 under
+    4.3 s, the longest 8 s.
+- **What the air's turns would cost.** A turn as the fleet is found
+  now is about a second: 0.75 s to find it by Ctrl+C (nine finds in
+  the logs) and 0.22 s for an order to its keys (111 orders), 1.4 s
+  with three orders.
+  - With nothing near, a turn every 8 s: an eighth of the hands. A
+    pass of the massing a seventh longer at the most (in the pinned
+    games the air was due at a cut point 18 to 26 times in 213 to
+    343 s of massing: 8 to 9 % of it), within the fifth proposed. A
+    hit of 47 s six seconds longer (13 %): just over the tenth
+    proposed.
+  - With his units near, a turn every 2.5 s: two fifths of the
+    hands. A pass or a hit two thirds longer. Outside both margins.
+  - With the faster look of stage 8.6 (no Ctrl+C: 0.4 s a turn,
+    reckoned, not measured): 5 % with nothing near, and a fifth longer
+    with his units near: inside the massing's margin, twice the
+    hit's.
+  - Where the wait would still be long: the air takes its turn only at
+    a cut point, and waits out the turns still long (the marines' 13 s,
+    a city of the tax 8.5 s).
+  In the trials' logs the steering never once named the enemy by the
+  fleet outside a dogfight, so how much of a game is at the near rate
+  is not known from them; the dogfights were 8 % of the time played.
+  The line "air: due" will say it in the next live game.
+- **What is left of stage 8.5, and waits on the owner.** The job "air"
+  taking its turns in fact (the pins written again): it waits on how
+  much longer a pass of the massing may become (proposed: a fifth),
+  and on the two rates. For the dogfight over the army: how long it
+  may keep the hands (60 s at most now), whether the ground gets a few
+  seconds in between, and whether a hit announced to the allies goes
+  at its time or waits. The numbers above say that the near rate needs
+  stage 8.6's faster look first, or a slower rate (every 5 s costs a
+  quarter longer at a second a turn).
+
 ## Phase 4b: teamwork
 
 What exists: Russia takes twelve orders from the allies, each starting
@@ -1802,8 +1931,10 @@ Each step ends with a test game.
    stages are in phase 4, "Step 8: the order of the work"; the first
    four (Russia's play pinned; its script on the jobs, a pure move;
    done, failed and a table of answers written down only; the hit and
-   the dogfight in turns with nobody cutting in) are built, none
-   played live and none a change of play.*
+   the dogfight in turns with nobody cutting in) and the part of the
+   fifth that needs no word from the owner (the massing in turns; the
+   air's urgency said only) are built, none played live and none a
+   change of play.*
 9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on
