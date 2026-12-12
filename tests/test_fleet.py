@@ -1688,8 +1688,13 @@ def test_infantry_upgrades_start_by_themselves_in_the_first_seconds():
     """The best players' replays: infantry weapons and armor at 0:01 to
     0:06 in every game, and the next level at 1:37 to 2:18."""
     import inspect
-    src = inspect.getsource(trial.run)
-    assert src.index("upgrade_step(io, mapdata, st)") < src.index("key_moscow_ha")
+    # (the script's steps are jobs since step 8.2 of docs/adaptive-plan.md:
+    # the opening's order is the order of its jobs)
+    from bot import russia_jobs
+    opening = [j.name for j in russia_jobs.russia_jobs(None, trial.State()).prologue]
+    assert opening.index("first upgrades") < opening.index("the gun's keys")
+    assert "upgrade_step(" in inspect.getsource(russia_jobs._upgrades)
+    assert "key_moscow_ha(" in inspect.getsource(russia_jobs._gun)
     assert trial.AUTO_UPGRADES == 2 and 100 <= trial.UPGRADE_TIME <= 130
     assert "st.upgrade_asked" in inspect.getsource(trial.upgrade_step)
 
