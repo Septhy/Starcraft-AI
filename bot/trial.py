@@ -299,6 +299,7 @@ class State:
         self.part = None           # the part of the script the game is in (bot/russia_jobs.py)
         self.jobs = None           # the script's jobs and their chooser (bot/jobs.py)
         self.hitting = None        # the hit being sent, in turns (hit_steps)
+        self.flying = None         # the flights after a hit, in turns
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -3575,13 +3576,13 @@ def fly_spare(io, mapdata, st, city_name):
     return True
 
 
-def flights_after(io, mapdata, st, when, watch=None):
+def flights_after_steps(io, mapdata, st, when, watch=None):
     """Send the buildings whose turn has come: the nearest spare
     building (not a barracks) to each city, once per city. Not into a
     city the enemy holds (trial 45: the Starport sent to Warsaw at 2:24,
     as the first hit died there, was never seen again): with a `watch`,
     a building for a city that is not clear waits, and goes from the tax
-    rounds once it is."""
+    rounds once it is. In turns: a cut point after each building sent."""
     for w, city_name in FLIGHTS:
         if w != when or city_name in st.flights_cities:
             continue
@@ -3598,6 +3599,15 @@ def flights_after(io, mapdata, st, when, watch=None):
         st.flights_cities.add(city_name)
         st.flights_waiting.pop(city_name, None)
         fly_spare(io, mapdata, st, city_name)
+        yield "flight"                  # (between two buildings)
+
+
+def flights_after(io, mapdata, st, when, watch=None):
+    """flights_after_steps, whole."""
+    return whole(flights_after_steps(io, mapdata, st, when, watch))
+
+
+flights_after.steps = flights_after_steps
 
 
 def flights_waiting(io, watch, mapdata, st, picture):
@@ -7400,7 +7410,7 @@ def air_reflexes(io, st, mapdata, watch):
     return st.air_reflexes
 
 
-def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
+def dogfight_steps(io, watch, mapdata, st, target, over=None, limit=None):
     """Work the air alone, once most of the hit has been sent: the
     camera on the fleet, short bursts of hops round the edge of the
     enemy near it, kept over our own army; the Scouts counted every few
@@ -7420,7 +7430,10 @@ def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
     the game shows when asked where the fleet is. His fighters count as
     the eye reads them: as enemy near, and as targets without waiting
     for the model to name them. And the fight ends as soon as the trade
-    turns against us: the fleet then waits behind the army."""
+    turns against us: the fleet then waits behind the army.
+
+    In turns: a cut point between two looks of the fight (a look and the
+    orders it gives are one turn)."""
     if not st.air_keys:
         return 0
     w = place(mapdata, target)
@@ -7467,7 +7480,11 @@ def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
     hidden, hidden_until = 0.0, -1e9      # damage a second no seen enemy explains
     last_theirs, waited_said = {}, -1e9   # the enemy by the fleet at the last look
     anchor, guns = over, ()               # our army's place; his guns seen standing
+    looks_had = 0
     while io.now() - start < (limit or DOGFIGHT_TIME):
+        if looks_had:
+            yield "look"                    # (between two looks of the fight)
+        looks_had += 1
         # Between finds (REFIND_EVERY), one picture: the view has not
         # moved, and the fleet's gold is followed from where it was.
         quick, read_now = False, None
@@ -7889,6 +7906,14 @@ def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
     return orders
 
 
+def dogfight(io, watch, mapdata, st, target, over=None, limit=None):
+    """dogfight_steps, whole: the fight fought without a stop (as
+    fight_over_army has it, from the steering)."""
+    return whole(dogfight_steps(io, watch, mapdata, st, target, over=over,
+                                limit=limit))
+
+
+dogfight.steps = dogfight_steps
 TRADE_TURNED = "the trade turned against us"
 ARMY_FIGHT_TIME = 20           # seconds at most the fleet is fought over our
                                # army for his aircraft there, while the ground

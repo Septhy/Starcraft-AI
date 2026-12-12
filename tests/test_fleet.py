@@ -1669,7 +1669,7 @@ def test_only_what_has_come_to_our_army_is_attacked(monkeypatch):
     lost nine in 13 s. Targets and enemies beyond our army's front are
     left alone."""
     import inspect
-    src = inspect.getsource(trial.dogfight)
+    src = inspect.getsource(trial.dogfight.steps)   # (the fight, as its steps)
     assert "STRIKE_REACH" in src and "beyond our army's front left alone" in src
     assert trial.LOITER_BACK >= 4 and trial.STRIKE_REACH <= 8
     m = trial.load_map()

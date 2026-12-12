@@ -52,7 +52,7 @@ def test_the_script_runs_as_jobs_in_its_parts(monkeypatch):
     watched = by["first mass: watched"].turns
     assert watched >= 5 and by["first mass: the gate"].turns == watched
     assert by["first mass: idle groups"].turns == watched - 1     # (the gate said go)
-    assert [by[n].turns for n in ("first mass: ends", "first flights")] == [1, 1]
+    assert by["first mass: ends"].turns == 1 and by["first flights"].turns >= 1
     # the hits are sent in turns (step 8.4): a view or a box of it a turn
     assert by["first hit"].turns > 5 and by["hit"].turns > 5 and st.hitting is None
     assert not by["first hit"].whole and not by["hit"].whole
@@ -86,7 +86,8 @@ def test_the_first_minute_hit_skips_the_first_massing(monkeypatch):
     assert st.first_mass is None
     assert all(by[name].turns == 0 for name, _ in trial.FIRST_MASS_STEPS)
     assert by["first mass: ends"].turns == 0 and by["first hit"].turns > 1
-    assert by["first flights"].turns == 1           # (the hit was sent to its end)
+    assert by["first flights"].turns >= 1           # (the hit was sent to its end)
+    assert st.hitting is None and st.flying is None
 
 
 def test_the_loops_alone_run_the_same_steps(monkeypatch):
@@ -117,6 +118,43 @@ def test_a_part_with_no_job_due_is_an_error_not_a_loop_for_ever(monkeypatch):
     m = trial.load_map()
     with pytest.raises(RuntimeError, match="no job of Russia's is due"):
         trial.run(FakeGame(m), m)
+
+
+# ------------------------------------------------------------ step 8.4
+def test_work_in_turns_is_the_same_work_whole():
+    """trial.hit, sweep_mass, sweep_screen, dogfight and flights_after are
+    their steps run without a stop; a job gives the steps a turn at a
+    time; a function without steps (one that only runs whole, or one a
+    test has put in another's place) is one turn."""
+    for name in ("hit", "sweep_mass", "sweep_screen", "dogfight", "flights_after"):
+        fn = getattr(trial, name)
+        assert fn.steps is getattr(trial, name + "_steps")
+    done = []
+
+    def steps(n):
+        for k in range(n):
+            done.append(k)
+            yield "between"
+        return n * 10
+
+    def work(n):
+        return trial.whole(steps(n))
+    work.steps = steps
+    assert work(3) == 30 and done == [0, 1, 2]
+    del done[:]
+    turns = trial.in_turns(work, 2)
+    assert trial.one_turn(turns) == (False, None) and done == [0]
+    assert trial.one_turn(turns) == (False, None) and done == [0, 1]
+    assert trial.one_turn(turns) == (True, 20)
+    # no steps: whole, in one turn
+    del done[:]
+    assert trial.one_turn(trial.in_turns(lambda n: work(n) + 1, 3)) == (True, 31)
+    assert done == [0, 1, 2]
+    # a job's turn: the steps held on the state between two turns
+    c = types.SimpleNamespace(st=trial.State())
+    assert russia_jobs._turn(c, "hitting", lambda: trial.in_turns(work, 1)) == (False, None)
+    assert c.st.hitting is not None
+    assert russia_jobs._turn(c, "hitting", None) == (True, 10) and c.st.hitting is None
 
 
 # ------------------------------------------------------------ step 8.3

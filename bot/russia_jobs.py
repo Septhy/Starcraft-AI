@@ -107,18 +107,25 @@ def _first_mass_ends(c):
     c.st.part = FIRST_HIT
 
 
+def _turn(c, held, begin):
+    """One turn of work that runs in turns (trial.in_turns): its steps
+    are held on the state under `held` between two turns; `begin()`
+    gives the steps of a new one. Returns (True, what the work returns)
+    at its end, else (False, None)."""
+    st = c.st
+    if getattr(st, held) is None:
+        setattr(st, held, begin())
+    done, out = trial.one_turn(getattr(st, held))
+    if done:
+        setattr(st, held, None)
+    return done, out
+
+
 def _hit_turn(c, begin):
     """One turn of the hit being sent (trial.hit's steps: a view or a box
-    of it, a look of its dogfight); `begin()` gives the steps of a new
-    one. Returns (True, its orders) at the hit's end, else (False,
-    None)."""
-    st = c.st
-    if st.hitting is None:
-        st.hitting = begin()
-    done, orders = trial.one_turn(st.hitting)
-    if done:
-        st.hitting = None
-    return done, orders
+    of it, a look of its dogfight). Returns (True, its orders) at the
+    hit's end."""
+    return _turn(c, "hitting", begin)
 
 
 def _first_hit(c):
@@ -144,8 +151,10 @@ def _first_hit(c):
 
 
 def _first_flights(c):
-    trial.flights_after(c.io, c.mapdata, c.st, 1, c.watch)
-    c.st.part = MASS_BEGINS
+    done, _ = _turn(c, "flying", lambda: trial.in_turns(
+        trial.flights_after, c.io, c.mapdata, c.st, 1, c.watch))
+    if done:
+        c.st.part = MASS_BEGINS
 
 
 # ------------------------------------------------------------ mass and hit
@@ -186,10 +195,19 @@ def _hit(c):
     st.part = FLIGHTS
 
 
+def _flights_steps(c):
+    """The buildings whose turn comes with this hit's number, then those
+    for its target."""
+    yield from trial.in_turns(trial.flights_after, c.io, c.mapdata, c.st,
+                              len(c.result["hits"]), c.watch)
+    yield from trial.in_turns(trial.flights_after, c.io, c.mapdata, c.st,
+                              c.target, c.watch)
+
+
 def _flights(c):
-    trial.flights_after(c.io, c.mapdata, c.st, len(c.result["hits"]), c.watch)
-    trial.flights_after(c.io, c.mapdata, c.st, c.target, c.watch)
-    c.st.part = HIT_TAX
+    done, _ = _turn(c, "flying", lambda: _flights_steps(c))
+    if done:
+        c.st.part = HIT_TAX
 
 
 def _hit_tax(c):
@@ -492,7 +510,7 @@ def russia_jobs(io, st):
         J("first mass: ends", _first_mass_ends, whole=True,
           applies=lambda c: c.st.part == FIRST_MASS and c.st.first_mass.left is not None),
         J("first hit", _first_hit, applies=in_part(FIRST_HIT)),
-        J("first flights", _first_flights, applies=in_part(FIRST_FLIGHTS), whole=True),
+        J("first flights", _first_flights, applies=in_part(FIRST_FLIGHTS)),
         J("the massing begins", _mass_begins, applies=in_part(MASS_BEGINS), whole=True),
     ]
     loop += [J(name, step, applies=massing, whole=name in WHOLE_STEPS)
@@ -501,7 +519,7 @@ def russia_jobs(io, st):
         J("the massing ends", _mass_ends, whole=True,
           applies=lambda c: c.st.part == MASS and c.st.massing.left is not None),
         J("hit", _hit, applies=in_part(HIT)),
-        J("flights", _flights, applies=in_part(FLIGHTS), whole=True),
+        J("flights", _flights, applies=in_part(FLIGHTS)),
         J("tax with the hit", _hit_tax, applies=in_part(HIT_TAX), whole=True),
         J("last looks", _last_looks, applies=in_part(LAST_LOOKS), whole=True),
     ]
