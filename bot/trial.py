@@ -289,6 +289,8 @@ class State:
         self.blind, self.over = 0, False   # looks without a minimap; game ended
         self.massing = None        # the massing going on (Massing), its steps' own state
         self.first_mass = None     # the first massing (FirstMass), the same
+        self.part = None           # the part of the script the game is in (bot/russia_jobs.py)
+        self.jobs = None           # the script's jobs and their chooser (bot/jobs.py)
         self.reached = set()       # targets our troops have stood on
         self.supply_seen = None    # (supply, when) last read off the screen
         self.home_axis0 = 0        # Axis pixels inside Russia at the start
@@ -8458,7 +8460,6 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         situations=board_situations(st), round_of=round_timer,
         schedule=timetable.load(), **board_circles(mapdata))
     st.start_px = watch.units(first)
-    since = lambda: f"{io.now() - t0:.0f} s"
     result = {"trained": 0, "gathered": 0, "hits": []}
     try:
         # the chat is looked at by a thread of its own from here on (the
@@ -8466,71 +8467,13 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         if ears is not None and ears.watch(st.clock.time):
             raw.log("the chat is watched by itself, a look every "
                     f"{ears.watch_every} s")
-        opening(raw, st)                    # name, and allied chat, first
-        # infantry weapons and armor in the first seconds, as the best
-        # players do in every replay (the next level follows by itself)
-        st.upgrade_wanted = {name for name, _ in UPGRADES}
-        upgrade_step(io, mapdata, st)
-        key_moscow_ha(io, st)               # then at once the gun on 9, 0, 8
-        consult(io, watch, mapdata, st)     # the general's say on the opening
-        build_fleet(io, mapdata, st)        # before anything moves
-        send_scout(io, mapdata, st)
-        result["trained"] = train_everywhere(io, mapdata, st,
-                                             check_supply=False)
-        io.log(f"  ({since()} since start)")
-        import random
-        rush = random.random() < RUSH_ODDS
-        if rush:
-            # the first-minute variant of the first hit (the owner: about
-            # 2 games in 15): no massing first, the starting army goes
-            # straight in and the allies are told at once
-            target = st.opening_target or TARGETS[0]
-            io.log(f"first hit: the first-minute variant, at {target} "
-                   f"(about 2 games in 15)")
-            announce(f"gone {team_rules.front_of(target)}")
-        result["gathered"] = first_orders(io, watch, mapdata, st, t0,
-                                          rush=target if rush else None)
-        io.log(f"  ({since()} since start)")
-        if not rush:
-            wait_for_mass(io, watch, mapdata, st, t0, WAVE_EARLIEST,
-                          WAVE_LATEST)
-        result["hit_at"] = round(io.now() - t0)
-        target = st.chosen_target or st.opening_target or TARGETS[0]
-        if st.opening_target and not st.chosen_target:
-            io.log(f"first target {target} (the general's choice)")
-        hits = result["hits"]
-        st.hit_wanted = False
-        hits.append(hit(io, watch, mapdata, st, target,
-                        sweeps=FIRST_HIT_SWEEPS))
-        st.sent_at.append(target)
-        io.log(f"  first hit sent by {since()}; {st.boxes} boxes, "
-               f"{st.empty} empty")
-        flights_after(io, mapdata, st, 1, watch)
-        while io.now() - t0 < TRIAL_SECONDS:
-            massed, went = build_big_mass(io, watch, mapdata, st, t0,
-                                          st.battle, general)
-            if st.over or not went:
-                if not went and not st.over:
-                    io.log(f"about {massed} men, not sent: time is up")
-                break
-            target = st.chosen_target or choose_target(io, watch, st,
-                                                       mapdata, st.battle)
-            close_battle(st, mapdata)
-            st.hit_wanted = False
-            hits.append(hit(io, watch, mapdata, st, target, use_keys=False))
-            st.sent_at.append(target)
-            flights_after(io, mapdata, st, len(hits), watch)
-            flights_after(io, mapdata, st, target, watch)
-            tax_with_hit(io, watch, mapdata, st, target,
-                         io.shot("watch", keep=False))
-            game = st.clock.time() if st.clock else io.now() - t0
-            io.log(f"  ({since()} since start; round countdown about "
-                   f"{round_timer(game)}, tax in about "
-                   f"{until_tax(game):.0f} s)")
-        for name in ("Berlin 1000", "Warsaw 200", "Romania 300", "Factory 7"):
-            w = place(mapdata, name)
-            look_at(io, w["x"], w["y"], wait=0.5)
-            io.shot("at-" + name.split()[0])
+        # the script itself, its steps as jobs under the chooser
+        # (docs/adaptive-plan.md, step 8.2: bot/russia_jobs.py; a pure
+        # move, every step as it was and in the script's order)
+        from bot import russia_jobs
+        c = script_ctx(io, watch, mapdata, st, t0, general)
+        c.raw, c.result, c.announce = raw, result, announce
+        russia_jobs.play(c)
     finally:
         # whether it finished or was stopped: the general's lessons
         if general:
@@ -8550,6 +8493,8 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
             air_report(io, st)
         if st.board is not None:
             io.log(st.board.summary())
+        if st.jobs is not None:
+            io.log(st.jobs.summary())
     result.update({"targets": st.sent_at,
                    "units_per_box": round(st.selected / max(st.selections, 1), 1),
                    "keys": "".join(st.ground_keys + st.air_keys),
