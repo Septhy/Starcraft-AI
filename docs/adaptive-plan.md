@@ -1152,7 +1152,8 @@ play is the same until the stage that says otherwise.
    written down only. Checked: the pins the same; each sign forced in
    a simulated game says its line; the signs run over the recordings
    of the trials held, where each should speak (hit 1 of trial 48 lost
-   early; Munich) and nowhere else.
+   early; Munich) and nowhere else. *Built 12 December 2026 (below);
+   the signs spoke where they should and, two of them, elsewhere too.*
 4. **8.4 The hit and the dogfight in turns, nobody cutting in.** The
    resumed steps, a cut point between views and between boxes. Still
    a pure move: the pins the same.
@@ -1270,6 +1271,138 @@ tests.test_russia_pins --write` writes them again).
   four settings now has its own name (`SCOUT_SPOT_WAIT` 3 s,
   `SCOUT_WAIT` 3 s; `SPREAD_SKIP` 4 pixels, `SPREAD_GAP` 4 tiles), with
   the values that were in force; nothing in the play changed.
+
+**Stage 8.3 as built (12 December 2026).** Russia's jobs know done and
+failed where the script's state can tell, and Russia has a table of
+answers, `data/answers_russia.json`, read with the signs in
+`bot/russia_jobs.py`. Every row is a proposal and is written down
+only: when its sign comes the log says so under "jobs:", and nothing
+in the play changes. Not played live.
+
+- **The jobs' own tests** read the script's state only (no key, click
+  or picture). *Done:* only the upgrades ("all upgrades completed":
+  their step does nothing more then). A done test stops its job, and
+  for no other job is it sure that the step would do nothing more, so
+  no other has one. *Failed* (thirteen jobs): opening chat (the
+  Messaging window not set to allies), the gun's keys (the gun on no
+  key), fleet keys (no Scout on a key), first marines (started at
+  fewer than half the barracks), first orders (no group ordered),
+  first hit and hit (no group sent), upgrades (given up after three
+  tries), idle groups (a body not moved after three orders), air
+  upkeep (no Scout left on the keys), fight (the last hit sent judged
+  lost), tax (the SCV's tries, below; a building not landed after
+  four tries), the general (it cannot answer any more).
+- **No test, and why.** Scout: what would show it (the map's gift in
+  the Middle East) comes later than its turn. Marines: none started is
+  right at full supply and while the air is out. The mass counted and
+  the gate: "not growing" cannot be told from a mass just sent. The
+  rest (new Scouts, ally's air, mass moved, front, choke, Balkans,
+  recall, defend home, the battle judged, tax orders, the next hit,
+  keys line, Middle East, the first massing's steps, flights, last
+  looks) leave nothing in the state that says failed; the allies'
+  orders say theirs in chat already.
+- **A failure is said once.** With nothing acting, the chooser writes a
+  job's failure in the log once a game and the job goes on; a step of
+  the opening that failed ends "failed" where it ended "done" (it
+  would not run again either way). The table's situations are said
+  each time they come, and "over" when they go.
+- **The signs** (words while the situation stands): the board's four
+  alarms as the board believes them (two hits lost in a row at one
+  front; the enemy at the massing place; no money; the fleet down to a
+  few); *the hit is lost early*: a hit is out, the board has our men
+  falling fast at a place forward of the massing place (forward as
+  the script itself tells it), and the hit's own verdict does not say
+  "losing" yet; *his fighters gather where the army is going*: a hit
+  is out, and the board has seen 8 or more of his fighters within 30 s
+  at a forward place, or the map's schedule gives a side we fight 8 or
+  more there (from 30 s before to 60 s after); *the tax's SCV not
+  started on three tries*: three tries one after another that started
+  none. Every number is a proposal.
+- **The table** has eight rows: those seven and the catch-all
+  ("nothing listed fits", for the thirteen jobs with a failed test).
+  Each says in words what its answer is to be ("would"); "answer"
+  holds only what the jobs can be told today (no upgrades while there
+  is no money; a line to the allies for the SCV and for the
+  catch-all), and none of it is given. Two rows of the list above are
+  not in it, because the script does them itself since 11 December
+  2026: his aircraft over our army with the trade ours (the fleet
+  fights them there), and the fleet's move to its waiting spot when a
+  dogfight has ended.
+- **What changed outside `bot/russia_jobs.py`:** `bot/trial.py` counts
+  the SCV's tries that started none (`scv_fails`), nothing else.
+  `bot/jobs.py` and the pin test are as they were (the answers' lines
+  are "jobs:" lines, which the pins leave free already). The board's
+  line is left alone: the jobs' facts are not on it yet.
+- **When the signs are read:** between two turns of the jobs, so not
+  while a hit is being sent (20 to 85 s, whole until 8.4).
+- **The signs over the trials held (40 to 48: 28 hits, 17 given up by
+  the play, none that reached its target).** The two that read the
+  board's losses and sightings were run over the bench's traces of
+  the recordings; the two alarms that read the minimap and the money
+  were replayed with the bench's own code; the rest were read from
+  the trials' logs.
+  - *The hit is lost early* would have spoken in 26 of the 28 hits,
+    mostly within seconds of the hit being sent (98 times in all: it
+    comes and goes). Every one of the 17 hits the play gave up had it
+    first, 38 to 228 s sooner (half of them 100 s or more; hit 1 of
+    trial 48 by 82 s). But it spoke as well in 9 hits the play never
+    gave up. Each time men were dying (the supply fell); it does not
+    tell a hit that is lost from one that is not, since in these
+    trials men fell fast in nearly every hit. Asking for a body of 60
+    minimap pixels or more changes little (23 hits). 46 more fallings
+    forward could not have been read: no hit out, a hit being sent, or
+    given up already.
+  - *His fighters gather* would have spoken 17 times. Seen by the
+    board: twice, both in trial 48 by Munich (11 and 14 fighters), and
+    both times Scouts were lost within two minutes. From the map: 15
+    times, at the same clock times in every trial with a hit out (8 by
+    the German fleet at 6:51, 12 by Berlin at 9:36 and 12:58); Scouts
+    were lost within two minutes after 9 of them, which is no more
+    than chance (lines of Scouts lost are frequent). With 6 fighters
+    for "many" the board's half speaks 5 times in three trials, 4 of
+    them before losses.
+  - *Two hits lost in a row at one front:* 4 times (trials 40, 42, 45,
+    48), each true by the play's own verdicts; three came in the last
+    two minutes of the trial. In trial 40 a third hit followed, to the
+    same front.
+  - *The fleet down to a few:* 7 times in five trials by the keys'
+    counts in the logs (trial 47's and 48's own boards said it 4 and 2
+    times), each a true count.
+  - *The tax's SCV:* once (trial 48, its third try at 17:04); true.
+  - *The enemy at the massing place:* never, and the play's own recall
+    for it never ran either.
+  - *No money:* never. In five trials the minerals stood at 0 to 25
+    for two minutes and more between two taxes (145 s at the longest),
+    but the board's rule asks for a whole round (205 s), and a tax
+    that is paid always breaks that.
+  - *The jobs' failures:* the opening chat's would have been said in 8
+    of the 9 trials (the log's own "could not be set to allies"), a
+    body not moved in five, an upgrade given up in none.
+- **Checked.** The seven pins are the same event for event. Each sign
+  is forced and says its line (`tests/test_russia_jobs.py`): the raid
+  on the massing place and the SCV in a whole pretend game; the
+  others at a desk, with a real board shown pictures and the
+  chooser's own look, because the pretend game draws no money, no
+  clock, no supply and no enemy on the game screen, and drawing them
+  would need a hook in `bot/trial.py`. With the table and with none
+  the play is the same, input for input. The suite passes (951, ten
+  of them new). The bench over the 35 recordings against d1fa655: 0
+  changed.
+- **For the owner.** As it stands, "the hit is lost early" cannot
+  carry an answer: it would hold back the mass in nearly every hit.
+  It needs a sharper rule (a share of the hit's own men, sooner than
+  the play's 30 %) or to be left out. The map's half of "his fighters
+  gather" names a time of the game, not a place the army is at.
+- **What stage 8.4 needs.** `trial.hit` (its boxes view by view) and
+  `trial.dogfight` cut into resumed steps as the massings were, their
+  locals in objects on the state, so that the job "hit" takes a turn
+  for a view or a box and the signs are read between them (the 46
+  fallings above); a cut point between views and between boxes, with
+  nobody cutting in; `flights_after` and `tax_with_hit` as steps. The
+  pins cover the plain hit, the keys version, the Balkan hit, the
+  first-minute hit and the dogfight inside the hit. Two tests read
+  the source text of `trial.hit` and `trial.dogfight`
+  (`tests/test_fleet.py`) and will read the steps instead.
 
 ## Phase 4b: teamwork
 
@@ -1549,8 +1682,9 @@ Each step ends with a test game.
    own units. Needs the owner's rule on air and ground taking turns
    changed. *The owner changed half of it on 11 December 2026; the
    stages are in phase 4, "Step 8: the order of the work"; the first
-   two (Russia's play pinned; its script on the jobs, a pure move)
-   are built, neither played live.*
+   three (Russia's play pinned; its script on the jobs, a pure move;
+   done, failed and a table of answers written down only) are built,
+   none played live.*
 9. **Reading everything that shoots up**: enemy fighters, Goliaths,
    turrets and bunkers that still stand. Independent of the rest: it
    starts whenever the owner sends a short recording with each on

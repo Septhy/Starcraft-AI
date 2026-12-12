@@ -281,6 +281,9 @@ class State:
         self.box_px = None         # minimap pixels that make a box of twelve
         self.depots = {}           # tax city -> the SCV-and-depot job for it
         self.depot_tries = {}
+        self.scv_fails = []        # (when, tax city) of each try at an SCV for the
+                                   # tax that did not start one, since the last
+                                   # that did (read by bot/russia_jobs.py's sign)
         self.tax_tries = {}        # tax city -> buildings sent there so far
         self.guards = {}           # tax city -> when a detachment was sent
         self.last_tax = -1e9       # when the tax cities were last looked at
@@ -3046,9 +3049,11 @@ def depot_at(io, watch, mapdata, st, name, ours, cc_tile=None,
                 b = c
                 break
         if b is None:
+            st.scv_fails.append((now, name))
             io.log(f"tax: the command centre for {name}'s SCV was not found")
             return 0
         if not start_scv(io):
+            st.scv_fails.append((now, name))
             io.shot("no-scv")
             io.log(f"tax: the command centre did not start an SCV for {name} "
                    f"(picture 'no-scv')")
@@ -3069,6 +3074,7 @@ def depot_at(io, watch, mapdata, st, name, ours, cc_tile=None,
         st.depots[name] = {"stage": "training", "due": now + SCV_TRAIN + 2,
                            "wait": (wx, wy), "look": (b["x"], b["y"]),
                            "walk": walk, "looks": 0}
+        st.scv_fails = []               # (one started: the tries before are forgotten)
         io.log(f"tax: no factory or starport left: an SCV is being made for "
                f"a depot at {name}; it is ordered there once it is out")
         return 1

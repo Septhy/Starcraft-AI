@@ -3,10 +3,14 @@ step 8, stage 8.2).
 
 A pure move: every job's turn is the step of bot/trial.py's script as
 it was, in the script's order, and nothing in the play changes (the
-pins of tests/test_russia_pins.py are the same, event for event). No
-job has a test of its own yet for done or failed, and there is no table
-of answers: those are stage 8.3. The hit, the flights and, inside the
-hit, the dogfight still run whole.
+pins of tests/test_russia_pins.py are the same, event for event). The
+hit, the flights and, inside the hit, the dogfight still run whole.
+
+Stage 8.3: the jobs that can tell have a test of their own for done or
+failed, and the table of answers (data/answers_russia.json) is read
+with the signs below. Every row of it is written down only: when its
+sign comes the log says so, and nothing in the play changes. The tests
+and the signs read the script's state and the board, never the screen.
 
 The script has parts, one after another, where Norway's opening was one
 loop: the opening's eight steps once (the prologue), the first massing,
@@ -23,9 +27,12 @@ only their names as jobs, their order and the parts.
 """
 import random
 
+from bot import board as situation
 from bot import jobs as job_rules
+from bot import schedule
 from bot import team as team_rules
 from bot import trial
+from eyes import live
 
 # the parts of the script, in the order they come
 (OPENING, FIRST_MASS, FIRST_HIT, FIRST_FLIGHTS, MASS_BEGINS, MASS, HIT,
@@ -177,6 +184,243 @@ def _last_looks(c):
     c.st.part = OVER
 
 
+# ------------------------------------------------------------ done and failed
+# What a job's own test says, from the script's state: words when it is
+# done or has failed, else None. A done test stops its job, so only the
+# upgrades have one (their step does nothing more once both are at 3);
+# a failed test is written in the log and the job goes on as the script
+# has it (the table is written down only).
+def _result(c):
+    return getattr(c, "result", None) or {}
+
+
+def _chat_failed(c):
+    if not c.st.allied_chat:
+        return "the Messaging window was not set to allies"
+
+
+def _gun_failed(c):
+    if not c.st.ha_keys:
+        return "the Heavy Artillery at Moscow is on no key"
+
+
+def _fleet_failed(c):
+    if not sum(e["scouts"] for e in c.st.fleet):
+        return "no Scout is on a fleet key"
+
+
+def _first_marines_failed(c):
+    n, of = _result(c).get("trained"), len(trial.barracks_of(c.mapdata))
+    if n is not None and 2 * n < of:
+        return f"marines started at {n} of {of} barracks"
+
+
+def _first_orders_failed(c):
+    if _result(c).get("gathered") == 0:
+        return "no group of the starting army was ordered"
+
+
+def _upgrades_done(c):
+    if c.st.upgrades_done:
+        return "all upgrades completed"
+
+
+def _upgrades_failed(c):
+    out = [name for name, _ in trial.UPGRADES
+           if c.st.upgrade_fails.get(name, 0) >= trial.UPGRADE_FAILS]
+    if out:
+        return (f"infantry {' and '.join(out)} given up after "
+                f"{trial.UPGRADE_FAILS} tries")
+
+
+def _idle_failed(c):
+    now = c.io.now()
+    stuck = [k for k, at in c.st.idle_stuck.items() if now - at <= trial.STUCK_FORGET]
+    if stuck:
+        return (f"{len(stuck)} bodies of men have not moved after "
+                f"{trial.STUCK_AFTER} orders")
+
+
+def _air_failed(c):
+    a = c.st.air
+    if a is not None and a.counts and a.counts[-1][1] == 0:
+        most = max(n for _, n in a.counts)
+        if most:
+            return f"no Scout left on the fleet keys (there were {most})"
+
+
+def _fight_failed(c):
+    st = c.st
+    if st.lost_hits and st.lost_hits[-1][0] == len(st.sent_at):
+        n, target = st.lost_hits[-1]
+        return f"hit {n} at {target} judged lost"
+
+
+def _tax_failed(c):
+    st = c.st
+    words = scv_not_started(c)
+    if words:
+        return words
+    stuck = sorted(name for name, tries in st.land_tried.items()
+                   if tries >= trial.LAND_TRIES and not st.landed.get(name))
+    if stuck:
+        return (f"the building for {' and '.join(stuck)} has not landed after "
+                f"{trial.LAND_TRIES} tries")
+
+
+def _general_failed(c):
+    if c.general is not None and c.general.dead():
+        return "the general cannot answer any more"
+
+
+def _first_hit_failed(c):
+    hits = _result(c).get("hits")
+    if hits and not hits[0]:
+        return "hit 1: no group was sent"
+
+
+def _hit_failed(c):
+    hits = _result(c).get("hits")
+    if hits and len(hits) > 1 and not hits[-1]:
+        return f"hit {len(hits)}: no group was sent"
+
+
+# the jobs' own tests, by name: (done, failed)
+TESTS = {
+    "opening chat": (None, _chat_failed),
+    "the gun's keys": (None, _gun_failed),
+    "fleet keys": (None, _fleet_failed),
+    "first marines": (None, _first_marines_failed),
+    "first orders": (None, _first_orders_failed),
+    "first hit": (None, _first_hit_failed),
+    "air upkeep": (None, _air_failed),
+    "idle groups": (None, _idle_failed),
+    "fight": (None, _fight_failed),
+    "tax": (None, _tax_failed),
+    "upgrades": (_upgrades_done, _upgrades_failed),
+    "the general": (None, _general_failed),
+    "hit": (None, _hit_failed),
+}
+
+
+# ------------------------------------------------------------ the signs
+# The signs of the table of answers (data/answers_russia.json): words
+# when the situation stands, else None. Every number here is a proposal
+# until the owner confirms it.
+FIGHTERS_MANY = 8              # his fighters at one place: they gather there
+FIGHTERS_FRESH = 30.0          # seconds a sighting of them counts
+FIGHTERS_STAY = 60.0           # seconds after the map gave them that it counts
+FIGHTER_NAMES = ("Fighter", "Messerschmitt", "Spitfire")    # in the map's schedule
+SCV_TRIES = 3                  # tries at the tax's SCV that started none
+
+
+def alarm(name):
+    """A situation the board names already (trial.board_situations): it
+    stands while the board believes it (two looks in a row)."""
+    def sign(c):
+        b = c.st.board
+        fact = b.alarms.get(name) if b is not None else None
+        return (fact.value or None) if fact is not None else None
+    return sign
+
+
+def forward(c, x, y):
+    """Whether a point of the map is forward of the massing place, as the
+    script itself tells forward from home (trial.forward_units: not at
+    home, not at the mass, not the Middle East)."""
+    known = c.__dict__.setdefault("_forward", {})
+    key = (x, y, trial.MASS)
+    if key not in known:
+        known[key] = bool(trial.forward_units({live.to_drawn(x, y)}, c.mapdata))
+    return known[key]
+
+
+def forward_place(c, name):
+    p = next((p for p in c.mapdata["places"] if p["name"] == name), None)
+    return p is not None and forward(c, p["x"], p["y"])
+
+
+def hit_lost_early(c):
+    """The board has our men falling fast at a place forward of the mass
+    while a hit is out, and the hit's own verdict does not say "losing"
+    yet (trial 48: the board named hit 1's losses 82 s before the play
+    gave it up)."""
+    st, b = c.st, c.st.board
+    battle = st.battle
+    if b is None or battle is None or battle.retreated or battle.arrived:
+        return None
+    where = [name for name, fact in sorted(b.losing.items())
+             if fact.value and forward_place(c, name)]
+    if not where:
+        return None
+    kind = battle.verdict()[0]
+    if kind == "losing":
+        return None                     # (the play has it: the fight breaks it off)
+    return (f"our men by {' and '.join(situation._plain(n) for n in where)} are "
+            f"falling fast, {c.io.now() - battle.sent_at:.0f} s after the hit at "
+            f"{battle.target} began; the hit's own verdict is still \"{kind}\"")
+
+
+def _fighters_seen(c, b):
+    now = c.io.now()
+    for name, (when, reading) in sorted(b.seen.items()):
+        if now - when <= FIGHTERS_FRESH and reading.fighters >= FIGHTERS_MANY \
+                and forward_place(c, name):
+            return f"{reading.fighters} of his fighters in view by {situation._plain(name)}"
+    return None
+
+
+def _fighters_due(c, b):
+    plan, clock = b.plan, b.clock
+    if plan is None or clock is None:
+        return None
+    for e in plan.entries:
+        if e["rounds"] or e["at"] is None or e["side"] not in trial.HOSTILE:
+            continue
+        n = sum(k for k, kind in e["units"] if any(f in kind for f in FIGHTER_NAMES))
+        if n < FIGHTERS_MANY:
+            continue
+        due = schedule.clock_of(e["at"])
+        if not -FIGHTERS_STAY <= due - clock <= schedule.AHEAD or \
+                not forward(c, *e["xy"]) or plan.judge(b, e)[0] is False:
+            continue
+        return f"the map gives {plan.words(b, e)} at {schedule.mmss(due)}"
+    return None
+
+
+def fighters_gather(c):
+    """With a hit out: the board has seen many of his fighters at a place
+    forward of the mass, or the map's schedule gives him many there now
+    (trial 48: 11 seen by Munich, and most of the fleet lost there)."""
+    st, b = c.st, c.st.board
+    battle = st.battle
+    if b is None or battle is None or battle.retreated:
+        return None
+    return _fighters_seen(c, b) or _fighters_due(c, b)
+
+
+def scv_not_started(c):
+    """The tries at an SCV for the tax that started none, one after
+    another (the command centre not found, or no SCV begun)."""
+    fails = c.st.scv_fails
+    if len(fails) >= SCV_TRIES:
+        return (f"{len(fails)} tries at an SCV for the tax have started none "
+                f"(the last for {fails[-1][1]})")
+    return None
+
+
+SIGNS = {
+    "two_hits_lost": alarm("two hits lost in a row at one front"),
+    "enemy_at_mass": alarm("the enemy at the massing place"),
+    "no_money": alarm("no money"),
+    "fleet_few": alarm("the fleet is down to a few"),
+    "hit_lost_early": hit_lost_early,
+    "fighters_gather": fighters_gather,
+    "scv_not_started": scv_not_started,
+}
+ANSWERS = "answers_russia.json"       # the table of answers, in data/
+
+
 def in_part(part):
     return lambda c: c.st.part == part
 
@@ -200,8 +444,11 @@ def russia_jobs(io, st):
     """Russia's jobs in the script's order: the opening's eight steps
     (each once, whole), then, pass after pass, the first massing's steps,
     the first hit, and the massing's steps with the hit that follows
-    them. Each is due by the part the game is in."""
-    J = job_rules.Job
+    them. Each is due by the part the game is in. With the game's io,
+    the table of answers is read (every row of it written down only)."""
+    def J(name, turn, **kw):
+        done, failed = TESTS.get(name, (None, None))
+        return job_rules.Job(name, turn, done=done, failed=failed, **kw)
     prologue = [
         J("opening chat", _chat, once=True, whole=True),
         J("first upgrades", _upgrades, once=True, whole=True),
@@ -231,7 +478,13 @@ def russia_jobs(io, st):
         J("tax with the hit", _hit_tax, applies=in_part(HIT_TAX), whole=True),
         J("last looks", _last_looks, applies=in_part(LAST_LOOKS), whole=True),
     ]
-    return job_rules.Jobs(io, loop, prologue=prologue)
+    names = [j.name for j in prologue + loop]
+    answers = None
+    if io is not None:
+        answers = job_rules.Answers.load(
+            live.data_path(ANSWERS), SIGNS, names, {},
+            lambda text: trial.say(io, st, text, force=True), log=io.log)
+    return job_rules.Jobs(io, loop, prologue=prologue, answers=answers)
 
 
 def play(c):
