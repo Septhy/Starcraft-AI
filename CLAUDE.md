@@ -19,9 +19,12 @@ change, with the map's schedule of reinforcements on it
 runs as jobs under a chooser (`bot/jobs.py`). Its table of answers
 (`data/answers_norway.json`, every row a proposal until the owner
 confirms it) reads the board and changes the plan when a situation
-comes. Russia's play does not read the board yet. A new faction is
-built on the board, the jobs and the chooser (`docs/adaptive-plan.md`,
-phase 3).
+comes. Russia's script runs as jobs under the same chooser
+(`bot/russia_jobs.py`); its table of answers
+(`data/answers_russia.json`, every row a proposal) is written down
+only: the log says when a situation comes, and Russia's play is
+unchanged and does not act on the board yet. A new faction is built on
+the board, the jobs and the chooser (`docs/adaptive-plan.md`, phase 3).
 
 Notes, tests and commit messages carry no player names, and recordings
 of games are not committed (the owner's earlier rule).
