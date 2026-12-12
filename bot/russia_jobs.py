@@ -29,7 +29,6 @@ import random
 
 from bot import board as situation
 from bot import jobs as job_rules
-from bot import schedule
 from bot import team as team_rules
 from bot import trial
 from eyes import live
@@ -389,8 +388,6 @@ TESTS = {
 # until the owner confirms it.
 FIGHTERS_MANY = 8              # his fighters at one place: they gather there
 FIGHTERS_FRESH = 30.0          # seconds a sighting of them counts
-FIGHTERS_STAY = 60.0           # seconds after the map gave them that it counts
-FIGHTER_NAMES = ("Fighter", "Messerschmitt", "Spitfire")    # in the map's schedule
 SCV_TRIES = 3                  # tries at the tax's SCV that started none
 
 
@@ -429,33 +426,17 @@ def _fighters_seen(c, b):
     return None
 
 
-def _fighters_due(c, b):
-    plan, clock = b.plan, b.clock
-    if plan is None or clock is None:
-        return None
-    for e in plan.entries:
-        if e["rounds"] or e["at"] is None or e["side"] not in trial.HOSTILE:
-            continue
-        n = sum(k for k, kind in e["units"] if any(f in kind for f in FIGHTER_NAMES))
-        if n < FIGHTERS_MANY:
-            continue
-        due = schedule.clock_of(e["at"])
-        if not -FIGHTERS_STAY <= due - clock <= schedule.AHEAD or \
-                not forward(c, *e["xy"]) or plan.judge(b, e)[0] is False:
-            continue
-        return f"the map gives {plan.words(b, e)} at {schedule.mmss(due)}"
-    return None
-
-
 def fighters_gather(c):
     """With a hit out: the board has seen many of his fighters at a place
-    forward of the mass, or the map's schedule gives him many there now
-    (trial 48: 11 seen by Munich, and most of the fleet lost there)."""
+    forward of the mass (trial 48: 11 seen by Munich, and most of the
+    fleet lost there). Only what is seen: the half that spoke by the
+    map's schedule named a time of the game, not a place the army was
+    at, and the owner had it dropped (12 December 2026)."""
     st, b = c.st, c.st.board
     battle = st.battle
     if b is None or battle is None or battle.retreated:
         return None
-    return _fighters_seen(c, b) or _fighters_due(c, b)
+    return _fighters_seen(c, b)
 
 
 def scv_not_started(c):

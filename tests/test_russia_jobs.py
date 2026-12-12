@@ -523,7 +523,9 @@ def test_his_fighters_seen_where_the_army_is_are_said(monkeypatch):
     assert russia_jobs.fighters_gather(d.c) is None
 
 
-def test_his_fighters_given_by_the_map_where_the_army_is_are_said():
+def test_his_fighters_given_by_the_map_alone_are_not_said():
+    """The owner (12 December 2026): the sign speaks only of fighters
+    seen, not of those the map's schedule gives at a time of the game."""
     name = "his fighters gather where the army is going"
     d = desk(schedule=schedule.load())
     berlin = [e for e in d.b.plan.entries
@@ -532,19 +534,9 @@ def test_his_fighters_given_by_the_map_where_the_army_is_are_said():
     due = schedule.clock_of(berlin[0]["at"])
     d.st.battle = trial.Battle("Berlin 1000", 0.0)
     pic = tb.screen(buildings=d.home)
-    tb.looks(d.b, pic, 0.0, clock=due - schedule.AHEAD - 5)
-    assert said(d, name) == []                      # not yet
-    tb.looks(d.b, pic, 10.0, clock=due - 20)
-    got = said(d, name)
-    assert len(got) == 1 and got[0].startswith(
-        f"situation '{name}' (a proposed answer): the map gives Germany: 12 German "
-        "Messerschmitt, 12 Veteran Infantry by Berlin at ") and got[0].endswith(NOT_ACTED)
-    tb.looks(d.b, pic, 20.0, clock=due + russia_jobs.FIGHTERS_STAY + 5)
-    d.jobs.check(d.c)
-    assert d.io.lines[-1] == f"jobs: situation '{name}' over"
-    # the round's four fighters at Berlin are not a gathering
-    assert all(sum(k for k, kind in e["units"] if "Messerschmitt" in kind) < russia_jobs.FIGHTERS_MANY
-               for e in d.b.plan.entries if e["rounds"] and e["side"] == 0)
+    for k, clock in enumerate((due - schedule.AHEAD - 5, due - 20, due, due + 30)):
+        tb.looks(d.b, pic, 10.0 * k, clock=clock)
+        assert said(d, name) == [] and russia_jobs.fighters_gather(d.c) is None
 
 
 def test_three_tries_at_the_tax_s_scv_that_start_none_are_counted_and_said(monkeypatch):

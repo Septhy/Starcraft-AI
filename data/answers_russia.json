@@ -55,7 +55,7 @@
    "act": false,
    "kind": "standing",
    "sign": "fighters_gather",
-   "known_by": "A hit is out, and either the board has seen 8 or more of his fighters within 30 s at a place forward of the massing place, or the map's schedule gives a side we fight 8 or more fighters at such a place (from 30 s before to 60 s after, its conditions not seen to fail).",
+   "known_by": "A hit is out, and the board has seen 8 or more of his fighters within 30 s at a place forward of the massing place. Only what is seen: not what the map's schedule gives (the owner, 12 December 2026). The 8 is a proposal.",
    "would": "The fleet is not steered there: it waits behind the army until the trade there is ours. The air is not a job yet (stage 8.5): the answer is words only.",
    "answer": []
   },
