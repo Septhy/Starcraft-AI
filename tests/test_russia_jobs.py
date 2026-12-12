@@ -308,6 +308,85 @@ def test_a_step_whose_job_has_ended_gives_up_its_steps(monkeypatch):
     assert any("front: ended with its steps half way" in l for l in io.lines)
 
 
+def test_the_air_says_when_it_would_have_been_due(monkeypatch):
+    """The air's own urgency, said only: at the end of a turn the log
+    says when the fleet, out, has had no order for AIR_FOLLOW_EVERY
+    seconds with nothing near, or for AIR_NEAR_EVERY with his units
+    near it (the fleet fighting, or the board's fresh sighting at the
+    place where it is); not while it is parked or with an ally; and not
+    more often than every AIR_DUE_SAID seconds unless the fleet has had
+    an order since."""
+    st = trial.State()
+    io = types.SimpleNamespace(t=100.0, lines=[])
+    io.now, io.log = (lambda: io.t), io.lines.append
+    jobs = st.jobs = russia_jobs.russia_jobs(None, st)
+    jobs.io = io
+    c = types.SimpleNamespace(st=st, io=io)
+    st.air_keys = ["9"]
+    a = trial.air_stats(io, st)
+    due = lambda name="front": russia_jobs.air_due(c, name)
+    io.t = 200.0
+    assert due() is None                                 # parked
+    trial.set_air_state(io, st, "with the army", target=(100 * 32, 60 * 32))
+    io.t = 200.0 + trial.AIR_FOLLOW_EVERY - 1
+    assert due() is None
+    io.t = 201.0 + trial.AIR_FOLLOW_EVERY
+    words = due()
+    assert words.startswith("air: due, 9 s since its last order (nothing near; "
+                            "at a cut point of front)")
+    assert io.lines[-1] == "jobs: " + words
+    assert due() is None                                 # (it would have had its turn)
+    io.t += trial.AIR_FOLLOW_EVERY
+    said = len(io.lines)
+    assert "17 s since its last order" in due("tax") and len(io.lines) == said   # too soon to say
+    io.t += trial.AIR_FOLLOW_EVERY
+    assert "a cut point of hit; a hit is being sent" in due("hit")
+    assert io.lines[-1].endswith("due 1 more times since this was last said")
+    # an order to the fleet: the clock starts afresh, and the next is said
+    a.order("move", io.t)
+    assert due() is None
+    io.t += trial.AIR_FOLLOW_EVERY
+    assert "8 s since its last order" in due() and "8 s since" in io.lines[-1]
+    # his units near: the fleet fighting, or the board's sighting where it is
+    trial.set_air_state(io, st, "fighting")
+    io.t += russia_jobs.AIR_NEAR_EVERY
+    assert "(the fleet is fighting; " in due()
+    trial.set_air_state(io, st, "with the army")
+    a.order("move", io.t)
+    place = "Warsaw 200"
+    st.board = types.SimpleNamespace(
+        regions=types.SimpleNamespace(at=lambda col, row: place),
+        seen={place: (io.t, types.SimpleNamespace(ships=0, fighters=3, tanks=0, men=0))})
+    io.t += russia_jobs.AIR_NEAR_EVERY
+    assert "(his units seen by Warsaw; " in due()
+    io.t += russia_jobs.AIR_NEAR_EVERY - 1
+    assert due() is None
+    io.t += russia_jobs.AIR_NEAR_FRESH               # the sighting is old: nothing near
+    a.order("move", io.t)
+    io.t += russia_jobs.AIR_NEAR_EVERY
+    assert due() is None
+    # with an ally ("@R bring air") the air has its own work
+    io.t += 60
+    st.fleet_task = object()
+    assert due() is None
+    st.fleet_task = None
+    assert "nothing near" in due()
+    text = jobs.air_due.summary()
+    assert text.startswith("air: due 7 times at a cut point (5 with nothing near, "
+                           "2 with his units near)") and "front 5" in text
+
+
+def test_the_air_due_lines_are_the_choosers_and_change_no_input(monkeypatch):
+    """In a pretend game the lines are there, under the chooser's "jobs:"
+    (which the pins leave free), with the summary at the end."""
+    result, lines, st = game(monkeypatch, 240)
+    said = [l for l in lines if l.startswith("jobs: air: due, ")]
+    assert said and all(" s since its last order (" in l for l in said)
+    assert sum(l.startswith("jobs: air: due ") for l in lines) == 1      # the summary
+    assert not [l for l in lines if l.startswith("air: due")]
+    assert pins.FREE_LINES == ("jobs:",)
+
+
 # ------------------------------------------------------------ step 8.3
 NOT_ACTED = " (written down, not acted on)"
 

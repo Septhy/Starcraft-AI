@@ -544,13 +544,111 @@ def in_order(name, due):
     return applies
 
 
+# ------------------------------------------------------------ the air's turns, said only
+# The air is to be a job of its own that says itself when it is next due
+# and takes its turn at the next cut point (docs/adaptive-plan.md, "How
+# the air gets its turns"). Until the owner has said how much the ground
+# may be slowed for it, nothing of that is done: here it is only reckoned
+# when the air would have taken a turn, and said in the log. A turn's end
+# is where another job could be given the hands: a cut point of steps
+# held, or a job's end. Both rates are proposals.
+AIR_NEAR_EVERY = 2.5           # seconds between the air's turns with his units
+                               # near the fleet (proposed: 2 to 3); with nothing
+                               # near, trial.AIR_FOLLOW_EVERY
+AIR_NEAR_FRESH = 15.0          # seconds a sighting of him by the fleet counts
+AIR_OUT = ("with the army", "with the hit", "fighting", "travelling")
+AIR_DUE_SAID = 10.0            # seconds between two "air: due" lines at least
+HIT_JOBS = ("first hit", "hit")     # while a hit is sent: no air turns yet (8.7)
+
+
+class AirDue:
+    """When the air would have taken a turn, had it had its own (the
+    chooser's note; nothing is done with it)."""
+
+    def __init__(self):
+        self.last = -1e9               # the turn it would last have had
+        self.said, self.unsaid = -1e9, 0
+        self.order_said = None         # the fleet's last order when that was said
+        self.turns = {}                # job -> [turns with nothing near, with him near]
+        self.waits = []                # seconds since the fleet's last order, at each
+
+    def summary(self):
+        far = sum(n for n, _ in self.turns.values())
+        near = sum(n for _, n in self.turns.values())
+        if not far + near:
+            return "air: never due at a cut point (the fleet was not out)"
+        waits = sorted(self.waits)
+        by = ", ".join(f"{name} {n + k}" for name, (n, k) in
+                       sorted(self.turns.items(), key=lambda kv: -sum(kv[1])))
+        return (f"air: due {far + near} times at a cut point ({far} with nothing "
+                f"near, {near} with his units near); the fleet had then waited "
+                f"{waits[len(waits) // 2]:.0f} s for an order in the middle, "
+                f"{waits[-1]:.0f} s at the longest; at a cut point of: {by}")
+
+
+def air_near(c):
+    """Words if his units are near the fleet, by what the script and the
+    board know already (no look is taken): the fleet is fighting, or the
+    board has lately seen him at the place where the fleet is."""
+    st, now = c.st, c.io.now()
+    a, b = st.air, st.board
+    if a.state == "fighting":
+        return "the fleet is fighting"
+    spot = a.seen[0] if a.seen and now - a.seen[1] <= AIR_NEAR_FRESH else a.target
+    if b is None or not spot or isinstance(spot, str):
+        return None
+    place = b.regions.at(*live.to_drawn(*spot)) or "open country"
+    when, reading = b.seen.get(place, (None, None))
+    if when is not None and now - when <= AIR_NEAR_FRESH and (
+            reading.ships or reading.fighters or reading.tanks or reading.men):
+        return f"his units seen by {situation._plain(place)}"
+    return None
+
+
+def air_due(c, name):
+    """At the end of a turn of the job `name`: whether the air would
+    have taken a turn here, by the two rates. Said in the log, not more
+    often than every AIR_DUE_SAID seconds unless the fleet has had an
+    order since. Returns the line's words when it is due, else None."""
+    st = c.st
+    jobs, a = st.jobs, getattr(st, "air", None)
+    due = getattr(jobs, "air_due", None)
+    if due is None or a is None or not st.air_keys or st.fleet_task is not None \
+            or a.state not in AIR_OUT:
+        return None
+    now = c.io.now()
+    order = max(a.times[-1] if a.times else -1e9, a.since)
+    near = air_near(c)
+    every = AIR_NEAR_EVERY if near else trial.AIR_FOLLOW_EVERY
+    if now - max(order, due.last) < every:
+        return None
+    due.last = now
+    count = due.turns.setdefault(name, [0, 0])
+    count[1 if near else 0] += 1
+    due.waits.append(now - order)
+    words = (f"air: due, {now - order:.0f} s since its last order "
+             f"({near or 'nothing near'}; at a cut point of {name}"
+             + ("; a hit is being sent" if name in HIT_JOBS else "") + ")")
+    if now - due.said >= AIR_DUE_SAID or order != due.order_said:
+        if due.unsaid:
+            words += f"; due {due.unsaid} more times since this was last said"
+        due.said, due.unsaid, due.order_said = now, 0, order
+        jobs.say(words)
+    else:
+        due.unsaid += 1
+    return words
+
+
 def taking(name, turn):
     """A job's turn, with who has the hands written down: steps resumed
-    after another job's turn are told so (`_turn`)."""
+    after another job's turn are told so (`_turn`). At its end, whether
+    the air would have taken a turn there (said only)."""
     def taken(c):
         st = c.st
         st.turn_before, st.last_turn = st.last_turn, name
-        return turn(c)
+        out = turn(c)
+        air_due(c, name)
+        return out
     return taken
 
 
@@ -604,7 +702,9 @@ def russia_jobs(io, st):
         answers = job_rules.Answers.load(
             live.data_path(ANSWERS), SIGNS, names, {},
             lambda text: trial.say(io, st, text, force=True), log=io.log)
-    return job_rules.Jobs(io, loop, prologue=prologue, answers=answers)
+    jobs = job_rules.Jobs(io, loop, prologue=prologue, answers=answers)
+    jobs.air_due = AirDue()
+    return jobs
 
 
 def play(c):
@@ -623,5 +723,6 @@ def play(c):
             if sum(j.turns for j in st.jobs.all) == turns:
                 # (a part with no job due would turn here for ever)
                 raise RuntimeError(f"no job of Russia's is due in the part {st.part!r}")
+        st.jobs.say(st.jobs.air_due.summary())
     finally:
         let_go(st)                      # (nothing is left held, however it ends)
