@@ -1251,7 +1251,7 @@ def test_the_spread_never_boxes_the_same_marines_twice_in_a_row(monkeypatch):
     monkeypatch.setattr(trial, "select_full",
                         lambda io_, st_, seed, pool, cam: seeds.append(seed) or ([seed], 12))
     trial.spread_at_mass(io, StubWatch(blob(trial.MASS, 16), set()), m, st)
-    assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) > trial.SPREAD_GAP
+    assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) > trial.SPREAD_SKIP
                for i, a in enumerate(seeds) for b in seeds[:i])
 
 

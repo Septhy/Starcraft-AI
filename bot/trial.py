@@ -97,8 +97,12 @@ BALKS_AREA = (100, 108, 200, 192)  # tiles: the Balkans, Greece and Serbia;
                                # idle men anywhere here go on with the hit
 IDLE_FORWARD = 20              # minimap pixels at a target that mean it is taken
 MIN_FORWARD = 6                # idle troops of the hit this big are sent on
-SCOUT_WAIT = 150               # seconds: the Middle East spawn point is left to the
-                               # scout and its spawn until then, and fetched after
+SCOUT_SPOT_WAIT = 3            # seconds: the Middle East spawn point is left to the
+                               # scout and its spawn until then, and fetched after.
+                               # (Written as 150 at first under the name of the
+                               # new Scouts' wait below, whose 3 held for the whole
+                               # file: it has played as 3 since. The owner, 12
+                               # December 2026: the play stays as it is.)
 BALKANS = (126, 106, 172, 142) # tiles: left, top, right, bottom
 BALKAN_AXIS = 60               # this many more Axis pixels there than at the start: go south
 # Points across a target's front, in tiles from its centre. Each group
@@ -2163,7 +2167,11 @@ KEYED_ROOM = 3                 # minimap pixels round a keyed group's place
 REINFORCE_FOR = 60             # seconds after a hit when new troops go straight
                                # to its front, not to the mass (keys version)
 SPREAD_BOXES = 6               # boxes spread out over the massing place a round
-SPREAD_GAP = 2                 # minimap pixels round a box left alone after it
+SPREAD_SKIP = 4                # minimap pixels round a box left alone after it.
+                               # (Written as 2 at first under the name of the
+                               # line's gap below, whose 4 held for the whole
+                               # file: it has played as 4 since. The owner, 12
+                               # December 2026: the play stays as it is.)
 SPREAD_WIDE = [(dx, dy) for dy in (-4, 4, -12, 12) for dx in (-4, 4, -12, 12)]
                                # the usual version (the repository owner): 8
                                # tiles apart over an area 24 tiles across
@@ -2206,8 +2214,8 @@ def spread_at_mass(io, watch, mapdata, st):
         # have not left yet, and the thickest part is still there (trial
         # 34: six boxes in a row on the same marines)
         done = set(boxed) or {seed}
-        left = {p for p in left if all(abs(p[0] - q[0]) > SPREAD_GAP or
-                                       abs(p[1] - q[1]) > SPREAD_GAP
+        left = {p for p in left if all(abs(p[0] - q[0]) > SPREAD_SKIP or
+                                       abs(p[1] - q[1]) > SPREAD_SKIP
                                        for q in done)}
         if n == 0:
             continue
@@ -3767,7 +3775,7 @@ def scout_spot(io, st, pixels):
     """Our pixels at the Middle East spawn point, while the scout and the
     spawn are still being dealt with there (collect_middle_east). After
     that, anyone left there is fetched like everyone else."""
-    if io.now() - st.t0 < SCOUT_WAIT:
+    if io.now() - st.t0 < SCOUT_SPOT_WAIT:
         return near(pixels, MIDDLE_EAST, 6)
     return set()
 

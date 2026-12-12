@@ -1261,12 +1261,15 @@ tests.test_russia_pins --write` writes them again).
 - **Two tests changed with it.** Both read source text for the order
   of two calls (`build_big_mass`'s and `run`'s); they now read the
   massings' steps and the order of the opening's jobs.
-- **Found on the way, not changed** (each as it was before the move):
-  `SCOUT_WAIT` and `SPREAD_GAP` are each set twice in `bot/trial.py`,
-  and the later value holds for the whole file. So the Middle East's
-  spawn point is left alone for 3 s, not the 150 s its line says; and
-  the mass's spreading leaves 4 minimap pixels round a box, not 2.
-  Mending either changes the play.
+- **Found on the way** (each as it was before the move): `SCOUT_WAIT`
+  and `SPREAD_GAP` were each set twice in `bot/trial.py`, and the later
+  value held for the whole file. So the Middle East's spawn point was
+  left alone for 3 s, not the 150 s its line said; and the mass's
+  spreading left 4 minimap pixels round a box, not 2. The owner, 12
+  December 2026, asked which to keep: the play as it is. Each of the
+  four settings now has its own name (`SCOUT_SPOT_WAIT` 3 s,
+  `SCOUT_WAIT` 3 s; `SPREAD_SKIP` 4 pixels, `SPREAD_GAP` 4 tiles), with
+  the values that were in force; nothing in the play changed.
 
 ## Phase 4b: teamwork
 
