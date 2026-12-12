@@ -433,13 +433,13 @@ def test_every_row_of_the_table_is_a_proposal_written_down_only():
     table = rows()
     assert list(table) == [
         "two hits lost in a row at one front", "the enemy at the massing place",
-        "no money for a round", "the fleet down to a few", "the hit is lost early",
+        "no money for a round", "the fleet down to a few",
         "his fighters gather where the army is going",
         "the tax's SCV not started on three tries", "nothing listed fits"]
     assert all(s["proposed"] is True and s["act"] is False for s in table.values())
     assert {s["sign"] for s in table.values()} - {None} == set(russia_jobs.SIGNS)
     d = desk()
-    assert d.io.lines == ["jobs: 8 situations in the table of answers, 8 of them "
+    assert d.io.lines == ["jobs: 7 situations in the table of answers, 7 of them "
                           "proposed answers not yet confirmed by the owner"]
     # the catch-all is for the jobs that have a failed test of their own
     assert sorted(table["nothing listed fits"]["for"]) == \
@@ -489,57 +489,6 @@ def test_the_board_s_four_situations_are_said_by_the_table_and_nothing_is_done()
         "situation 'nothing listed fits' (a proposed answer): fight: hit 2 at")
     fight = d.jobs.by_name["fight"]
     assert not fight.ended() and not d.jobs.answers.started and d.jobs.cuts == 0
-
-
-def falling_at(d, monkeypatch, city, t0=0.0):
-    """The board is shown our men by a city dying (fewer on the minimap,
-    the supply down, the enemy there)."""
-    w = tb.place(d.m, city)
-    men = [(w["x"] + dx * tb.T * 2, w["y"] + dy * tb.T * 2)
-           for dx in range(-2, 3) for dy in (-1, 1)]
-    reds = {0: [(w["x"], w["y"]), (w["x"] + 3 * tb.T, w["y"])]}
-    supply = [(120, 200)]
-    monkeypatch.setattr(board.numbers, "read_supply", lambda pic: supply[0])
-    monkeypatch.setattr(board.numbers, "read_minerals", lambda pic: 300)
-    tb.looks(d.b, tb.screen(ours=men, buildings=d.home, others=reds), t0, n=3)
-    supply[0] = (112, 200)
-    tb.looks(d.b, tb.screen(ours=men[:2], buildings=d.home, others=reds), t0 + 5.0, n=4)
-    assert d.b.losing[city].value
-
-
-def test_a_hit_s_losses_are_said_before_its_own_verdict(monkeypatch):
-    name = "the hit is lost early"
-    d = desk()
-    falling_at(d, monkeypatch, "Warsaw 200")
-    assert said(d, name) == []                      # no hit is out: not a hit's men
-    d.st.battle = trial.Battle("Berlin 1000", -20.0)
-    d.io.t = 10.0
-    assert said(d, name) == [
-        f"situation '{name}' (a proposed answer): our men by Warsaw are falling fast, "
-        "30 s after the hit at Berlin 1000 began; the hit's own verdict is still "
-        f"\"unclear\"{NOT_ACTED}"]
-    # once the hit's own verdict says losing, the play has it
-    d.st.battle.samples = [(10, 40, 5, 20.0), (20, 5, 5, 20.0)]
-    assert d.st.battle.verdict()[0] == "losing"
-    d.jobs.check(d.c)
-    assert d.io.lines[-1] == f"jobs: situation '{name}' over"
-    # not a hit broken off, nor one that has reached its target
-    d.st.battle.samples = []
-    for flag in ("retreated", "arrived"):
-        setattr(d.st.battle, flag, True)
-        assert russia_jobs.hit_lost_early(d.c) is None
-        setattr(d.st.battle, flag, False)
-    assert russia_jobs.hit_lost_early(d.c)
-    # men falling at home or in the Caucasus are not the hit's
-    c = d.c
-    assert all(russia_jobs.forward_place(c, n) for n in
-               ("Warsaw 200", "Konigsberg 200", "Krakow 200", "Berlin 1000", "Romania 300"))
-    assert not any(russia_jobs.forward_place(c, n) for n in
-                   ("Moscow 1000", "Smolensk 200", "Kars 400", "open country"))
-    e = desk()
-    falling_at(e, monkeypatch, "Moscow 1000")
-    e.st.battle = trial.Battle("Berlin 1000", -20.0)
-    assert said(e, name) == []
 
 
 def test_his_fighters_seen_where_the_army_is_are_said(monkeypatch):
@@ -746,7 +695,7 @@ def test_the_table_written_down_only_changes_nothing_in_the_play(monkeypatch):
     without = pins.play(*game_)
     assert any("jobs: the table of answers" in x and "cannot be read" in x
                for x in log_of(without))
-    assert any(x.startswith("jobs: 8 situations in the table of answers")
+    assert any(x.startswith("jobs: 7 situations in the table of answers")
                for x in log_of(with_table))
     assert pins.kept(with_table["events"]) == pins.kept(without["events"])
     assert with_table["end"] == without["end"] and with_table["state"] == without["state"]

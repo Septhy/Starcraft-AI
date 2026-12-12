@@ -50,16 +50,6 @@
    "answer": []
   },
   {
-   "name": "the hit is lost early",
-   "proposed": true,
-   "act": false,
-   "kind": "standing",
-   "sign": "hit_lost_early",
-   "known_by": "A hit is out (not broken off, its target not reached), the board has our men falling fast at a place forward of the massing place, and the hit's own verdict does not say \"losing\" yet. Read between the jobs' turns only: not while a hit is being sent.",
-   "would": "The rest of the mass is not sent after it; the fleet waits behind. The hit still runs whole (stage 8.4): the answer is words only.",
-   "answer": []
-  },
-  {
    "name": "his fighters gather where the army is going",
    "proposed": true,
    "act": false,

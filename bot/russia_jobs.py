@@ -420,27 +420,6 @@ def forward_place(c, name):
     return p is not None and forward(c, p["x"], p["y"])
 
 
-def hit_lost_early(c):
-    """The board has our men falling fast at a place forward of the mass
-    while a hit is out, and the hit's own verdict does not say "losing"
-    yet (trial 48: the board named hit 1's losses 82 s before the play
-    gave it up)."""
-    st, b = c.st, c.st.board
-    battle = st.battle
-    if b is None or battle is None or battle.retreated or battle.arrived:
-        return None
-    where = [name for name, fact in sorted(b.losing.items())
-             if fact.value and forward_place(c, name)]
-    if not where:
-        return None
-    kind = battle.verdict()[0]
-    if kind == "losing":
-        return None                     # (the play has it: the fight breaks it off)
-    return (f"our men by {' and '.join(situation._plain(n) for n in where)} are "
-            f"falling fast, {c.io.now() - battle.sent_at:.0f} s after the hit at "
-            f"{battle.target} began; the hit's own verdict is still \"{kind}\"")
-
-
 def _fighters_seen(c, b):
     now = c.io.now()
     for name, (when, reading) in sorted(b.seen.items()):
@@ -494,7 +473,6 @@ SIGNS = {
     "enemy_at_mass": alarm("the enemy at the massing place"),
     "no_money": alarm("no money"),
     "fleet_few": alarm("the fleet is down to a few"),
-    "hit_lost_early": hit_lost_early,
     "fighters_gather": fighters_gather,
     "scv_not_started": scv_not_started,
 }
