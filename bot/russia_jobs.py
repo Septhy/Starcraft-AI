@@ -46,7 +46,9 @@ def since(c):
 
 # ------------------------------------------------------------ the opening
 def _chat(c):
-    trial.opening(c.raw, c.st)          # name, and allied chat, first
+    # name, and allied chat, first (whether the game has a Messaging
+    # button is read off the game's first picture)
+    trial.opening(c.raw, c.st, picture=getattr(c, "first", None))
 
 
 def _upgrades(c):
@@ -274,7 +276,9 @@ def _result(c):
 
 
 def _chat_failed(c):
-    if not c.st.allied_chat:
+    if not c.st.allied_chat and not c.st.no_messaging:
+        # (a game with no Messaging button, no other player being in it,
+        # has not failed: Ctrl+Enter is used)
         return "the Messaging window was not set to allies"
 
 

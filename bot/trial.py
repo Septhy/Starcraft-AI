@@ -318,6 +318,7 @@ class State:
         self.empty_skipped = 0     # boxes not drawn: nothing there any more
         self.walking = []          # (when, minimap pixel) bodies sent to the mass
         self.lift_fails = {}       # building tile -> lifts that did not happen
+        self.no_messaging = False  # the game has no Messaging button
         self.allied_chat = False   # the Messaging window was set to allies     # when the Odessa-Romania choke was last cleared
         self.hits_sent = 0
         self.fleet = []            # the fleet keys: key, Scouts on it, its artillery
@@ -5170,6 +5171,35 @@ ACCEPT_BUTTON = (778, 590)
 CHOICE_RINGS = (575, 200, 620, 250)   # round button of "Send to player": blue ring
 DIALOG_INSIDE = (1150, 440, 1350, 540)  # inside the window: dark blue
 OPENING_TRIES = 2
+# The two plates over the minimap. In a game with no other player in it
+# there is no Messaging button: its plate is blank, hatched, and the
+# first plate shows the terrain sign in place of the diplomacy sign
+# (eight of the nine Russian trials held, and one of Norway's six).
+FIRST_PLATE = (40, 732, 150, 766)       # screen: the first button's sign
+MESSAGING_PLATE = (175, 732, 283, 766)  # and the Messaging button's
+PLATE_SIGN = 100               # bright yellow pixels that are a sign on a plate
+                               # (the Messaging sign 345 to 392, the hatched
+                               # plate 0 to 3; the first plate's 688 to 1012)
+
+
+def messaging_button(picture):
+    """Whether the game has a Messaging button: True if its sign (the
+    radio waves, bright yellow) is on its plate over the minimap, False
+    if that plate has none while the first plate shows its sign, None if
+    neither sign is seen (the plates are not what the picture shows)."""
+    import numpy as np
+    if picture is None or not hasattr(picture, "convert"):
+        return None
+    a = np.asarray(picture.convert("RGB")).astype(int)
+
+    def sign(box):
+        l, t, r, b = box
+        p = a[t:b, l:r]
+        return int(((p[..., 0] > 200) & (p[..., 1] > 170) & (p[..., 2] < 110)).sum()) \
+            >= PLATE_SIGN
+    if sign(MESSAGING_PLATE):
+        return True
+    return False if sign(FIRST_PLATE) else None
 
 
 def messaging_open(picture):
@@ -5193,9 +5223,17 @@ def allies_chosen(picture):
     return int(((a[..., 0] > 180) & (a[..., 1] > 160) & (a[..., 2] < 120)).sum()) >= 40
 
 
-def opening(io, st, line=None):
+def opening(io, st, line=None, picture=None):
     """Before anything else: the name line to everyone, then allied chat
-    set in the Messaging window. Returns True if allied chat was set."""
+    set in the Messaging window. Returns True if allied chat was set.
+
+    Whether the game has a Messaging button at all is told by eye before
+    anything is clicked (the owner, 12 December 2026: "How is that even
+    possible? it should be in all games."; a game with no other player
+    in it has none), on `picture`, the game's first picture, or on a
+    look of its own. With no button nothing is clicked and nothing has
+    failed: Ctrl+Enter sends to the allies. With the button there and
+    the window still not set, the failure stands."""
     line = line or OPENING_LINE
     io.key("enter")
     io.sleep(0.15)
@@ -5204,6 +5242,13 @@ def opening(io, st, line=None):
     io.key("enter")
     io.sleep(0.2)
     io.log(f"chat to everyone: {line}")
+    if picture is None:
+        picture = io.shot("messaging", keep=False)
+    if messaging_button(picture) is False:
+        st.no_messaging = True
+        io.log("chat: this game has no Messaging button (no other player in "
+               "it): Ctrl+Enter is used for the allies")
+        return False
     for _ in range(OPENING_TRIES):
         io.click(*MESSAGING_BUTTON)
         io.sleep(0.5)
@@ -8707,6 +8752,7 @@ def run(io, mapdata=None, general=None, save_lessons=None, ears=None):
         from bot import russia_jobs
         c = script_ctx(io, watch, mapdata, st, t0, general)
         c.raw, c.result, c.announce = raw, result, announce
+        c.first = first                 # (the game's first picture)
         russia_jobs.play(c)
     finally:
         # whether it finished or was stopped: the general's lessons

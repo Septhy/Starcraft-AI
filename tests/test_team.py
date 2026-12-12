@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import time
+import types
 
 import numpy as np
 import pytest
@@ -714,6 +715,62 @@ def test_the_messaging_window_is_seen_and_allies_chosen():
     s.paste(Image.open(os.path.join(DATA, "messaging_open.png")).convert("RGB"),
             (550, 85))
     assert trial.messaging_open(s) and trial.allies_chosen(s)
+
+
+def plates(name, size=(1920, 1080)):
+    """A screen with the two plates over the minimap cut from a trial's
+    picture: "there" (a game with other players: the Messaging button's
+    sign) or "none" (no other player in it: the plate blank, hatched)."""
+    s = Image.new("RGB", size, (40, 70, 40))
+    s.paste(Image.open(os.path.join(DATA, f"messaging_plate_{name}.png")).convert("RGB"),
+            (0, 700))
+    return s
+
+
+def test_a_game_with_no_messaging_button_is_told_by_eye_and_is_no_failure():
+    """The owner (12 December 2026) asked how the Messaging window could
+    fail to be set: in a game with no other player in it there is no
+    such button. The plate is read before anything is clicked: no
+    button, one plain line, no click, no Esc, and the job has not
+    failed; the button there and the window not set, the failure
+    stands."""
+    from bot import russia_jobs
+    from tests.test_trial import StubIO
+    assert trial.messaging_button(plates("there")) is True
+    assert trial.messaging_button(plates("none")) is False
+    assert trial.messaging_button(Image.new("RGB", (1920, 1080))) is None    # a black picture
+    assert trial.messaging_button(None) is None
+
+    def played(first, shown):
+        io = StubIO()
+        io.shots = []
+        io.shot = lambda label, keep=True: io.shots.append(label) or shown
+        io.type_text = lambda text: io.keys.append("typed:" + text)
+        st = trial.State()
+        assert not trial.opening(io, st, picture=first)
+        return io, st, types.SimpleNamespace(st=st)
+    # no button: nothing clicked, no picture taken, said once, not a failure
+    io, st, c = played(plates("none"), None)
+    assert not io.clicks and "esc" not in io.keys and not io.shots
+    assert io.lines[-1] == ("chat: this game has no Messaging button (no other "
+                            "player in it): Ctrl+Enter is used for the allies")
+    assert st.no_messaging and not st.allied_chat
+    assert russia_jobs._chat_failed(c) is None
+    st.last_chat = -1e9
+    trial.say(io, st, "gone east", force=True)
+    assert ("ctrl", "enter") in io.combos                # to the allies only
+    # without the game's first picture it takes a look of its own
+    io, st, c = played(None, plates("none"))
+    assert io.shots == ["messaging"] and not io.clicks and st.no_messaging
+    # the button there, the window never opening: the old line, and a failure
+    io, st, c = played(plates("there"), plates("there"))
+    assert [k[:2] for k in io.clicks] == [trial.MESSAGING_BUTTON] * trial.OPENING_TRIES
+    assert io.lines[-1].startswith("chat: the Messaging window could not be set to allies")
+    assert not st.no_messaging and io.shots[-1] == "messaging-failed"
+    assert russia_jobs._chat_failed(c) == "the Messaging window was not set to allies"
+    # a picture that does not show the plates decides nothing: the old way
+    io, st, c = played(Image.new("RGB", (1920, 1080)), Image.new("RGB", (1920, 1080)))
+    assert len(io.clicks) == trial.OPENING_TRIES and not st.no_messaging
 
 
 def test_without_the_window_it_falls_back_to_ctrl_enter():

@@ -616,7 +616,7 @@ def russia_board(monkeypatch, m):
     from tests.test_trial import FakeGame
     got = {}
 
-    def opening(io, st, line=None):
+    def opening(io, st, line=None, picture=None):
         got["board"] = st.board
         raise Stop
     monkeypatch.setattr(trial, "opening", opening)

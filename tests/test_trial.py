@@ -10,6 +10,10 @@ DATA = os.path.join(os.path.dirname(__file__), "data")
 CARDS = {k: Image.open(os.path.join(DATA, f)) for k, f in
          [("barracks", "card_barracks.png"), ("units", "card_units.png")]}
 MESSAGING = Image.open(os.path.join(DATA, "messaging_open.png")).convert("RGB")
+# the two plates over the minimap (screen 0..320, 700..790) as a game with
+# other players in it shows them: the diplomacy sign and the Messaging sign
+PLATE_SIGNS = np.asarray(
+    Image.open(os.path.join(DATA, "messaging_plate_there.png")).convert("RGB"))
 GREEN = (41, 235, 51)
 SPEED = 95.0          # map pixels a marine walks per second
 
@@ -258,6 +262,12 @@ class FakeGame:
             block(x, y, 5, 4)
         for u in self.alive():
             block(*self.where(u), 3, 3)
+        # the signs of the two buttons over the minimap: this game has
+        # its Messaging button (a click on it opens the window). They are
+        # drawn under the men: the pretend game has no panel that hides a
+        # man, and none is hidden by these
+        for l, t, r, b in (trial.FIRST_PLATE, trial.MESSAGING_PLATE):
+            a[t:b, l:r] = PLATE_SIGNS[t - 700:b - 700, l:r]
         # each man on the game screen too: Russia's rusty brown, as the
         # real game shows their shoulder pads (the hit's boxes are planned
         # on the screen)
