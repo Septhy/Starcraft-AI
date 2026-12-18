@@ -183,16 +183,19 @@ def tell(w, c, seconds=10):
 def test_an_ally_s_word_to_go_is_confirmed_in_one_line():
     """"gone east", "gone balks" and "@N drop <city>" from an ally: one
     line to the allies saying where the Dropships go, when, and how many
-    of them are full. An enemy's line is not answered."""
+    of them are full. An enemy's line is not answered. Since trial 75
+    Russia's word is answered with no city (the owner, 12 December 2026:
+    "it shouldn't drop on any specificed city"): the Dropships fly to
+    Russia's battle, wherever that is."""
     m, w, st, c = chat_world()
     st.drop_count, st.drop_full = 5, {0, 1, 2}
     say_heard(w, m, st, ("red", "Foe: gone east"))
     assert not st.answers and tell(w, c) == []
     say_heard(w, m, st, ("brown", "Ally: gone east"))
-    assert st.go[0] == "Berlin 1000"
-    assert tell(w, c) == ["Norway: flying with Russia's army to Berlin, 3/5 full."]
+    assert st.go[0] == norway.BATTLE
+    assert tell(w, c) == ["Norway: flying to Russia's battle, 3/5 full."]
     say_heard(w, m, st, ("brown", "Ally: gone balks"))
-    assert tell(w, c) == ["Norway: flying with Russia's army to Romania, 3/5 full."]
+    assert tell(w, c) == ["Norway: flying to Russia's battle, 3/5 full."]
     say_heard(w, m, st, ("brown", "Ally: @N drop Warsaw"))
     assert tell(w, c) == ["Norway: Dropships to Warsaw now, 3 of 5 full."]
     assert all(len(l) - len("typed ") <= norway.CHAT_LONGEST
@@ -206,10 +209,10 @@ def test_an_ally_s_word_to_go_is_confirmed_in_one_line():
 def test_the_confirmation_says_when_nothing_can_go():
     m, w, st, c = chat_world()
     say_heard(w, m, st, ("brown", "Ally: gone east"))
-    assert tell(w, c) == ["Norway: Berlin heard. No Dropships yet."]
+    assert tell(w, c) == ["Norway: gone east heard. No Dropships yet."]
     st.drop_count = 4
     say_heard(w, m, st, ("brown", "Ally: gone balks"))
-    assert tell(w, c) == ["Norway: Romania heard. 0 of 4 Dropships full, loading."]
+    assert tell(w, c) == ["Norway: gone balks heard. 0 of 4 Dropships full, loading."]
     st.drop_full, st.cycle = {0, 1}, "out"
     say_heard(w, m, st, ("brown", "Ally: @N drop Berlin"))
     assert tell(w, c) == ["Norway: Berlin heard. The Dropships are away now."]
@@ -236,7 +239,7 @@ def test_the_same_heard_line_is_answered_once():
     w.sleep(norway.SAME_LINE)
     say_heard(w, m, st, ("brown", "Ally: gone east"), ("brown", "Ally: gone balks"))
     assert [l.split(",")[0] for l in tell(w, c)] == \
-        ["Norway: flying with Russia's army to Romania"]
+        ["Norway: flying to Russia's battle"]
 
 
 def test_status_is_answered_with_the_full_dropships_and_the_plan():
@@ -259,12 +262,12 @@ def test_status_is_answered_with_the_full_dropships_and_the_plan():
     assert status() == "Norway: 3 of 6 Dropships full. Plan: loading."
     st.drop_full, st.sent_full = set(range(6)), 6
     assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting for the word."
-    st.go = ("Berlin 1000", w.t, "gone east")
-    assert status() == "Norway: 6 of 6 Dropships full. Plan: going to Berlin."
-    st.go, st.last_go, st.cycle = None, ("Romania 300", w.t, "gone balks"), "out"
-    assert status() == "Norway: 6 of 6 Dropships full. Plan: flying to Romania."
+    st.go = (norway.BATTLE, w.t, "gone east")
+    assert status() == "Norway: 6/6 Dropships full. Plan: going to Russia's battle."
+    st.go, st.last_go, st.cycle = None, (norway.BATTLE, w.t, "gone balks"), "out"
+    assert status() == "Norway: 6/6 Dropships full. Plan: flying to Russia's battle."
     st.cycle = "hold"
-    assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting by Romania."
+    assert status() == "Norway: 6/6 full. waiting by Russia's battle."
     st.cycle = "back"
     assert status() == "Norway: 6 of 6 Dropships full. Plan: flying home."
     st.cycle, st.home_attack = "home", ("Oslo 1000", (97, 50))

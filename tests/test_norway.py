@@ -4,6 +4,7 @@ from eyes import foes, live
 from tests.test_trial import blob
 import json
 import os
+import re
 import types
 
 import numpy as np
@@ -2544,8 +2545,9 @@ def test_the_word_to_go_is_an_order_or_russia_s_gone_east(monkeypatch):
     m = trial.load_map()
     assert norway.heard_go(m, "@N drop Berlin") == ("Berlin 1000", "order")
     assert norway.heard_go(m, "@n drop warsaw!")[0] == "Warsaw 200"
-    assert norway.heard_go(m, "gone east") == ("Berlin 1000", "gone east")
-    assert norway.heard_go(m, "gone balks") == ("Romania 300", "gone balks")
+    # (trial 75: Russia's word names no city; the drop goes to its battle)
+    assert norway.heard_go(m, "gone east") == (norway.BATTLE, "gone east")
+    assert norway.heard_go(m, "gone balks") == (norway.BATTLE, "gone balks")
     assert norway.heard_go(m, "gone east in 30 seconds") is None
     assert norway.heard_go(m, "@R hit east") is None
     assert norway.heard_go(m, "@N drop nowhereland") is None
@@ -2559,7 +2561,7 @@ def test_the_word_to_go_is_an_order_or_russia_s_gone_east(monkeypatch):
     w.sleep(1)
     st.ears.queue = [("brown", "Someone: gone east")]
     norway.hear(w, m, st, "pic")
-    assert st.go[0] == "Berlin 1000" and st.go[2] == "gone east"
+    assert st.go[0] == norway.BATTLE and st.go[2] == "gone east"
 
 
 def test_an_ally_is_known_by_name_once_seen_in_an_ally_s_colour():
@@ -2604,7 +2606,7 @@ def test_an_order_is_obeyed_by_the_colour_on_the_screen_not_the_reader_s_word():
             {"row": row[7], "colour": "orange", "text": "Pattaka: @N drop Warsaw"}]})
     st.ears = norway.team_rules.ChatEars(reader, clock=w.now, background=False)
     norway.hear(w, m, st, chat_rows({7: BROWN}, whole=True))
-    assert st.go[0] == "Berlin 1000" and st.go[2] == "gone east"
+    assert st.go[0] == norway.BATTLE and st.go[2] == "gone east"
     assert "chat [brown; read as orange] Pattaka: gone east" in w.lines
     # an enemy's line stays the enemy's, though the reader calls it brown
     st.go = None
@@ -2671,7 +2673,7 @@ def test_a_word_counts_from_when_it_was_written():
     assert watch.look(lambda: chat_rows({7: BROWN}))
     w.sleep(6)                                          # (the bot is busy)
     norway.heard(w, m, st)
-    assert st.go == ("Berlin 1000", written, "gone east")
+    assert st.go == (norway.BATTLE, written, "gone east")
     assert any("(written 6 s ago)" in line for line in w.lines)
     # a line the bot only gets to when it is too old is not obeyed
     st.go = None
@@ -2764,7 +2766,7 @@ def test_on_the_word_the_dropships_unload_in_front_of_russia_s_men_and_come_home
     front = [(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
     mass = [(160 + (i % 6), 76 + (i // 6)) for i in range(30)]
     allies = Allies([])
-    st.go = ("Berlin 1000", w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     for _ in range(3):                                  # no army of Russia's seen:
         norway.cycle_step(w, allies, m, st, "pic")      # the word waits, no input spent
         w.sleep(norway.GO_RETRY)
@@ -2779,8 +2781,8 @@ def test_on_the_word_the_dropships_unload_in_front_of_russia_s_men_and_come_home
     norway.drop_reflex_step(w, allies, m, st, "pic")    # its army meets his: they unload
     what, who, (x, y) = [o for o in w.orders if o[0] == "unload"][-1]
     assert set(who) == {0, 1, 2}
-    assert 127.0 <= x < 130.0 and abs(y - 91) <= 1.5    # in front of Russia's men (130
-    assert ((x - bx) ** 2 + (y - by) ** 2) ** 0.5 > 15  # to 133), toward his; not on Berlin
+    assert 123.5 <= x <= 126.5 and abs(y - 91) <= 1.5   # ahead of Russia's men (130 to 133),
+    assert ((x - bx) ** 2 + (y - by) ** 2) ** 0.5 > 15  # in among his (125 to 126.4); not on Berlin
     assert st.cycle == "out" and st.go is None
     assert any("in front of Russia's men" in l for l in w.lines)
     assert not any(u["inside"] for u in w.units)        # the men are out
@@ -3648,7 +3650,7 @@ def test_the_drop_is_never_aimed_at_the_sea():
     (x, y), seen = norway.drop_point(Allies(planes + men, his), "pic", m, "Berlin 1000")
     assert norway.on_land(x, y), (x, y)
     assert seen == len({live.to_drawn(a * 32, b * 32) for a, b in men})   # the planes do not count
-    assert 124 <= x <= 130 and 89 <= y <= 93                             # in front of the men at Warsaw
+    assert 122 <= x <= 125 and 89 <= y <= 93        # ahead of the men at Warsaw, among his there
     # nothing of Russia's ashore: the city itself
     assert norway.drop_point(Allies(planes, his), "pic", m, "Berlin 1000")[1] == 0
     # a point in the sea comes ashore on the way to the city
@@ -3701,7 +3703,7 @@ def test_the_dropships_leave_before_the_zone_is_looked_at_and_are_aimed_again(mo
     # a word that cannot be obeyed yet does not hold the loading up
     st2 = norway.State()
     st2.drop_key, st2.drop_count = "5", 3
-    st2.go = ("Berlin 1000", w.t, "gone east")
+    st2.go = (norway.BATTLE, w.t, "gone east")
     assert not norway.go_ready(w, st2)                 # nobody aboard, and too soon
 
 
@@ -3715,13 +3717,13 @@ def test_a_drop_that_comes_home_full_goes_again(monkeypatch):
     st.drop_key, st.drop_count = "5", 9
     w = World([])
     st.cycle, st.cycle_at, st.cycle_far = "back", w.t, 10.0
-    st.last_go = ("Berlin 1000", w.t - 60, "gone east")
+    st.last_go = (norway.BATTLE, w.t - 60, "gone east")
     norway.cycle_step(w, None, m, st, "pic")
     assert st.cycle == "home" and st.came_full == 0 and st.go is None
     st.came_full = norway.CAME_FULL                    # the loader found them full
     monkeypatch.setattr(norway, "launch", lambda *a: False)
     norway.cycle_step(w, None, m, st, "pic")
-    assert st.go and st.go[0] == "Berlin 1000" and st.go[2] == "again"
+    assert st.go and st.go[0] == norway.BATTLE and st.go[2] == "again"
     assert st.go[2] in norway.AT_ONCE                  # (not after Russia's hit)
     assert any("came home still loaded" in l for l in w.lines)
     st.go = None
@@ -3797,6 +3799,15 @@ def put(w, m, side, point, n, kind="marine", most=5.0):
     return out
 
 
+def russia_gone(w, allies):
+    """Russia's attack goes: its men leave the camera's view, and its
+    army's colour leaves the minimap (a drop at its battle is turned home
+    only once the minimap shows no battle there and the camera sees none
+    of its men)."""
+    gone(w, "brown")
+    allies.px = set()
+
+
 def gone(w, side):
     """Every unit of a side leaves the World's view (far off the map)."""
     for u in w.units:
@@ -3820,9 +3831,10 @@ def flying_drop(monkeypatch, why="gone east", russia=16):
     w, st = cycle_world(monkeypatch)
     front = [(130 + 0.7 * (i % 5), 90 + 0.7 * (i // 5)) for i in range(20)]
     allies = Allies(front, HIS_BY_WARSAW)
-    point, _ = norway.drop_point(allies, "pic", m, "Berlin 1000")
+    place = "Berlin 1000" if why == "order" else norway.BATTLE
+    point, _ = norway.drop_point(allies, "pic", m, place)
     put(w, m, "brown", point, russia)
-    st.go = ("Berlin 1000", w.t, why)
+    st.go = (place, w.t, why)
     w.sleep(norway.GO_DELAY + 1)
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and st.drop_sent == 3
@@ -4032,7 +4044,7 @@ def test_a_drop_turns_home_at_once_when_russia_s_attack_there_has_gone(monkeypat
         return zone_look(io, st_, mapdata, point, **k)
     monkeypatch.setattr(norway, "zone_look", looking)
     assert steps(w, allies, m, st, 2) == [None, None]       # Russia's men there
-    gone(w, "brown")
+    russia_gone(w, allies)
     assert steps(w, allies, m, st, 2) == [None, "Russia's attack at the drop point gone"]
     assert st.cycle == "back" and st.turned_back
     what, who, (x, y) = w.orders[-1]
@@ -4040,14 +4052,15 @@ def test_a_drop_turns_home_at_once_when_russia_s_attack_there_has_gone(monkeypat
     assert what == "move" and set(who) == {0, 1, 2} and abs(x - rx) <= 2 and abs(y - ry) <= 2
     assert not [o for o in w.orders if o[0] == "unload"][1:]       # nobody put down
     ahead = norway.ahead_of(st)
-    assert looked.count(ahead) == 2                          # looked on toward Berlin too
-    said = [l for l in w.lines
+    assert ahead == st.front_men and looked.count(ahead) == 2   # looked where its foremost
+    said = [l for l in w.lines                                  # men were, too (trial 75)
             if l.startswith("reflex: Russia's attack at the drop point gone: ")]
     assert said and said[0].startswith(
         "reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the "
-        f"drop point and 0 {norway.DROP_AHEAD} tiles on toward Berlin 1000, on 2 looks "
-        "running (16 were seen there at this drop); the Dropships turn home with the "
-        "men aboard")
+        "drop point and 0 where its foremost men were, the minimap showing no battle of "
+        "its there, on 2 looks running (16 were seen there at this drop); the Dropships "
+        "turn home with the men aboard")
+    assert not any("Berlin" in l for l in said)                 # (no city in it)
     assert steps(w, allies, m, st, 1) == [None]              # (no more looks: home)
     n = len(looked)
     home_again(w, allies, m, st)
@@ -4099,7 +4112,7 @@ def test_a_drop_over_its_drop_point_is_not_turned_home(monkeypatch):
     It is judged again just before the order: too late, the drop lands
     whole, and the log says so."""
     m, w, st, allies = flying_drop(monkeypatch)
-    gone(w, "brown")
+    russia_gone(w, allies)
     every = norway.DROP_LOOK_EVERY + 0.1
     assert steps(w, allies, m, st, 1) == [None]              # the first look agrees
     assert st.russia_gone == 1
@@ -4126,7 +4139,7 @@ def test_a_drop_over_its_drop_point_is_left_to_land_when_russia_s_attack_goes(mo
     m, w, st, allies = flying_drop(monkeypatch)
     w.sleep(max(0.0, st.drop_arrive - w.t) + 0.2)        # over the drop point
     assert st.cycle == "out" and not norway.before_landing(w, st)
-    gone(w, "brown")
+    russia_gone(w, allies)
     homes = len([o for o in w.orders if o[0] == "move"])
     assert steps(w, allies, m, st, 4) == [None] * 4
     assert not any("Russia's attack at the drop point gone" in l for l in w.lines)
@@ -4152,7 +4165,7 @@ def test_a_drop_made_again_for_russia_s_word_turns_home_when_its_attack_has_gone
         w.units[i]["cargo"] = 8
     for u in w.units[3:19]:
         u["inside"] = True
-    gone(w, "brown")
+    russia_gone(w, allies)
     assert "Russia's attack at the drop point gone" in steps(w, allies, m, st, 3)
     assert st.cycle == "back" and st.turned_back
 
@@ -4215,7 +4228,7 @@ def test_waiting_for_an_opening_ends_at_once_when_russia_s_attack_has_gone(monke
     his_men(w, m, allies, (px, py))
     steps(w, allies, m, st, 2)
     assert st.cycle == "hold"
-    gone(w, "brown")
+    russia_gone(w, allies)
     assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
     assert st.cycle == "back" and st.turned_back
     assert w.t - st.hold_since < norway.DROP_WAIT_MOST / 6
@@ -4254,17 +4267,20 @@ def test_a_drop_aimed_again_under_a_battlecruiser_watches_russia_where_it_looks(
             u["inside"] = True
         return read(pic, skip, ship_skip)
     monkeypatch.setattr(foes, "read", reading)
-    st.go = ("Berlin 1000", w.t, "gone east")
+    st.go = (norway.BATTLE, w.t, "gone east")
     w.sleep(norway.GO_DELAY + 1)
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and st.zone_look.brown >= norway.DROP_RUSSIA_THERE
     assert ((st.drop_at[0] - first[0]) ** 2 + (st.drop_at[1] - first[1]) ** 2) ** 0.5 \
         >= norway.REAIM                                     # (aimed again)
-    assert st.russia_most < norway.DROP_RUSSIA_THERE
+    # (since trial 75 the drop point is in among his, and whether Russia's
+    # attack has gone is asked of the minimap first: its battle shows)
     assert steps(w, allies, m, st, 4) == [None] * 4
     assert st.cycle == "out" and not st.turned_back
     # an aim DROP_SHIFT tiles back is still watched: the look on toward
     # the city comes back over the place looked at
+    # (the rule for a drop not at Russia's battle: no foremost men noted)
+    st.front_men = None
     st.zone_look.point = st.drop_at = first
     back = (first[0] - 4.0, first[1])
     st.drop_at = back
@@ -4361,7 +4377,7 @@ def test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone(monk
     m, w, st, allies = flying_drop(monkeypatch, why="order")
     assert st.last_go[2] == "order"
     assert steps(w, allies, m, st, 2) == [None, None]       # Russia's men there
-    gone(w, "brown")
+    russia_gone(w, allies)
     assert steps(w, allies, m, st, 2) == [None, "Russia's attack at the drop point gone"]
     assert st.cycle == "back" and st.turned_back
     what, who, (x, y) = w.orders[-1]
@@ -4372,9 +4388,9 @@ def test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone(monk
             if l.startswith("reflex: Russia's attack at the drop point gone: ")]
     assert said and said[0].startswith(
         "reflex: Russia's attack at the drop point gone: 0 of Russia's men seen at the "
-        f"drop point and 0 {norway.DROP_AHEAD} tiles on toward Berlin 1000, on 2 looks "
-        "running (16 were seen there at this drop); the Dropships turn home with the "
-        "men aboard")
+        "drop point and 0 where its foremost men were, the minimap showing no battle of "
+        "its there, on 2 looks running (16 were seen there at this drop); the Dropships "
+        "turn home with the men aboard")
     home_again(w, allies, m, st)
     st.came_full = norway.CAME_FULL
     norway.cycle_step(w, allies, m, st, "pic")
@@ -4400,7 +4416,7 @@ def test_an_ordered_drop_turns_home_too_when_russia_s_attack_there_has_gone(monk
     for i in (0, 1):                                        # (still aboard, in the game)
         w.units[i]["cargo"] = 8
     assert st.russia_most >= norway.DROP_RUSSIA_THERE
-    gone(w, "brown")
+    russia_gone(w, allies)
     assert steps(w, allies, m, st, 2)[-1] == "Russia's attack at the drop point gone"
     assert st.cycle == "back" and st.turned_back
 
@@ -5954,7 +5970,7 @@ def test_the_fewest_dropships_a_word_goes_with():
     assert norway.fewest_to_go(st, "gone balks") == 0
     st.last_go = ("Berlin 1000", 0.0, "order")
     assert norway.fewest_to_go(st, "again") == 4
-    st.last_go = ("Berlin 1000", 0.0, "gone balks")
+    st.last_go = (norway.BATTLE, 0.0, "gone balks")
     assert norway.fewest_to_go(st, "again") == 0
     st.starport_lost = True                         # (no more can be made)
     assert norway.fewest_to_go(st, "order") == 4
@@ -5967,7 +5983,7 @@ def test_the_fewest_dropships_a_word_goes_with():
             return self.t
     io = Clock()
     st.drop_count, st.men_aboard, st.cycle = 1, True, "home"
-    st.go = ("Berlin 1000", io.t, "gone east")
+    st.go = (norway.BATTLE, io.t, "gone east")
     assert not norway.go_ready(io, st)
     io.t += norway.GO_DELAY
     assert norway.go_ready(io, st)
@@ -9153,7 +9169,7 @@ def test_russia_s_word_goes_first_while_the_dropships_are_filled_for_oslo(monkey
     ctx.watch = st.watch = AtTheFront([], HIS_BY_WARSAW)
     passes(io, st, ctx, 26.0)
     heard = w.t
-    st.go = ("Berlin 1000", heard, "gone east")     # (heard while they are filled)
+    st.go = (norway.BATTLE, heard, "gone east")     # (heard while they are filled)
     # (Russia's army comes to his by Warsaw twenty seconds on: since trial
     # 74 its word waits until that is seen on the minimap, and the drop
     # goes in front of its men)
@@ -9162,10 +9178,10 @@ def test_russia_s_word_goes_first_while_the_dropships_are_filled_for_oslo(monkey
                     for i in range(20)}
     passes_till(io, st, ctx, lambda: st.cycle != "home", 80.0)
     lines = w.lines
-    assert "norway: the word for Berlin 1000 (gone east) goes first: the Dropships go " \
+    assert "norway: the word for Russia's battle (gone east) goes first: the Dropships go " \
         "there with what is loaded, and to Oslo after" in lines
-    left = said_when(w, "norway: drop 1: 12 loaded Dropships fly to unload at 129, 91 for "
-                        "Berlin 1000 (gone east;")
+    left = said_when(w, "norway: drop 1: 12 loaded Dropships fly to unload at 125, 91 for "
+                        "Russia's battle (gone east;")
     assert norway.GO_DELAY <= left - heard < norway.GO_DELAY + 8
     full = next(t for t, l in w.said_at if l.endswith("(12 of 12 loaded)"))
     assert heard < full < left - 10                 # filled on meanwhile: every one full
@@ -9180,13 +9196,20 @@ def test_russia_s_word_goes_first_while_the_dropships_are_filled_for_oslo(monkey
     filled = [l for l in lines if l.startswith(
         "norway: his Battleships at Oslo and our allies there: the Dropships are filled")]
     assert len(filled) == 2 and filled[1].endswith("(0 of 12 full)")    # (afresh)
-    assert [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")] == \
-        ["norway: the Dropships go to Oslo (every Dropship full)"]
+    # (trial 75: the men now fight where they were put, in among his, and
+    # the second look at the landing still sees them and orders them on
+    # again: the Dropships are home 4 s later than they were, and in this
+    # simulated game the field's last Dropship is then left one look short
+    # of full when the wait for Oslo ends. Either is the rule kept: Oslo
+    # taken up again, filled afresh, and gone to)
+    went = [l for l in lines if l.startswith("norway: the Dropships go to Oslo (")]
+    assert went in (["norway: the Dropships go to Oslo (every Dropship full)"],
+                    ["norway: the Dropships go to Oslo (11 of 12 full after 60 s)"])
     assert said_when(w, "norway: the Dropships go to Oslo (") > home
     drops = [l for l in lines if l.startswith("norway: drop ")]
-    assert len(drops) == 2 and drops[1].startswith(
-        "norway: drop 2: 12 loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
-        "(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers")
+    assert len(drops) == 2 and re.match(
+        r"norway: drop 2: 1[12] loaded Dropships fly to unload at 90, 54 for Oslo 1000 "
+        r"\(oslo; on the city; the drop zone: 0 of his men, 0 tanks, 2 Battlecruisers", drops[1])
     assert not [l for l in lines if "came home still loaded" in l or "is set aside" in l
                 or "did not come back" in l]
 

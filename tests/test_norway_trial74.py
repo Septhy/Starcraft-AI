@@ -78,20 +78,20 @@ def test_the_drop_point_is_in_front_of_russia_s_men_where_they_meet_his():
     east of Berlin (the bot's men stood 20 tiles north-east of there, by
     the bunker). And at 12:43, the ally's order for Berlin: a small party
     of Russia's stood five tiles from his at Berlin's eastern edge; the
-    bot unloaded two tiles behind it. The drop point is on land, between
-    Russia's foremost men and his."""
+    bot unloaded two tiles behind it. The drop point is on land. Since
+    trial 75 (the owner: "always drop ahead of Russia's forces (into the
+    enemy)") it is FRONT_AHEAD tiles on from Russia's foremost men toward
+    the enemy's body there, not between the two lines."""
     m, watch = trial.load_map(), Minimap()
-    for name, (x0, x1, y0, y1) in (("front", (115, 122, 84, 90)), ("order", (101, 106, 83, 88))):
+    for name, (x0, x1, y0, y1) in (("front", (106, 111, 87, 92)), ("order", (93, 98, 84, 89))):
         pic = minimap(name)
-        front, met, seen = norway.front_at(watch, pic, m, BERLIN)
+        front, body, seen = norway.front_at(watch, pic, m, BERLIN)
         point, n = norway.drop_point(watch, pic, m, BERLIN)
         assert n == seen >= norway.FRONT_MEN
         assert x0 <= point[0] <= x1 and y0 <= point[1] <= y1, (name, point)
         assert norway.on_land(*point)
-        # in front of Russia's men: nearer his than they are, and not
-        # past the middle between the two
-        assert far(point, met) < far(front, met)
-        assert far(point, front) <= min(norway.FRONT_AHEAD, far(front, met) / 2) + 0.01
+        assert abs(far(point, front) - norway.FRONT_AHEAD) <= 0.5       # ahead of its men,
+        assert far(point, body) < far(front, body) - norway.FRONT_AHEAD + 1   # toward his body
 
 
 def test_the_men_put_down_are_seen_and_boxed_where_they_stand():
@@ -140,13 +140,15 @@ def test_buildings_thin_lines_and_what_stands_alone_are_not_russia_s_front():
     front, met, seen = norway.front_at(watch, "pic", m, BERLIN)
     assert seen >= norway.FRONT_MEN and 129.5 <= front[0] <= 132 and 125 <= met[0] <= 127
     (x, y), n = norway.drop_point(watch, "pic", m, BERLIN)
-    assert n == seen and abs(front[0] - x - norway.FRONT_AHEAD) < 0.3 and abs(y - front[1]) < 1
-    # the two lines three tiles apart: halfway between them, not among his
-    # (just west of Warsaw's beacon, which is no unit of his)
+    # (trial 75: ahead of its men, in among his; his party is a tile and a
+    # half deep, and the drop goes no farther on than its far side)
+    assert n == seen and 124 <= x <= 126.5 and abs(y - front[1]) < 1
+    assert far((x, y), front) <= norway.FRONT_AHEAD
+    # the two lines three tiles apart: in among his all the same
     close = Allies(FRONT, [(126.9 + 0.7 * (i % 2), 90 + 0.7 * (i // 2)) for i in range(8)])
     front, met, _ = norway.front_at(close, "pic", m, BERLIN)
     (x, y), _ = norway.drop_point(close, "pic", m, BERLIN)
-    assert far((x, y), front) <= far(front, met) / 2 + 0.01 < norway.FRONT_AHEAD
+    assert far(front, met) - 0.5 <= far((x, y), front) <= norway.FRONT_AHEAD
 
 
 def test_an_order_with_no_front_near_goes_on_the_city_and_russia_s_word_lapses(monkeypatch):
@@ -165,7 +167,7 @@ def test_an_order_with_no_front_near_goes_on_the_city_and_russia_s_word_lapses(m
     assert any("Russia's army not seen meeting his near: on the city" in l for l in w.lines)
     assert not st.drop_front and not st.at_front
     w, st = cycle_world(monkeypatch)
-    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     tried = 0
     while st.go is not None:
         before = st.go_tried
@@ -192,7 +194,7 @@ def test_a_drop_at_russia_s_front_is_not_moved_back_for_his_ground_troops(monkey
     point, _ = norway.drop_point(allies, "pic", m, BERLIN)
     put(w, m, "his", point, norway.DROP_GROUND)
     put(w, m, "brown", point, 30)
-    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and st.drop_at == point and st.at_front and st.drop_front
     line = next(l for l in w.lines if "fly to unload" in l)
@@ -319,21 +321,21 @@ def test_what_of_russia_s_stands_by_his_for_long_is_not_its_attack(monkeypatch):
     his = [(130 + 0.7 * (i % 3), 76 + 0.7 * (i // 3)) for i in range(9)]
     allies = Allies(guard, his)
     assert norway.drop_point(allies, "pic", m, BERLIN)[1] > 0    # (one look cannot tell)
-    st.go = (BERLIN, w.t + 1000, "gone east")           # (a word not yet to be obeyed)
+    st.go = (norway.BATTLE, w.t + 1000, "gone east")           # (a word not yet to be obeyed)
     for _ in range(norway.ARMY_STILL_LOOKS):
         norway.cycle_step(w, allies, m, st, "pic")      # the looks kept, a turn at a time
         w.sleep(norway.ARMY_LOOK_EVERY + 0.1)
     still = norway.russia_still(st, w.t)
     assert still == allies.px
     assert norway.drop_point(allies, "pic", m, BERLIN, still)[1] == 0
-    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert not w.orders and st.cycle == "home"          # the word waits
     allies.px |= px(FRONT)                              # its army arrives by Warsaw,
     allies.foe |= px(HIS_BY_WARSAW)                     # and meets his there
     w.sleep(norway.GO_RETRY)
     norway.cycle_step(w, allies, m, st, "pic")
-    assert st.cycle == "out" and 127 <= st.drop_at[0] <= 130 and 89 <= st.drop_at[1] <= 93
+    assert st.cycle == "out" and 123.5 <= st.drop_at[0] <= 126.5 and 89 <= st.drop_at[1] <= 93
     # a look that shows none of Russia's (a black picture) is not kept
     n = len(st.russia_seen)
     w.sleep(norway.ARMY_LOOK_EVERY + 0.1)
@@ -430,7 +432,7 @@ def test_dropships_left_at_home_found_full_are_not_a_drop_that_did_not_unload(mo
     m = trial.load_map()
     for stayed, again in ((3, False), (0, True)):
         w, st = cycle_world(monkeypatch)
-        st.last_go = (BERLIN, w.t - 60, "gone east")
+        st.last_go = (norway.BATTLE, w.t - 60, "gone east")
         st.home_at, st.came_full, st.drop_stayed = w.t - 10, norway.CAME_FULL, stayed
         norway.cycle_step(w, Allies(FRONT, HIS_BY_WARSAW), m, st, "pic")
         assert any("came home still loaded" in l for l in w.lines) == again
@@ -443,12 +445,14 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     attack move its dropped army in the general direction towards the
     enemy." The men are on no key: the landing is looked at, our men are
     boxed where they are seen, and those who fight on foot attack-move
-    toward the city the drop was for; the Dropships are not among them."""
+    on; the Dropships are not among them. Since trial 75 the men at
+    Russia's battle come down in among his and go on into the enemy, to
+    no city: ASHORE_ON tiles on along Russia's line of advance when his
+    are all round them."""
     m = trial.load_map()
-    berlin = trial.place(m, BERLIN)
     w, st = cycle_world(monkeypatch)
     allies = Allies(FRONT, HIS_BY_WARSAW)
-    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "out" and not any(u["inside"] for u in w.units)
     assert not [o for o in w.orders if o[0] == "attack"]
@@ -461,18 +465,21 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     sent = set()
     for _, (_, who, (x, y)) in attacks:
         assert all(w.units[i]["kind"] == "marine" for i in who)
-        assert abs(x - berlin["x"] / 32) <= 1.5 and abs(y - berlin["y"] / 32) <= 1.5
+        assert abs(x - (st.drop_at[0] - norway.ASHORE_ON)) <= 1.5 and abs(y - 91) <= 1.5
+        assert x < st.drop_at[0] < 130                  # on from Russia's men (130 to 133)
         sent |= set(who)
     assert sent == set(range(3, 19))                             # every man put down
-    assert any("sent on, attacking, toward 100, 89" in l for l in w.lines)
+    assert any("sent on, attacking, toward 119, 90" in l for l in w.lines)
     # (a box came back full: a crowd hides men, so one more look a little
-    # later; nobody of ours is seen there then, and that is the end of it)
+    # later. Since trial 75 the men are only ASHORE_ON tiles on by then,
+    # still in the picture: they are ordered on again, to the same place,
+    # and that is the end of it)
     assert st.ashore is not None
-    n = len(w.orders)
+    goals = {o[2] for o in w.orders if o[0] == "attack"}
     w.sleep(norway.ASHORE_AGAIN + 0.1)
     norway.cycle_step(w, allies, m, st, "pic")
-    assert st.ashore is None and len(w.orders) == n
-    assert any("0 of ours seen there, 0 sent on" in l for l in w.lines)
+    assert st.ashore is None
+    assert {o[2] for o in w.orders if o[0] == "attack"} == goals and len(goals) == 1
 
 
 def test_men_put_down_on_the_city_go_for_the_nearest_of_his_or_stay(monkeypatch):
@@ -502,7 +509,7 @@ def test_men_put_down_on_the_city_go_for_the_nearest_of_his_or_stay(monkeypatch)
     # none of ours seen at the landing yet: one more look, a little later
     w, st = cycle_world(monkeypatch)
     allies = Allies(FRONT, HIS_BY_WARSAW)
-    st.go = (BERLIN, w.t - norway.GO_DELAY, "gone east")
+    st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
     norway.cycle_step(w, allies, m, st, "pic")
     for u in w.units[3:19]:
         u["inside"] = True                              # (still coming down)
@@ -530,7 +537,7 @@ def with_the_army(monkeypatch, at=(165, 74)):
     m = trial.load_map()
     w, st = cycle_world(monkeypatch)
     allies = Allies(marching(*at))
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (norway.BATTLE, w.t, "gone east")
     w.sleep(norway.GO_DELAY + 0.1)
     norway.cycle_step(w, allies, m, st, "pic")
     assert st.cycle == "with"
@@ -552,7 +559,7 @@ def test_on_russia_s_word_the_dropships_leave_with_its_army_and_hold_over_it(mon
     # (a few units on the move are no army to fly with: the word waits at home)
     assert norway.army_toward(Allies(marching(165, 74, 60)), "pic", m, BERLIN) == (None, 0)
     assert norway.front_at(allies, "pic", m, BERLIN)[2] == 0    # (none of his near)
-    st.go = (BERLIN, w.t, "gone east")
+    st.go = (norway.BATTLE, w.t, "gone east")
     w.sleep(norway.GO_DELAY - 1)
     norway.cycle_step(w, allies, m, st, "pic")
     assert not w.orders and st.cycle == "home"                  # the 25 s stand
@@ -569,7 +576,7 @@ def test_on_russia_s_word_the_dropships_leave_with_its_army_and_hold_over_it(mon
     assert not any("fly to unload" in l for l in w.lines)
     assert norway.plan_words(st) == "holding over Russia's army"
     assert "holding over Russia's army, " in norway.board_facts(w, st)["Dropships"] + ", "
-    assert len(norway.answer_line(st, ("go", BERLIN, "gone east"))) <= norway.CHAT_LONGEST
+    assert len(norway.answer_line(st, ("go", norway.BATTLE, "gone east"))) <= norway.CHAT_LONGEST
 
 
 def test_the_dropships_follow_russia_s_army_as_it_marches(monkeypatch):

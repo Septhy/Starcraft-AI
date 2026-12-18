@@ -5175,3 +5175,203 @@ at by the board, they have their own tests on pictures).
 4. Should some men stay at Oslo until the depot stands, to guard the
    SCV and the city, or all go back as built?
 5. The numbers under E.
+
+## Trial 75 (12 December 2026): the drop goes in ahead of Russia, and to no city
+
+The owner's words after the trial (build 37c8a0a), points 1 and 2 of
+five:
+
+> 1. Norway still drops way too far behind from the front. When Russia
+> hits, Norway should always drop ahead of Russia's forces (into the
+> enemy). 2. When Russia says gone east, Norway says it drop a "Berlin"
+> - it shouldn't drop on any specificed city. It must drop where the
+> main battle (action) is naturally occurring when Russia hits.
+
+### A. What was found on the frames
+
+Read off the minimap of the recording's frames (one about every half
+second; tiles; our men are the green of the minimap).
+
+**Drop 1 ("gone east" heard at 4:33, the Dropships sent at 4:57).**
+
+| when | Russia's foremost men | our men | what |
+|---|---|---|---|
+| 5:10 to 5:12 | x 130 to 132 | flying, (147, 72) to (141, 77) | the last aim, at (130, 88): two tiles in front of its foremost men |
+| 5:20 | (124, 94) | the first out, round (128, 86) | 4 tiles behind |
+| 5:25 | (120, 88) | (128, 86), x 124 to 133, y 80 to 91 | 8 behind |
+| 5:30 to 5:32 | (114, 88) | standing there still | 14 behind; the Dropships sent home at 5:31.9 |
+| 5:38 | x 110 to 114 | sent on (seven boxes, 6.4 s of the hands), toward Berlin's place | 14 to 18 behind |
+| 5:50 | (104, 96) | (114, ..) | his men gone from the minimap there by 5:47 |
+
+Why it was behind: (a) the aim was two tiles in front of Russia's
+foremost men (`FRONT_AHEAD = 2`, and no farther than halfway to his
+nearest); (b) Russia's men went on about a tile a second, the last aim
+was 5 to 6 s before the Dropships were over the point, and the men
+take some 12 s to step out; (c) the men stood until the Dropships were
+sent home, and were then sent to the city's place.
+
+**Drop 2 ("gone balks" heard at 8:28, sent at 8:55 to (154, 119),
+aimed again at 9:10 to (146, 118)).** Our men came down round (146,
+117), x 142 to 153, y 112 to 123, and stood from 9:19 to 9:35.
+Russia's army stood all round the city's place (153.5, 123.5); its
+foremost men were south of it, at (146 to 154, 124 to 130), against
+his body at about (139, 134). Our men were 7 to 12 tiles north of
+Russia's foremost men: in its rear. Why: the "foremost" were the ten
+of its army's pixels nearest the city's place, and with its army
+standing on that place they were whichever stood nearest the middle of
+its own army; the aim moved 8 tiles west into its rear. The men were
+then sent on to the city's place (154, 124), not toward his.
+
+Two more things the frames showed: one of the recorder's pictures was
+torn (blocks of red over the minimap at 5:15) and five were black; a
+torn one read as a battle 40 tiles off. Whether the bot's own pictures
+tear is not established.
+
+**Drop 3 (an ally's order for a city, 13:24).** No battle of Russia's
+near: on the city, as built. The escort waited 12 tiles short of the
+drop point ("the trade there is not the fighters'", 8 fighters against
+one bunker, nobody losing anything: 1.0). The Dropships went in
+without it and unloaded (19 and then 12 of ours seen on the ground, 21
+sent on), were sent home at 14:11 and were home at 14:40; the log has
+no line of a Dropship lost. The escort lost 4 of its 8 fighters while
+it waited (14:01 to 14:18). Not changed here (the fighters are another
+piece of work); written down for it.
+
+### B. What was built (`bot/norway.py`)
+
+**Russia's word names no city.** `heard_go` gives `BATTLE` ("Russia's
+battle") as the place for "gone east" and "gone balks"; the log line of
+the drop, the board ("asked of us: drop at Russia's battle (gone
+east)"), the status line and the confirmation in the chat ("Norway:
+flying to Russia's battle, 6/7 full.", 44 letters) say that and name
+no city. The word keeps one thing of its side of the map: `SIDE` (east:
+Berlin's place, balks: Romania's place) is where Russia's army is
+looked for while it has not met his yet (`fly_with`, `with_step`), and
+it decides between two battles of like size. "@N drop <city>" is an
+order and keeps its city: near a battle of Russia's (within
+`FRONT_REACH` of the city) it goes to that battle, otherwise on the
+city, as before.
+
+**Where the battle is** (`battles`, `battle_for`). Russia's army's
+pixels on the minimap that stand within `FRONT_MEET` tiles of his
+(what has stood still for long left out, as before) are linked into
+battles (`BATTLE_LINK` 6 tiles); the biggest is the main battle. Of
+two where the second has two thirds of the first or more
+(`BATTLE_CLOSE`), the one nearer the word's side.
+
+**Ahead of Russia, into the enemy** (`battle_point`,
+`ahead_of_front`). His body at the battle is the middle of his colour
+within `BODY_REACH` (25) tiles. Russia's foremost men are the
+`FRONT_MEN` (10) pixels of its army in the battle nearest his body
+(not nearest a city). The drop point is `FRONT_AHEAD` tiles on from
+them toward the middle of his body, and no farther than his body
+reaches along that line; taken ashore as before.
+
+`FRONT_AHEAD = 10` is a proposal. It rests on drop 1: Russia's men
+went 8 tiles on between the last aim and our first men out, and 14 by
+the time the Dropships were sent home. With ten, the first men out at
+drop 1 would have stood two tiles ahead of Russia's foremost men; by
+the time the last was out, Russia's men would still have passed them
+(some 8 tiles), so fast was its advance there. When its army is held,
+ten is ten tiles into his. At the two
+drops of the trial the new aim would have been: drop 1, (122, 91) in
+place of (130, 88); drop 2, (138 to 141, 134 to 135) in place of (146,
+118).
+
+**Aimed again from fresh looks** (`follow_front`, as before, every 3 s
+until 2 s before they are over the point). New: a battle read more
+than `FRONT_JUMP` (20) tiles from the one flown to is believed only
+when the next look shows it there too (the torn picture; another
+battle grown bigger).
+
+**The men go on into the enemy** (`ashore_toward`, `ashore_on`). At
+Russia's battle the men attack-move to the middle of his that shows
+within `ASHORE_REACH` of the landing; if that is nearer than
+`ASHORE_ON` (6) tiles, because they came down in among his, they go
+`ASHORE_ON` tiles on along Russia's line of advance, never back toward
+its men; none of his left near, to his body at Russia's nearest battle
+within `ASHORE_FOLLOW` (60) tiles; nothing to go to, they stay and the
+log says so. To no city. An order's drop keeps its city for this.
+
+**Whether Russia's attack has gone** (`drop_reflexes`,
+`battle_shows`). The drop point is now ahead of Russia's men, so the
+camera there need not see any of them. A drop at a battle is not
+turned home for "Russia's attack at the drop point gone" while the
+minimap still shows its army meeting his within `FRONT_JUMP` tiles of
+the drop point; once it does not, the camera is asked as before, at
+the drop point and where its foremost men were last noticed, on two
+looks running.
+
+**What stands unchanged.** The landing's trade (`not_safe`: wait short
+of the point while the trade is not ours), the fleet's rule (1.75,
+land regardless under his fleet), Oslo first, the Dropships leaving
+with Russia's army and holding over it until it meets his, and home
+after `GO_STALE` if it never does.
+
+### C. "Always into the enemy" and the landing's trade
+
+These two can clash, and it is not decided here: the trade decides, as
+before. What it would have said at the new landing points of trial 75:
+
+- Drop 1, (122, 91): the camera showed that ground twice while the
+  Dropships flew. 5:11.8: 2 of his men and 4 tanks, 2 of Russia's: the
+  trade ours (9.0). 5:12.9: 3 tanks: ours (99). It would have landed
+  either way.
+- Drop 2, (141, 135): no picture of the game shows that ground. On the
+  minimap, within 8 tiles of it: Italy's colour, 85 pixels (19 to 24
+  of them buildings the map gives it), none of Germany's, and none to
+  2 of Russia's army from 9:15 to 9:36. The eyes count Germany's men
+  only: the trade would have counted none of his and let the Dropships
+  land, among Italy's units, 7 to 10 tiles ahead of Russia's foremost
+  men, with none of Russia's near for 20 s and more.
+
+### D. Tests
+
+`tests/test_norway_trial75.py`: nine tests. Two on the minimap alone
+cut from the trial's frames (`tests/data/minimap_trial75_east.png`,
+5:10, and `minimap_trial75_balks.png`, 9:15: no chat, no names, no
+kills list), seven in the simulated game. The tests of trial 74 and
+of `tests/test_norway.py` that held the old rule (a drop between the
+two lines; Russia's word standing for a city; the men sent to the
+city's place; Russia's men counted by the camera at the drop point)
+were changed with it. In one simulated game (Russia's word going first
+while the Dropships are filled for Oslo) the Dropships are home 4 s
+later than they were, because the second look at the landing still
+sees the men, who fight where they came down; its last line accepts
+eleven of twelve Dropships full for Oslo as well as twelve. No pin of
+the opening moved (`tests/test_norway_pins.py`). The whole suite: 961
+pass. The test bench over the 36 recordings held (trial 75's among
+them), against the build of the trial: 0 changed. The bench runs the
+board and the eyes over the recordings and reads the drops from the
+logs as they were flown; it does not fly a drop again, so it says only
+that nothing else moved. Where the new aim falls on trial 75's frames
+is in A and B above and in the two pictures' tests.
+
+### E. Untried live
+
+All of it. In particular: how well the foremost men and his body are
+read when three colours of his are about; whether ten tiles is right
+when Russia's army is held and not advancing; the second look at the
+landing ordering on again men who are still in the picture (some 6 s
+of the hands at seven Dropships' men); the men's way when they came
+down beyond his body.
+
+### F. Questions for the owner
+
+1. Drop 2 of trial 75, with the new aim: the Dropships would come down
+   among Italy's units south of Romania, ten tiles ahead of Russia's
+   foremost men, with nobody of Russia's near for 20 s. The bot cannot
+   count Italy's or Spain's men (only Germany's), so the landing's
+   trade sees none of his there and lets it land. Is that what "always
+   into the enemy" means there, or should a drop point with much of
+   Italy's or Spain's colour on the minimap and none of Russia's be
+   held back to Russia's foremost men?
+2. Where the bot does count his men (Germany's) and they are more than
+   ours can take: as built the Dropships wait short of the point for
+   an opening. Should they land all the same when Russia is hitting?
+3. Ten tiles ahead of Russia's foremost men: at drop 1 that was the
+   ground Russia's men reached as our first men would have been
+   stepping out, and passed while the rest did. Farther, nearer, or
+   right?
+4. Two battles at once: the bigger goes, and the word's side decides
+   only between two of like size. Right?
