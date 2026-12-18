@@ -4815,13 +4815,15 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
+    # ("supply at its limit", after trial 75, carries out the owner's
+    # words of 12 December 2026 and acts; its numbers are proposals)
     assert not [s["name"] for s in rows if s.get("proposed")]
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "the Factory lost",
                       "home attacked", "nothing listed fits",
-                      "Oslo cleared of the enemy",
+                      "Oslo cleared of the enemy", "supply at its limit",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
     assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)

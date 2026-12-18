@@ -1323,6 +1323,46 @@ def men_seen(screen, away=(), clear=(66, 56)):
     return join_pads(team_pads(screen, "orange"), away, clear)
 
 
+# What stands on a supply depot's place by Arkhangelsk (trial 75, measured
+# on the place's 3 by 2 tiles in the pictures of 118, 135 and 160 s: the
+# ground there is dark grass):
+#                      lit pixels     Norway's orange
+#   bare ground        0.00 to 0.01   0
+#   a depot being      0.04 to 0.08   0 (18 to 91 with an SCV at it)
+#   built, or halted
+#   a depot finished   0.23 to 0.27   472 to 613
+#   Russia's depot     0.15           5
+#   half in the place
+DEPOT_LIT = 90                 # a pixel's brightest colour above the ground's
+DEPOT_BARE = 0.02              # lit share under which the place is bare
+DEPOT_FULL = 0.18              # lit share of a finished depot, at least
+DEPOT_ORANGE = 300             # and this much of our orange on its panels
+
+
+def depot_seen(screen, box):
+    """What stands in a supply depot's place, a box of the screen (its
+    3 by 2 tiles): "finished" (a depot of ours stands, its orange panels
+    shown), "empty" (bare ground) or "unfinished" (anything else: one
+    being built or left half built, as far as one look can tell; an SCV
+    or men on bare ground and another's building read so too, which is
+    why the game's own footprint is asked before anything is built).
+    None if the box does not lie in the game view."""
+    if screen is None or tuple(getattr(screen, "size", ())) != tuple(SCREEN):
+        return None
+    l, t, r, b = (int(v) for v in box)
+    gl, gt, gr, gb = GAME_AREA
+    if l < gl or t < gt or r > gr or b > gb or \
+            any(on_hud(x, y) for x in (l, r) for y in (t, b)):
+        return None
+    a = np.asarray(screen.convert("RGB"))[t:b, l:r].astype(np.int16)
+    lit = float((a.max(axis=2) > DEPOT_LIT).mean())
+    if lit < DEPOT_BARE:
+        return "empty"
+    if lit >= DEPOT_FULL and int(_orange(a).sum()) >= DEPOT_ORANGE:
+        return "finished"
+    return "unfinished"
+
+
 def allies_seen(screen, colours=("brown", "teal")):
     """Our allies' men on the game screen, by colour: {colour: [screen
     points]}, one a man (a tank's trim or a ship's pods count as one or

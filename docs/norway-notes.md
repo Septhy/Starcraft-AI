@@ -5375,3 +5375,171 @@ down beyond his body.
    right?
 4. Two battles at once: the bigger goes, and the word's side decides
    only between two of like size. Right?
+
+## Trial 75 (12 December 2026): the depots finished, more supply when it is needed, and Dropships up to twelve
+
+The owner's words after the trial (build 37c8a0a, 14 min 43 s), points
+3 to 5 of five:
+
+> 3. Norway has some unfinished supply depots in Siberia.
+> 4. Norway doesn't ever try to build up to 12 dropship capacity.
+> 5. If Norway needs more supply, let it build additional supply depots.
+
+### A. What the recording shows
+
+**The depots.** Twelve were ordered by Arkhangelsk between 75.6 and
+151.3 s, and the job ended there ("all ordered"). The supply's limit
+never passed 122 = 58 + 8 x 8: eight finished. The four that did not,
+each seen on the frames:
+
+| place | ordered | what happened |
+|---|---|---|
+| (197, 14) | 84.3 s | Begun at about 122 s (its SCV was late). At 124.1 s the bot picked that SCV for the next depot. No build menu came: it was building (sparks at 123.3, 123.8, 124.3 s). The bot then pressed Esc twice (124.9 s) with that SCV alone selected. An SCV that is building shows one button only, bottom right, and Esc presses it: the building is halted. From 125.5 s it stood as it was, no sparks, the SCV beside it; at 135 s the SCV was gone (given the next depot at 133.6 s). |
+| (198, 22) | 144.0 s | The next Esc came 2.3 s after the order, the SCV still selected and two tiles from the place. At 160.3 s it stood at its first stage, the SCV standing by. |
+| (205, 14) | 95.0 s | Never begun: bare ground on every frame. Its SCV was given the next depot at 122.2 s. An order placed was counted as a building begun. |
+| (202, 25) | 151.3 s | Being built at 160.3 s (sparks). At 164.1 s the whole SCVs' key was sent to the repair spot by the Dropships. |
+
+Not established: why two of the four SCVs began their first depots 27
+to 38 s after the order while the other two began theirs within 9 s.
+They were most likely still on their way to Arkhangelsk (a guess: the
+frames do not show the way).
+
+**The Dropships.** D was pressed twelve times by 270 s (5 at 127 s, 2
+at 163 s, 4 at 233 s, 1 at 270 s), and seven Dropships came. The board
+read 250 minerals at every look from 2:56 to 4:45, and a Dropship is
+300 (the map's unit settings; the two ordered at 163 s took the
+minerals from 850 to 250): the game took none of the five pressed at
+233 and 270 s. The bot reckoned "5 more at most in the making" and
+ordered no more. That reckoning ended only after 75 s of regular looks
+with the count standing still, and every drop began the wait afresh.
+D was next pressed at 716 s, five times, with 4,300 minerals and the
+supply at 126 of 122: refused again, and believed again.
+
+**The supply.** 110 of 122 from 3:27, 116 at 5:33, 120 at 7:43, over
+the limit from 8:46 (126, then 130): what the map gives comes whatever
+the limit, what we order does not. Marines were ordered all the same
+(they filled the Barracks' queue, "the Barracks's queue is full" from
+8:30 on), and 7,250 minerals lay unspent at the end.
+
+### B. What was built
+
+**Every depot ordered is finished** (`bot/norway.py`, "every depot
+ordered is finished").
+
+- An SCV with a depot's order is let go by a key of ours before any
+  Esc (`scv_let_go`: the SCVs' own key, several of them selected, Move
+  on the card; Esc then presses nothing). An SCV found building when
+  it is picked (its card: one button, bottom right; `scv_building`) is
+  let go the same way, never by Esc.
+- Every depot ordered is written down until it is seen finished
+  (`st.depot_sites`). Seen means on the screen: `live.depot_seen` reads
+  a depot's place as finished (our orange panels), unfinished or bare
+  ground, measured on the trial's pictures of 118, 135 and 160 s.
+- The job "depots finished" (`finish_depots`): the oldest depot not
+  seen finished 25 s after its order is looked at. If it is not
+  finished, an SCV with no depot of its own is picked alone and the
+  game's own footprint is asked: green, the ground is bare, and the
+  depot is ordered again; red, a building stands there, and the SCV is
+  sent onto it with a right-click. Three tries for each, then it is
+  left and the log says so.
+- The SCVs' walk to the repair spot, their repair of the Dropships and
+  the Barracks' repair wait while a depot ordered is not seen finished.
+
+**Dropships up to twelve.**
+
+- No more are ordered than the board's minerals pay for and its supply
+  has room for (`dropships_payable`); the log says which stopped them,
+  once for each reason. The first order at the tax follows the same
+  rule and waits for the money for one.
+- Each one ordered has its time in the queue (`DROP_LONGEST`, 36 s).
+  Once the last one's is past, what has not come out was never taken
+  and is ordered again, whatever the looks were. The older rule (75 s
+  of regular looks with the count still) stands beside it.
+
+**More supply** (the owner's point 5).
+
+- The row "supply at its limit" of the table (the owner's own words,
+  so not marked a proposal, as the Oslo row is not; it acts; its
+  numbers are ours and are proposals) starts the job "more supply". Its sign: the board's supply has no room for
+  the Dropships still to be ordered (2 each) and 8 beyond what is
+  used, up to the game's 200, counting what the depots under way will
+  give.
+- The job orders one more depot at a time (`more_depot`), by an SCV
+  with no depot of its own: on a place of the field not yet used, then
+  on six places west of it, only where the screen shows bare ground
+  (no building, no men) and the game's footprint is green. Each is
+  watched and finished as the first twelve are.
+- A depot's price is kept back before marines are ordered, and no
+  marine is ordered that the supply has no room for.
+
+### C. Numbers (all proposals)
+
+| name | value | rests on |
+|---|---|---|
+| `DEPOT_LATE` | 25 s | the slowest depot finished in trial 75 took 19 s from its order |
+| `DEPOT_TAKEUPS` | 3 | a place may be one that cannot be built on |
+| `DEPOT_CHECK` | 5 s | a look moves the view and takes about a second |
+| `live.DEPOT_BARE`, `DEPOT_FULL`, `DEPOT_ORANGE` | 0.02, 0.18, 300 | bare ground 0.00 to 0.01 lit; unfinished 0.04 to 0.08; finished 0.23 to 0.27 and 472 to 613 orange |
+| `DROP_LONGEST` | 36 s | trial 62: two out 72 s after five ordered. The map's own figure is 9.5 s (225 time units at Fastest); the longer is taken so that none is ordered twice |
+| `DROP_SUPPLY` | 2 | the game's own figure |
+| `SUPPLY_MARGIN` | 8 | one depot's worth: a Barracks' queue of five marines and three to spare while the next depot is built |
+| `MORE_FAR` | 20 s | the SCVs' way from the repair spot to the field |
+| `MORE_FIELD` | six places | west of the field; nobody has built there in a recording |
+
+### D. Tests (`tests/test_norway_supply75.py`)
+
+Eleven. Two on real pictures of the trial: the two views of the depots'
+field (finished, left half built, never begun, being built, Russia's
+depot not taken for ours) and the card of the SCV that was building.
+Nine in the simulated game, with the depots built as the game builds
+them (an SCV walks to the place, works, and an Esc with it alone
+selected, any other order, or a new building's order halts it): twelve
+ordered and twelve finished with another job's Esc after every turn,
+also with the screen answering late; a depot never begun ordered again
+and one halted taken up; the SCVs not called away before the last is
+finished; no Dropship ordered beyond the money and the supply; an order
+the game did not take forgotten in its time; more depots up to the
+ceiling of 200 and none where men stand; the row and its job; marines
+after the depot's price. Without the fix the first of these shows three
+depots halted by Esc and nine finished.
+
+The test of the table's rows (`tests/test_norway.py`) was changed with
+what it tests: one row is a proposal now. No pin moved.
+
+The whole suite: 963 pass. The test bench over the 36 recordings held,
+against 37c8a0a: 0 changed (it runs the board and the eyes it uses; the
+depots' places are not looked at by the board, they have their tests on
+pictures).
+
+### E. Untried live
+
+All of it. In particular:
+
+- that several SCVs selected together show Move while one of them is
+  building, so that Esc presses nothing (the fix rests on this; if all
+  of them are building the card does not show Move, and the older
+  guard on Esc takes over);
+- that a right-click on a depot left half built makes the SCV go on
+  with it;
+- `live.depot_seen` on the bot's own pictures (it was measured on the
+  recorder's), and with chat lines lying over a place (a place read as
+  unfinished for that is asked of the footprint, and built on if it is
+  green);
+- the six places west of the field;
+- how long a Dropship really takes on this map.
+
+### F. Questions for the owner
+
+1. The supply is at 150 of 154 and five Dropships are still to come.
+   The bot builds depots until there is room for those five and 8
+   more. Is 8 the right reserve, or should it build further ahead?
+2. The depots' field by Arkhangelsk is full, and more supply is
+   wanted. The bot tries six places just west of the field. Is that
+   where further depots should go, or somewhere else?
+3. A depot ordered is still not finished after three tries (something
+   stands in its place). The bot leaves it and says so in the log.
+   Should it order one on another place instead?
+4. Minerals are short and both a Dropship and marines are wanted. The
+   bot keeps back the price of up to three Dropships before marines,
+   as before. With twelve Dropships as the aim, should all the missing
+   ones come before any marine?
