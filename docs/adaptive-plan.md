@@ -1087,10 +1087,10 @@ others are what the trials showed (docs/air-overhaul-plan.md).
 |---|---|---|
 | two hits lost in a row at one front | `lost_hits` (exists) | the next hit to the other front; if that too is lost, wait for `BIG_HIT` |
 | the enemy at the massing place | the board (exists); `recall` acts on it already | as built; a hit being sent is finished first unless the mass is being lost |
-| no money for a round | the board (exists) | tax first: a building to every clear city; no upgrades, no Scouts meanwhile |
+| no money for a round (for two minutes since the owner's answer of 12 December 2026, below) | the board (exists) | tax first: a building to every clear city; no upgrades, no Scouts meanwhile |
 | the fleet down to a few | the keys' count (exists) | it stays parked until the factories have refilled it to a stated least (proposed: 8) |
-| the hit is lost early (trial 48: the board named hit 1's losses 21 s after the first box; the play gave it up two minutes later) | the board's "our losses by" at the hit's front, with the battle's verdict not yet "losing" | the rest of the mass is not sent after it; the fleet waits behind |
-| his fighters gather where the army is going (trial 48: 23 of 43 Scouts lost at Munich; the schedule said so 28 s before, the board saw 25) | the schedule's line for the place, or the board's fighters in view there | the fleet is not steered there: it waits behind the army until the trade there is ours |
+| the hit is lost early (taken out on the owner's answer of 12 December 2026, below) (trial 48: the board named hit 1's losses 21 s after the first box; the play gave it up two minutes later) | the board's "our losses by" at the hit's front, with the battle's verdict not yet "losing" | the rest of the mass is not sent after it; the fleet waits behind |
+| his fighters gather where the army is going (trial 48: 23 of 43 Scouts lost at Munich; the schedule said so 28 s before, the board saw 25) | the schedule's line for the place, or the board's fighters in view there (the board's only since the owner's answer of 12 December 2026, below) | the fleet is not steered there: it waits behind the army until the trade there is ours |
 | his aircraft over our army, the trade ours (the owner, 11 December 2026) | the steering's picture and trade (`steer_trade`) | the dogfight starts; the ground gets no order meanwhile |
 | a dogfight has ended (trial 48: 34 s with no order) | the job's end | the plain move to its waiting spot behind the front |
 | the tax's SCV not started on three tries | the log's sign | no more tries this game; buildings only; the allies told |
@@ -1650,6 +1650,91 @@ done about the air's turns: the play is the same, and the pins say so.
   at its time or waits. The numbers above say that the near rate needs
   stage 8.6's faster look first, or a slower rate (every 5 s costs a
   quarter longer at a second a turn).
+
+**The owner's answers on the signs, 12 December 2026.** Four of the
+signs' questions were put to the owner after stage 8.3's run over the
+trials. The answers, as given: "1. B   2. A   3. A  4. How is that even
+possible? it should be in all games." Each is its own commit, after
+stage 8.5a.
+
+1. *"The hit is lost early" (it rang in 26 of 28 hits). B: take this
+   bell out.* The sign `hit_lost_early`, its row in
+   `data/answers_russia.json` and its tests are gone (the table has
+   seven rows). For the record: it was built in stage 8.3 (a hit out,
+   our men falling fast at its front, the battle's verdict not yet
+   "losing"); over trials 40 to 48 it would have spoken in 26 of the
+   28 hits, before every one of the 17 the play gave up and in 9 it
+   never gave up; the owner had it taken out.
+2. *"His fighters gather". A: keep only the half that rings when
+   fighters are actually seen.* The half that spoke by the map's clock
+   (`_fighters_due`, with the schedule's names and times) is gone:
+   `fighters_gather` says only what the board has in view where the
+   army is going. The number for "many" stays a proposal (8).
+3. *"No money". A: it rings after about two minutes with no money.*
+   `trial.BROKE_SECONDS` is 120 (the exact number a proposal); it was a
+   whole round (205 s), which a tax paid in it always broke, so it
+   never once spoke. The rule is Russia's own (`trial.board_situations`,
+   read by Russia's board and by the table's row, now "no money for two
+   minutes"). Norway's board is given `norway.board_situations`, which
+   has no such situation, and nothing of Norway's reads this span:
+   nothing of Norway's changes.
+   - Over the nine trials it now speaks 9 times, in six of them (40;
+     42 twice; 43; 45 twice; 47 twice; 48; never in 41, 44 and 46),
+     between 8:45 and 18:22 of the game, each time with 0 or 25
+     minerals at the most for the two minutes, and it is over 3 to 35 s
+     later when money comes (once it lasts to the trial's end). Stage
+     8.3 counted five trials from the board's lines every 15 seconds;
+     by every reading it is six.
+   - This is read with the bench's replay and Russia's board given the
+     situation, as in stage 8.3. The bench itself gives Russia's board
+     no situations, so its comparison cannot show it.
+   - That run found a fault the shorter span brought out: with no
+     reading of the money inside the span (a gap of more than two
+     minutes) the rule had nothing to take the most of and the board's
+     look raised. It now says nothing then (its own commit, tested).
+4. *The opening chat (the Messaging window "could not be set to allies"
+   in eight of the nine trials). "How is that even possible? it should
+   be in all games."* It is in all games that have another player in
+   them. In those eight the game showed no Messaging button at all: the
+   plate over the minimap, right of the first button, is blank and
+   hatched, and the first button shows the terrain sign. In trial 48
+   and in five of Norway's six trials the button was there, and the
+   setting worked every time. Ctrl+Enter was used in the eight, so
+   nothing went to the enemy.
+   - `trial.messaging_button` reads the plate: the Messaging sign is
+     345 to 392 bright yellow pixels in its box, the blank plate 0 to 3
+     (every recording held; the bar is 100); the first plate's sign
+     (688 to 1012) says that the picture shows the plates at all.
+   - `trial.opening` reads it before it clicks. No button: one line
+     ("chat: this game has no Messaging button (no other player in
+     it): Ctrl+Enter is used for the allies"), no click, no Esc, and the
+     job "opening chat" has not failed. The button there and the window
+     still not set: the old line and the failure stand. A picture that
+     does not show the plates decides nothing: the old way.
+   - Russia reads it on the game's first picture, which it has already
+     (no new look). Norway calls the same function and takes one look
+     of its own after the name line: one picture more at its start.
+   - Tested on the two plates cut from two trials' pictures
+     (`tests/data/messaging_plate_none.png`, `..._there.png`: the game's
+     own buttons, no chat and no name on them).
+   - No pin moved. The pretend game is a game with the button (its
+     window opens at a click), so it still sets allied chat by the two
+     clicks; it draws the button's sign now, under its men (pasted over
+     them it hid a man from two hits' counts, the pretend game having
+     no panel). Norway's tests put their own opening in the place of
+     this one, so its pins do not run it. The clicks and Esc presses
+     saved are saved in games with no button, of which no pin holds
+     one.
+
+Checked after the four: the seven pins are the same event for event
+(none written again), and the suite passes (957). The bench over the
+36 recordings then held, against 37c8a0a: 0 changed. That is as the
+answers intend: the bench runs the eyes and the board over the
+pictures, and gives Russia's board no situations and the table's signs
+no part, so a bell taken out, a half dropped and a span shortened
+change nothing it writes; what they change is said above, from the
+replay with the situation given. The opening is not run by the bench
+either.
 
 ## Phase 4b: teamwork
 
