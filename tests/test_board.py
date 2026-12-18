@@ -516,7 +516,7 @@ def test_russia_and_norway_name_their_own_situations():
     io.t = 17.0
     said = norway.board_facts(io, ns)
     assert said["Finland"] == "clear"
-    assert said["asked of us"] == "drop at Berlin (gone east), 12 s ago"
+    assert said["asked of us"] == "drop at Russia's battle (gone east), 12 s ago"
 
 
 def test_norway_makes_a_board_and_shows_it_every_picture_it_takes(monkeypatch):

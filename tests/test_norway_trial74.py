@@ -78,20 +78,20 @@ def test_the_drop_point_is_in_front_of_russia_s_men_where_they_meet_his():
     east of Berlin (the bot's men stood 20 tiles north-east of there, by
     the bunker). And at 12:43, the ally's order for Berlin: a small party
     of Russia's stood five tiles from his at Berlin's eastern edge; the
-    bot unloaded two tiles behind it. The drop point is on land, between
-    Russia's foremost men and his."""
+    bot unloaded two tiles behind it. The drop point is on land. Since
+    trial 75 (the owner: "always drop ahead of Russia's forces (into the
+    enemy)") it is FRONT_AHEAD tiles on from Russia's foremost men toward
+    the enemy's body there, not between the two lines."""
     m, watch = trial.load_map(), Minimap()
-    for name, (x0, x1, y0, y1) in (("front", (115, 122, 84, 90)), ("order", (101, 106, 83, 88))):
+    for name, (x0, x1, y0, y1) in (("front", (106, 111, 87, 92)), ("order", (93, 98, 84, 89))):
         pic = minimap(name)
-        front, met, seen = norway.front_at(watch, pic, m, BERLIN)
+        front, body, seen = norway.front_at(watch, pic, m, BERLIN)
         point, n = norway.drop_point(watch, pic, m, BERLIN)
         assert n == seen >= norway.FRONT_MEN
         assert x0 <= point[0] <= x1 and y0 <= point[1] <= y1, (name, point)
         assert norway.on_land(*point)
-        # in front of Russia's men: nearer his than they are, and not
-        # past the middle between the two
-        assert far(point, met) < far(front, met)
-        assert far(point, front) <= min(norway.FRONT_AHEAD, far(front, met) / 2) + 0.01
+        assert abs(far(point, front) - norway.FRONT_AHEAD) <= 0.5       # ahead of its men,
+        assert far(point, body) < far(front, body) - norway.FRONT_AHEAD + 1   # toward his body
 
 
 def test_the_men_put_down_are_seen_and_boxed_where_they_stand():
@@ -140,13 +140,15 @@ def test_buildings_thin_lines_and_what_stands_alone_are_not_russia_s_front():
     front, met, seen = norway.front_at(watch, "pic", m, BERLIN)
     assert seen >= norway.FRONT_MEN and 129.5 <= front[0] <= 132 and 125 <= met[0] <= 127
     (x, y), n = norway.drop_point(watch, "pic", m, BERLIN)
-    assert n == seen and abs(front[0] - x - norway.FRONT_AHEAD) < 0.3 and abs(y - front[1]) < 1
-    # the two lines three tiles apart: halfway between them, not among his
-    # (just west of Warsaw's beacon, which is no unit of his)
+    # (trial 75: ahead of its men, in among his; his party is a tile and a
+    # half deep, and the drop goes no farther on than its far side)
+    assert n == seen and 124 <= x <= 126.5 and abs(y - front[1]) < 1
+    assert far((x, y), front) <= norway.FRONT_AHEAD
+    # the two lines three tiles apart: in among his all the same
     close = Allies(FRONT, [(126.9 + 0.7 * (i % 2), 90 + 0.7 * (i // 2)) for i in range(8)])
     front, met, _ = norway.front_at(close, "pic", m, BERLIN)
     (x, y), _ = norway.drop_point(close, "pic", m, BERLIN)
-    assert far((x, y), front) <= far(front, met) / 2 + 0.01 < norway.FRONT_AHEAD
+    assert far(front, met) - 0.5 <= far((x, y), front) <= norway.FRONT_AHEAD
 
 
 def test_an_order_with_no_front_near_goes_on_the_city_and_russia_s_word_lapses(monkeypatch):
@@ -333,7 +335,7 @@ def test_what_of_russia_s_stands_by_his_for_long_is_not_its_attack(monkeypatch):
     allies.foe |= px(HIS_BY_WARSAW)                     # and meets his there
     w.sleep(norway.GO_RETRY)
     norway.cycle_step(w, allies, m, st, "pic")
-    assert st.cycle == "out" and 127 <= st.drop_at[0] <= 130 and 89 <= st.drop_at[1] <= 93
+    assert st.cycle == "out" and 123.5 <= st.drop_at[0] <= 126.5 and 89 <= st.drop_at[1] <= 93
     # a look that shows none of Russia's (a black picture) is not kept
     n = len(st.russia_seen)
     w.sleep(norway.ARMY_LOOK_EVERY + 0.1)
@@ -443,9 +445,11 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     attack move its dropped army in the general direction towards the
     enemy." The men are on no key: the landing is looked at, our men are
     boxed where they are seen, and those who fight on foot attack-move
-    toward the city the drop was for; the Dropships are not among them."""
+    on; the Dropships are not among them. Since trial 75 the men at
+    Russia's battle come down in among his and go on into the enemy, to
+    no city: ASHORE_ON tiles on along Russia's line of advance when his
+    are all round them."""
     m = trial.load_map()
-    berlin = trial.place(m, BERLIN)
     w, st = cycle_world(monkeypatch)
     allies = Allies(FRONT, HIS_BY_WARSAW)
     st.go = (norway.BATTLE, w.t - norway.GO_DELAY, "gone east")
@@ -461,10 +465,11 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     sent = set()
     for _, (_, who, (x, y)) in attacks:
         assert all(w.units[i]["kind"] == "marine" for i in who)
-        assert abs(x - berlin["x"] / 32) <= 1.5 and abs(y - berlin["y"] / 32) <= 1.5
+        assert abs(x - (st.drop_at[0] - norway.ASHORE_ON)) <= 1.5 and abs(y - 91) <= 1.5
+        assert x < st.drop_at[0] < 130                  # on from Russia's men (130 to 133)
         sent |= set(who)
     assert sent == set(range(3, 19))                             # every man put down
-    assert any("sent on, attacking, toward 100, 89" in l for l in w.lines)
+    assert any("sent on, attacking, toward 119, 90" in l for l in w.lines)
     # (a box came back full: a crowd hides men, so one more look a little
     # later; nobody of ours is seen there then, and that is the end of it)
     assert st.ashore is not None

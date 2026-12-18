@@ -362,7 +362,6 @@ class State:
         self.drop_front = False         # the drop is aimed at Russia's front, and follows it
         self.front_looked = -1e9        # when the front was last looked for in flight
         self.ashore = None              # the men put down: [where, toward, when, looks left]
-        self.ashore_early = False       # the first men out were sent on (once a drop)
         self.front_jump = None          # a front seen far from the drop point, once
         self.front_men = None           # Russia's foremost men at the battle flown to
         self.men_aboard = False         # men were sent aboard since the last drop
@@ -4919,7 +4918,7 @@ def landing(io, mapdata, st, point, seen, n, start, held_over=None, toward=None,
     st.drop_front, st.front_looked = bool(seen) and not ruled, io.now()
     st.front_jump = None
     st.front_men = front if seen else None
-    st.ashore, st.ashore_early = None, False
+    st.ashore = None
     # (a drop made again, once, for the word before: not again after it)
     again = st.go[2] == "again"
     st.last_go, st.redrop = (st.last_go if again and st.last_go else st.go), again
@@ -5776,16 +5775,16 @@ ASHORE_REACH = 25              # tiles from the landing within which the nearest
                                # of his on the minimap is gone for instead
 
 
-ASHORE_FIRST = 4.0             # seconds after the Dropships are over the drop
-                               # point at which the first men out are sent on
-                               # (trial 75: the men of the first drop stood 19 s
-                               # where they were put, until the Dropships were
-                               # sent home and the look after that was done,
-                               # while Russia's men went 14 tiles on; the first
-                               # ship is empty some 4 s after it arrives)
 ASHORE_FOLLOW = 60             # tiles from the landing within which a battle of
                                # Russia's is gone after when none of his is left
                                # near the men
+ASHORE_ON = 6.0                # tiles from the landing that the men at Russia's
+                               # battle go on at the least (a proposal: they come
+                               # down in among his, and an attack-move onto the
+                               # ground they stand on moves nobody: those ordered
+                               # must walk off for the next box to take the rest,
+                               # ASHORE_LOOKS; men attacking on stop and fight
+                               # whatever of his they meet on the way)
 
 
 def ashore_toward(st, watch, mapdata, picture):
@@ -5807,11 +5806,29 @@ def ashore_toward(st, watch, mapdata, picture):
     if city is not None:
         return min(his, key=lambda p: ((p[0] - px) ** 2 + (p[1] - py) ** 2, p)) if his else None
     if his:
-        return statistics.median(p[0] for p in his), statistics.median(p[1] for p in his)
+        to = statistics.median(p[0] for p in his), statistics.median(p[1] for p in his)
+        return ashore_on(st, to)
     on = [(f[2], (f[1][0] - px) ** 2 + (f[1][1] - py) ** 2)
           for f in battles(watch, picture, mapdata)]
     on = [f for f in on if f[1] <= ASHORE_FOLLOW ** 2]
     return min(on, key=lambda f: (f[1], f[0]))[0] if on else None
+
+
+def ashore_on(st, to):
+    """The men's goal `to` at Russia's battle; if it is nearer the
+    landing than ASHORE_ON tiles (they came down in among his), the point
+    ASHORE_ON tiles on from the landing along Russia's line of advance
+    (from its foremost men through the landing): on into the enemy,
+    never back toward the meeting point. On land."""
+    px, py = st.ashore[0]
+    if (to[0] - px) ** 2 + (to[1] - py) ** 2 >= ASHORE_ON ** 2 or st.front_men is None:
+        return to
+    dx, dy = px - st.front_men[0], py - st.front_men[1]
+    d = (dx * dx + dy * dy) ** 0.5
+    if d < 0.5:
+        return to
+    on = (px + dx / d * ASHORE_ON, py + dy / d * ASHORE_ON)
+    return on if on_land(*on) else to
 
 
 def ashore_step(io, st, watch, mapdata, picture):
@@ -5990,15 +6007,6 @@ def cycle_step(io, watch, mapdata, st, picture):
         elif not sent:
             io.log(f"norway: the word for {city} stands, but nobody is "
                    f"aboard a Dropship yet")
-    elif st.cycle == "out" and now < st.cycle_at and not st.ashore_early and \
-            st.drop_arrive > 0 and now >= st.drop_arrive + ASHORE_FIRST and \
-            st.drop_at is not None and st.last_go and st.last_go[2] != "oslo":
-        # (the first men are out while the rest still step out: they are
-        # sent on at once, into the enemy, and do not stand until the
-        # Dropships go home; one look, the next when those go)
-        st.ashore_early = True
-        st.ashore = [st.drop_at, None if st.at_front else st.drop_home, now, 1]
-        ashore_step(io, st, watch, mapdata, picture)
     elif st.cycle == "out" and now >= st.cycle_at:
         # (every Dropship on the drop key, those that flew among them; only
         # if the panel shows Dropships alone: a key that holds none leaves
