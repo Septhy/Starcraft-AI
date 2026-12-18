@@ -471,13 +471,15 @@ def test_the_men_put_down_attack_on_toward_the_enemy_when_the_dropships_go_home(
     assert sent == set(range(3, 19))                             # every man put down
     assert any("sent on, attacking, toward 119, 90" in l for l in w.lines)
     # (a box came back full: a crowd hides men, so one more look a little
-    # later; nobody of ours is seen there then, and that is the end of it)
+    # later. Since trial 75 the men are only ASHORE_ON tiles on by then,
+    # still in the picture: they are ordered on again, to the same place,
+    # and that is the end of it)
     assert st.ashore is not None
-    n = len(w.orders)
+    goals = {o[2] for o in w.orders if o[0] == "attack"}
     w.sleep(norway.ASHORE_AGAIN + 0.1)
     norway.cycle_step(w, allies, m, st, "pic")
-    assert st.ashore is None and len(w.orders) == n
-    assert any("0 of ours seen there, 0 sent on" in l for l in w.lines)
+    assert st.ashore is None
+    assert {o[2] for o in w.orders if o[0] == "attack"} == goals and len(goals) == 1
 
 
 def test_men_put_down_on_the_city_go_for_the_nearest_of_his_or_stay(monkeypatch):
