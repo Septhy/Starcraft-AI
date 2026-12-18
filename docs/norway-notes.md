@@ -5339,7 +5339,13 @@ while the Dropships are filled for Oslo) the Dropships are home 4 s
 later than they were, because the second look at the landing still
 sees the men, who fight where they came down; its last line accepts
 eleven of twelve Dropships full for Oslo as well as twelve. No pin of
-the opening moved (`tests/test_norway_pins.py`).
+the opening moved (`tests/test_norway_pins.py`). The whole suite: 961
+pass. The test bench over the 36 recordings held (trial 75's among
+them), against the build of the trial: 0 changed. The bench runs the
+board and the eyes over the recordings and reads the drops from the
+logs as they were flown; it does not fly a drop again, so it says only
+that nothing else moved. Where the new aim falls on trial 75's frames
+is in A and B above and in the two pictures' tests.
 
 ### E. Untried live
 
