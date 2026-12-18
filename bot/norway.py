@@ -364,6 +364,7 @@ class State:
         self.ashore = None              # the men put down: [where, toward, when, looks left]
         self.ashore_early = False       # the first men out were sent on (once a drop)
         self.front_jump = None          # a front seen far from the drop point, once
+        self.front_men = None           # Russia's foremost men at the battle flown to
         self.men_aboard = False         # men were sent aboard since the last drop
         self.field_seats = {}           # the seats seen taken in each Dropship at the
                                         # field (with the men sent in since), by its tile
@@ -4320,17 +4321,17 @@ def army_toward(watch, picture, mapdata, city, still=()):
 
 def battle_point(watch, picture, mapdata, city, still=(), side=None):
     """Where the Dropships unload at Russia's battle (tile point), how
-    many of its army's pixels stand by his there, and the middle of the
-    enemy's body there; (None, 0, None) if its army is not seen meeting
-    his. The owner, 12 December 2026, after trial 75: "When Russia hits,
+    many of its army's pixels stand by his there, the middle of the
+    enemy's body there, and Russia's foremost men; (None, 0, None, None)
+    if its army is not seen meeting his. The owner, 12 December 2026, after trial 75: "When Russia hits,
     Norway should always drop ahead of Russia's forces (into the
     enemy)". So: ahead_of_front. Always on land (trial 70: a point in
     the sea north of Konigsberg): a point that falls in the sea is
     taken back toward Russia's men."""
     found = battle_for(watch, picture, mapdata, city, still, side)
     if not found:
-        return None, 0, None
-    return ahead_of_front(found[1], found[2], found[3]), found[0], found[2]
+        return None, 0, None, None
+    return ahead_of_front(found[1], found[2], found[3]), found[0], found[2], found[1]
 
 
 def drop_point(watch, picture, mapdata, city, still=(), side=None):
@@ -4338,7 +4339,7 @@ def drop_point(watch, picture, mapdata, city, still=(), side=None):
     and how many of Russia's army's pixels stand by his there (0: its
     army is not seen meeting his, and the point is the city itself; for
     Russia's word, BATTLE, there is no city: None). battle_point."""
-    point, seen, _ = battle_point(watch, picture, mapdata, city, still, side)
+    point, seen, _, _ = battle_point(watch, picture, mapdata, city, still, side)
     if seen:
         return point, seen
     if city == BATTLE:
@@ -4815,7 +4816,7 @@ def launch(io, watch, mapdata, st, picture):
     word = made_for(st)
     # (Oslo's: where our allies fight his Battleships, in Oslo itself; not
     # at Russia's front on its way there; a drop made again for Oslo too)
-    point, seen, body = (None, 0, None) if word[2] == "oslo" else \
+    point, seen, body, front = (None, 0, None, None) if word[2] == "oslo" else \
         battle_point(watch, picture, mapdata, city, russia_still(st, io.now()),
                      side_point(mapdata, word))
     if not seen and word[2] in RUSSIA_WORDS:
@@ -4826,10 +4827,11 @@ def launch(io, watch, mapdata, st, picture):
     sent, n, start = unload_at(io, st, point[0], point[1])
     if not sent:
         return False
-    return landing(io, mapdata, st, point, seen, n, start, toward=body)
+    return landing(io, mapdata, st, point, seen, n, start, toward=body, front=front)
 
 
-def landing(io, mapdata, st, point, seen, n, start, held_over=None, toward=None):
+def landing(io, mapdata, st, point, seen, n, start, held_over=None, toward=None,
+            front=None):
     """What follows the order to unload at `point` (launch; or with_step,
     for Dropships that held over Russia's army: `held_over` the seconds
     they did): the drop zone looked at and the drop aimed again if the
@@ -4837,7 +4839,8 @@ def landing(io, mapdata, st, point, seen, n, start, held_over=None, toward=None)
     state set for its reflexes, and its line in the log. `toward`: at
     Russia's battle, the middle of the enemy's body there, which is
     what lies ahead of the drop (the look on from it, the men's way);
-    for a drop on a city that is the city's place. True."""
+    for a drop on a city that is the city's place. `front`: Russia's
+    foremost men there, where the camera looks for them. True."""
     px, py = point
     city = st.go[0]
     if toward is None:
@@ -4915,6 +4918,7 @@ def landing(io, mapdata, st, point, seen, n, start, held_over=None, toward=None)
     # not one the look's rule aimed elsewhere, under his Battlecruisers)
     st.drop_front, st.front_looked = bool(seen) and not ruled, io.now()
     st.front_jump = None
+    st.front_men = front if seen else None
     st.ashore, st.ashore_early = None, False
     # (a drop made again, once, for the word before: not again after it)
     again = st.go[2] == "again"
@@ -4994,8 +4998,8 @@ def with_step(io, watch, mapdata, st, picture):
     st.with_looked = now
     russia_noted(st, watch, picture, now)
     city, still = st.last_go[0], russia_still(st, now)
-    point, seen, body = battle_point(watch, picture, mapdata, city, still,
-                                     side_point(mapdata, st.last_go))
+    point, seen, body, front = battle_point(watch, picture, mapdata, city, still,
+                                            side_point(mapdata, st.last_go))
     if seen:
         px, py = point
         here = where_flying(st, io.now())
@@ -5012,7 +5016,7 @@ def with_step(io, watch, mapdata, st, picture):
         heard_since, st.go = st.go, st.last_go
         try:
             landing(io, mapdata, st, (px, py), seen, flew or n, here,
-                    held_over=now - st.with_first, toward=body)
+                    held_over=now - st.with_first, toward=body, front=front)
         finally:
             st.go = heard_since
         return True
@@ -5402,10 +5406,27 @@ def drop_allies(go, zone):
     return zone.brown + zone.teal if go and go[2] == "oslo" else zone.brown
 
 
+def battle_shows(st, watch, picture, mapdata, now):
+    """Whether the minimap still shows Russia's army meeting his by the
+    drop point (within FRONT_JUMP tiles of it: battles; what stands left
+    out)."""
+    if watch is None or picture is None or st.drop_at is None:
+        return False
+    px, py = st.drop_at
+    return any((f[1][0] - px) ** 2 + (f[1][1] - py) ** 2 <= FRONT_JUMP ** 2
+               for f in battles(watch, picture, mapdata, russia_still(st, now)))
+
+
 def ahead_of(st):
-    """The tile point DROP_AHEAD tiles on from the drop point toward the
+    """Where else the camera looks for the allies a drop is made with
+    when it sees too few at the drop point. A drop at Russia's battle
+    comes down ahead of Russia's men: they are behind it, where its
+    foremost men were last noticed on the minimap (st.front_men). Else:
+    The tile point DROP_AHEAD tiles on from the drop point toward the
     city the drop is for (all the way, if it is nearer); None if the drop
     point is the city."""
+    if st.front_men is not None:
+        return st.front_men
     (px, py), (cx, cy) = st.drop_at, st.drop_home or st.drop_at
     d = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
     if d < 1:
@@ -5499,7 +5520,18 @@ def drop_reflexes(io, st, mapdata):
         oslo = st.last_go[2] == "oslo"
         there, left = (OSLO_ALLIES, OSLO_ALLIES) if oslo else \
             (DROP_RUSSIA_THERE, DROP_RUSSIA_LEFT)
-        if st.russia_most < there:
+        if st.front_men is not None and not oslo:
+            # (a drop at Russia's battle comes down ahead of its men: the
+            # camera at the drop point need not see them, there or at
+            # this drop at all. While the minimap still shows its army
+            # meeting his by the drop point, its attack has not gone
+            # (the minimap notices where the fight is); once it does
+            # not, the camera is asked, at the drop point and where
+            # Russia's foremost men were last noticed)
+            if battle_shows(st, look.watch, look.picture, mapdata, look.now):
+                st.russia_gone = 0
+                return None
+        elif st.russia_most < there:
             return None
         if drop_allies(st.last_go, zone) >= left:
             st.russia_gone = 0
@@ -5530,8 +5562,12 @@ def drop_reflexes(io, st, mapdata):
             return None
         st.russia_gone = 0
         whose = "our allies' units" if oslo else "Russia's men"
-        on = (f" and {drop_allies(st.last_go, far)} {DROP_AHEAD} tiles on toward "
-              f"{st.last_go[0]}") if ahead else ""     # (none when it is the city)
+        on = "" if not ahead else \
+            (f" and {drop_allies(st.last_go, far)} where its foremost men were, the "
+             f"minimap showing no battle of its there")  \
+            if st.front_men is not None else \
+            (f" and {drop_allies(st.last_go, far)} {DROP_AHEAD} tiles on toward "
+             f"{st.last_go[0]}")                       # (none when it is the city)
         return (f"{drop_allies(st.last_go, zone)} of {whose} seen at the drop point{on}, "
                 f"on {DROP_AGREE} looks running ({st.russia_most} were seen there at "
                 f"this drop)")
@@ -5679,12 +5715,15 @@ def follow_front(io, watch, mapdata, st, picture):
     if st.cycle == "out" and now >= st.drop_arrive - FRONT_AIM_LAST:
         return False
     russia_noted(st, watch, picture, now)
-    point, seen, body = battle_point(watch, picture, mapdata, st.last_go[0],
-                                     russia_still(st, now), side_point(mapdata, st.last_go))
+    point, seen, body, front = battle_point(watch, picture, mapdata, st.last_go[0],
+                                            russia_still(st, now),
+                                            side_point(mapdata, st.last_go))
     if not seen:
         return False
     qx, qy = point
     far = ((qx - st.drop_at[0]) ** 2 + (qy - st.drop_at[1]) ** 2) ** 0.5
+    if far <= FRONT_JUMP:
+        st.front_men = front            # (where the camera looks for Russia's men)
     if far < FRONT_MOVED:
         st.front_jump = None
         return False
@@ -5696,7 +5735,7 @@ def follow_front(io, watch, mapdata, st, picture):
         if seen_before is None or (qx - seen_before[0]) ** 2 + \
                 (qy - seen_before[1]) ** 2 > FRONT_MOVED ** 2:
             return False
-    st.front_jump = None
+    st.front_jump, st.front_men = None, front
     said = (f"norway: drop {st.drops}: Russia's front has moved {far:.0f} tiles, to "
             f"{qx:.0f}, {qy:.0f} ({seen} of its army's pixels within {FRONT_MEET} "
             f"tiles of his)")

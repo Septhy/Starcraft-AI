@@ -511,7 +511,7 @@ def test_russia_and_norway_name_their_own_situations():
     assert finland(b) == "not taken by 2:30: 18 of Germany's pixels there, 0 of our men's"
     ns.finland_clear = True
     assert finland(b) is None
-    ns.go = ("Berlin 1000", 5.0, "gone east")
+    ns.go = (norway.BATTLE, 5.0, "gone east")
     io = Io()
     io.t = 17.0
     said = norway.board_facts(io, ns)

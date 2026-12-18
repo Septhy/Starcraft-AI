@@ -259,9 +259,9 @@ def test_status_is_answered_with_the_full_dropships_and_the_plan():
     assert status() == "Norway: 3 of 6 Dropships full. Plan: loading."
     st.drop_full, st.sent_full = set(range(6)), 6
     assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting for the word."
-    st.go = ("Berlin 1000", w.t, "gone east")
+    st.go = (norway.BATTLE, w.t, "gone east")
     assert status() == "Norway: 6 of 6 Dropships full. Plan: going to Berlin."
-    st.go, st.last_go, st.cycle = None, ("Romania 300", w.t, "gone balks"), "out"
+    st.go, st.last_go, st.cycle = None, (norway.BATTLE, w.t, "gone balks"), "out"
     assert status() == "Norway: 6 of 6 Dropships full. Plan: flying to Romania."
     st.cycle = "hold"
     assert status() == "Norway: 6 of 6 Dropships full. Plan: waiting by Romania."
