@@ -247,7 +247,12 @@ class State:
         # "finished" / "left"]
         self.depot_sites = {}
         self.depot_check = -1e9
-        self.more_spots = []            # (view, tile) of depots beyond the field's
+        self.more_tried = set()         # spots a further depot could not go on
+        self.more_look = -1e9
+        self.more_said = None           # the last thing said of more supply
+        self.drop_due = []              # by when each Dropship ordered is out
+        self.drop_why = None            # why fewer Dropships were ordered
+        self.drop_clocked = False       # (orders are timed from the first one on)
         self.halt_said = False
         self.scvs_made = None           # when the SCVs were ordered
         self.scvs_remade = 0
@@ -1842,7 +1847,7 @@ def see_depots(io, st, view):
     there and seen finished is written down as finished. What each open
     spot of the view shows: {spot index: "finished", "unfinished",
     "empty" or None}."""
-    spots = depot_spots() + st.more_spots
+    spots = all_spots()
     pic, out = None, {}
     for k in depots_open(st):
         v, tile = spots[k]
@@ -1874,7 +1879,7 @@ def finish_depots(io, st):
         return None
     k = min(due, key=lambda j: st.depot_sites[j][1])
     site = st.depot_sites[k]
-    spot_view, tile = (depot_spots() + st.more_spots)[k]
+    spot_view, tile = all_spots()[k]
     where = f"({tile[0]}, {tile[1]})"
     clear_modes(io)
     view = look_at_view(io, spot_view)
@@ -1948,6 +1953,222 @@ def finish_depots(io, st):
     st.scv_busy[i] = io.now() + DEPOT_BUILD + FIRST_WALK
     scv_let_go(io, st)
     return done
+
+
+# ------------------------- more supply, and Dropships up to twelve
+# The owner, after trial 75: "Norway doesn't ever try to build up to 12
+# dropship capacity." and "If Norway needs more supply, let it build
+# additional supply depots." What the recording shows:
+# - D was pressed twelve times by 270 s (5, 2, 4, 1) and seven Dropships
+#   came. The four at 233 s and the one at 270 s were pressed with 250
+#   minerals on the board (a Dropship is 300): the game took none, and
+#   the minerals stayed at 250 from 2:56 to 4:45. The bot reckoned five
+#   in the making, and went on doing so: that reckoning ended only after
+#   75 s of regular looks with the count standing still, and every drop
+#   began that wait afresh. D was pressed again at 716 s (five times),
+#   with 4,300 minerals and the supply at 126 of 122: refused again.
+# - The supply stood at 110 of 122 from 3:27 and over its limit from
+#   8:46 (the map's own reinforcements come whatever the limit; what we
+#   order does not): 7,250 minerals lay unspent at the end.
+# So: a Dropship ordered counts as in the making only until it must be
+# out (DROP_LONGEST each, in its turn in the queue); no more are ordered
+# than the board's minerals pay for and its supply has room for, with
+# the reason in the log; and when the supply has no room for what is
+# wanted next, more depots are built beyond the first twelve.
+DROP_LONGEST = 36              # seconds a Dropship in the Starport's queue is
+                               # given to come out, each in its turn (trial 62:
+                               # two were out 72 s after five were ordered; the
+                               # map's unit settings give a Dropship 225 of the
+                               # game's time units, 9.5 s at the Fastest speed.
+                               # The longer is taken: an order believed too
+                               # long costs time, one forgotten too soon a
+                               # Dropship too many. A proposal)
+DROP_SUPPLY = 2                # supply a Dropship takes (the game's own figure;
+                               # the map's unit settings do not change it)
+DEPOT_SUPPLY = 8               # supply a depot gives (trial 75: the limit rose
+                               # from 58 by 8 for each one finished)
+DEPOT_COST = 100               # minerals (the map's unit settings)
+SUPPLY_MOST = 200              # the game's ceiling
+SUPPLY_MARGIN = 8              # supply kept free beyond the Dropships still to
+                               # be made: one depot's worth, which is a
+                               # Barracks' queue of five marines and three to
+                               # spare while the next depot is built (a
+                               # proposal)
+MORE_FAR = 20                  # seconds more an SCV is given to reach the
+                               # depots' field from the repair spot (some 50
+                               # tiles at 3.6 a second, and the way round)
+MORE_EVERY = 6                 # seconds between looks at the supply for more
+                               # depots (a proposal: as NO_MONEY_WAIT)
+# Where further depots go once the field's own places are used: west of
+# the field, in the same two views, a tile's gap to the others. Nobody
+# has built there in a recording: each is built on only if the screen
+# shows bare ground there (no building, no men) and the game's footprint
+# is green. Proposals.
+MORE_FIELD = [
+    ((188, 10), [(193, 14), (193, 11), (193, 17)]),
+    ((188, 20), [(194, 25), (194, 22), (194, 28)]),
+]
+
+
+def all_spots():
+    """Every place a depot may go, the field's first: (view, tile)."""
+    return depot_spots() + [(view, tile) for view, tiles in MORE_FIELD for tile in tiles]
+
+
+def board_reads(st):
+    """(minerals, (supply used, its limit)) as the board has them, each
+    None if it has no reading."""
+    b = st.board
+    return (getattr(b, "minerals", None), getattr(b, "supply", None)) \
+        if b is not None else (None, None)
+
+
+def dropships_wanted(st):
+    """Dropships still to be ordered: up to DROPSHIPS, less those out
+    and those reckoned in the making."""
+    if st.starport_lost or st.drop_stage == "done":
+        return 0
+    return max(0, DROPSHIPS - st.drop_count - st.drop_queued)
+
+
+def supply_wanted(st):
+    """How many more supply depots are wanted now, by the board's supply:
+    room for the Dropships still to be ordered and SUPPLY_MARGIN beyond
+    what is used, up to the game's ceiling, less what the depots ordered
+    and not yet seen finished will give. 0 with no reading."""
+    _, supply = board_reads(st)
+    if supply is None:
+        return 0
+    used, limit = supply
+    coming = limit + DEPOT_SUPPLY * len(depots_open(st))
+    need = min(SUPPLY_MOST, used + DROP_SUPPLY * dropships_wanted(st) + SUPPLY_MARGIN)
+    return max(0, -(-(need - coming) // DEPOT_SUPPLY))
+
+
+def dropships_payable(io, st, n):
+    """How many of n Dropships the game can take now, by the board: no
+    more than its minerals pay for, nor than its supply has room for
+    (trial 75: D pressed with 250 minerals, and with the supply over its
+    limit, was refused each time and believed). Fewer than asked is said
+    in the log with the reason, once for each reason. With no reading,
+    n."""
+    money, supply = board_reads(st)
+    k, why = n, None
+    if money is not None and money // DROPSHIP_COST < k:
+        k = int(money // DROPSHIP_COST)
+        why = f"minerals {money}, a Dropship costs {DROPSHIP_COST}"
+    if supply is not None and max(0, supply[1] - supply[0]) // DROP_SUPPLY < k:
+        k = max(0, supply[1] - supply[0]) // DROP_SUPPLY
+        why = (f"supply {supply[0]}/{supply[1]}, a Dropship takes {DROP_SUPPLY}: "
+               f"more supply depots are wanted")
+    if why != st.drop_why:
+        st.drop_why = why
+        if why is not None:
+            io.log(f"norway: {k} of the {n} Dropships wanted can be ordered now ({why})")
+    return k
+
+
+def supply_short(c):
+    """The sign of the row "supply at its limit": the first depots are
+    ordered and the board's supply has no room for what is wanted next."""
+    st = c.st
+    if not st.depots_ordered or not st.scv_count:
+        return None
+    k = supply_wanted(st)
+    if not k:
+        return None
+    _, (used, limit) = board_reads(st)
+    return (f"supply {used}/{limit}, {dropships_wanted(st)} Dropships still to be "
+            f"ordered: {k} more supply depot" + ("s" if k != 1 else "") + " wanted")
+
+
+def more_depot(io, st):
+    """One more supply depot, beyond the first twelve: an SCV with no
+    depot of its own, alone; a place of the field not yet used, or west
+    of it, where the screen shows bare ground and the game's footprint is
+    green. "placed", "no-money", or None (nothing done this time)."""
+    now = io.now()
+    st.more_look = now + MORE_EVERY
+    spots = all_spots()
+    todo = [k for k in range(len(spots)) if k not in st.depot_sites
+            and k not in st.depot_built and k not in st.more_tried]
+    if not todo:
+        if st.more_tried:
+            st.more_tried = set()       # (men may have stood there: once more)
+            st.more_look = now + 5 * MORE_EVERY
+        if st.more_said != "no place":
+            st.more_said = "no place"
+            io.log("norway: more supply is wanted, and no place for another depot "
+                   "is seen by Arkhangelsk just now")
+        return None
+    i = spare_scv(st, now)
+    if i is None:
+        return None
+    clear_modes(io)
+    n = scv_alone(io, st, i, "more-depot")
+    if not n:
+        if n is None:
+            st.scv_busy[i] = now + SCV_BUSY
+            scv_let_go(io, st)
+        return None
+    view = look_at_view(io, spots[todo[0]][0])
+    pic = io.shot("more-depots", keep=False)
+    io.key("b")
+    io.sleep(0.15)
+    card = io.card()
+    if not live.build_menu_shown(card):
+        if scv_building(io, card):
+            scv_let_go(io, st)
+        elif not live.move_shown(card):
+            clear_modes(io)
+        st.scv_busy[i] = now + SCV_BUSY
+        return None
+    io.key("s")
+    io.sleep(0.15)
+    if not live.placing_shown(io.card()):
+        clear_modes(io)
+        if st.more_said != "no money":
+            st.more_said = "no money"
+            io.log("norway: more supply is wanted, and the depot could not be "
+                   "picked from the build menu (no money for one?)")
+        return "no-money"
+    for k in todo:
+        if spots[k][0] != view:
+            continue
+        tile = spots[k][1]
+        x, y = on_view(tile[0], tile[1], view)
+        if live.depot_seen(pic, (x, y, x + DEPOT_SIZE[0] * live.TILE_PX,
+                                 y + DEPOT_SIZE[1] * live.TILE_PX)) != "empty":
+            st.more_tried.add(k)        # (a building, or men: not there)
+            continue
+        mouse, colour = footprint_on(io, view, tile, DEPOT_SIZE, "depot")
+        if colour is None:
+            break
+        if colour == "red":
+            st.more_tried.add(k)
+            continue
+        io.click(*mouse)
+        io.sleep(0.3)
+        card = io.card()
+        if live.move_shown(card):
+            far = MORE_FAR if st.scvs_home else 0
+            st.depot_built.add(k)
+            st.depot_sites[k] = [i, io.now() + far, 0, "ordered"]
+            st.scv_busy[i] = io.now() + DEPOT_BUILD + FIRST_WALK + far
+            st.scv_orders[i] += 1
+            st.more_said = None
+            _, supply = board_reads(st)
+            io.log(f"norway: supply {supply[0]}/{supply[1]}: one more supply depot "
+                   f"ordered by Arkhangelsk ({tile[0]}, {tile[1]}), "
+                   f"{len(st.depot_sites)} in all" if supply else
+                   f"norway: one more supply depot ordered by Arkhangelsk "
+                   f"({tile[0]}, {tile[1]})")
+            scv_let_go(io, st)
+            return "placed"
+        if not live.placing_shown(card):
+            break
+    clear_modes(io)
+    return None
 
 
 # The Barracks' repair. Written as 3 tries, 12 s apart, the SCV left
@@ -2532,6 +2753,8 @@ def order_dropships(io, st, n, quiet=False):
         if queue_full(io, st, "Starport", "dropships-full"):
             # (what is in the making is known for once: five)
             st.drop_queued, st.drop_ordered_at = DROP_BATCH, io.now()
+            st.drop_due = [io.now() + DROP_LONGEST * (j + 1) for j in range(DROP_BATCH)]
+            st.drop_clocked = True
             return 0
         # (an empty key leaves the old selection shown: not the Starport)
         building_missed(io, st, "Starport", "dropships-miss")
@@ -2554,6 +2777,10 @@ def order_dropships(io, st, n, quiet=False):
     st.drop_ordered += n
     st.drop_queued = min(DROP_BATCH, st.drop_queued + n)
     st.drop_ordered_at = io.now()
+    for _ in range(n):                  # (each out DROP_LONGEST after the one
+        st.drop_due.append(max([io.now()] + st.drop_due) + DROP_LONGEST)  # before)
+    st.drop_due = st.drop_due[-DROP_BATCH:]
+    st.drop_clocked = True
     if not quiet:
         io.log(f"norway: {n} Dropships ordered at the Starport (more are "
                f"ordered every {DROP_EVERY} s until {DROPSHIPS} are out)")
@@ -2580,6 +2807,17 @@ def dropships_due(io, st, n, before):
         st.drop_still = now
     st.drop_looked = now
     if st.drop_queued and now - max(st.drop_still, st.drop_ordered_at) >= DROP_QUIET:
+        st.drop_queued = 0
+    # (and by the clock, whatever the looks: once the last one ordered is
+    # past its time in the queue, DROP_LONGEST each, what has not come
+    # out was never taken by the game, or is lost. Trial 75: five the
+    # game had refused were reckoned in the making to the end, each drop
+    # beginning the quiet wait afresh)
+    st.drop_due = [t for t in st.drop_due[came:] if t > now]
+    if st.drop_clocked and st.drop_queued and not st.drop_due:
+        io.log(f"norway: {st.drop_queued} Dropships ordered have not come out in "
+               f"their time ({DROP_LONGEST} s each in the queue): the game did not "
+               f"take them; they are ordered again")
         st.drop_queued = 0
     return max(0, min(DROP_BATCH, DROPSHIPS - n) - st.drop_queued)
 
@@ -3482,8 +3720,12 @@ def dropships_step(io, mapdata, st, t0):
             return
         if st.rebuild and rebuild_holds(st, game_seconds(io, st, t0)):
             return                      # (a rebuild has the money's first call)
+        first = dropships_payable(io, st, DROP_BATCH)
+        if not first:
+            return                      # (no money or no supply for one yet:
+                                        # said in the log; at the next pass)
         st.drop_key = spare_key(st)
-        if st.drop_key is None or not order_dropships(io, st, DROP_BATCH):
+        if st.drop_key is None or not order_dropships(io, st, first):
             st.drop_stage = "done"
             io.log("norway: no Dropships (no free key, or no Starport)")
             return
@@ -3514,7 +3756,9 @@ def dropships_step(io, mapdata, st, t0):
                    + (f" and {st.drop_queued} more at most in the making"
                       if st.drop_queued else "") + ": no more are ordered")
         elif due and not (st.rebuild and rebuild_holds(st, game_seconds(io, st, t0))):
-            order_dropships(io, st, due, quiet=True)
+            due = dropships_payable(io, st, due)
+            if due:
+                order_dropships(io, st, due, quiet=True)
         st.drop_next = io.now() + DROP_EVERY
         st.drop_board_at = io.now() + 1
         return
@@ -6037,7 +6281,13 @@ def train_marines(io, mapdata, st, picture, t0):
     missing = 0 if st.no_dropship_budget or st.starport_lost else \
         max(0, DROPSHIPS - st.drop_count)
     spare = money - min(missing, 3) * DROPSHIP_COST
-    n = min(TRAIN_BATCH, int(spare // MARINE_COST))
+    # (trial 75: when the supply is the block, a depot's price comes
+    # before marines, and no marine is ordered that the supply has no
+    # room for: they only fill the Barracks' queue)
+    spare -= supply_wanted(st) * DEPOT_COST
+    _, supply = board_reads(st)
+    room = TRAIN_BATCH if supply is None else max(0, supply[1] - supply[0])
+    n = min(TRAIN_BATCH, int(spare // MARINE_COST), room)
     if n < 1:
         return 0
     bx, by = st.at["Barracks"]
@@ -6140,7 +6390,7 @@ def repair_dropships(io, st):
     if i >= n:
         st.repair_ship, st.repair_stage = None, None
         return
-    if scvs_held(io, st):
+    if scvs_held(io, st) or depots_open(st):
         return                          # (it waits aside: one SCV builds)
     frame_click(io, i, n)
     at, _, _ = ship_seen(io)            # (where it is seen, not assumed)
@@ -6747,6 +6997,7 @@ def norway_jobs(io, st):
           failed=flag(lambda s: s.depots_ordered and s.depots_placed < DEPOTS,
                       "given up")),
         J("depots finished", _finish_depots, applies=_finish_depots_due, whole=True),
+        J("more supply", _more_supply, applies=_more_supply_due, whole=True, on=False),
         J("Heavy Industry depot", _hi_depot, applies=_hi_depot_due, whole=True,
           done=flag(lambda s: s.hi_stage == "ours", "the Heavy Industry is ours"),
           failed=flag(lambda s: s.hi_stage == "given up", "given up after its tries")),
@@ -6999,6 +7250,17 @@ def _depots(c):
         io.log(f"norway: {st.depots_placed} of {DEPOTS} supply depots "
                f"ordered by Arkhangelsk" +
                ("" if st.depots_placed >= DEPOTS else " (given up)"))
+
+
+def _more_supply_due(c):
+    st = c.st
+    return st.depots_ordered and st.scv_count and c.io.now() >= st.more_look and \
+        supply_wanted(st) > 0
+
+
+def _more_supply(c):
+    if more_depot(c.io, c.st) == "no-money":
+        c.st.more_look = c.io.now() + NO_MONEY_WAIT
 
 
 def _finish_depots_due(c):
@@ -10956,6 +11218,7 @@ def oslo_cleared(c):
 
 
 SIGNS.update(oslo_cleared=oslo_cleared)
+SIGNS.update(supply_short=supply_short)
 
 
 def _oslo_reload_due(c):

@@ -134,7 +134,9 @@ class Field(tn.World):
     def depot_state(self, box, view):
         tile = (view[0] + round(box[0] / self.TILE), view[1] + round(box[1] / self.TILE))
         if tile not in self.sites:
-            return "empty"
+            men = any(tile[0] <= u["x"] < tile[0] + 3 and tile[1] <= u["y"] < tile[1] + 2
+                      for u in self.units if not u["inside"])
+            return "unfinished" if men else "empty"
         return "finished" if self.sites[tile] <= 0 else "unfinished"
 
     # -- eyes
@@ -293,3 +295,187 @@ def test_the_scvs_are_not_called_away_before_every_depot_is_finished(monkeypatch
     assert norway.scv_at_depot(st, 0, w.t + 10)
     assert not norway.scv_at_depot(st, 0, w.t + norway.DEPOT_LATE)
     assert not norway.scv_at_depot(st, 1, w.t + 10)
+
+
+# ------------------------------------------- Dropships up to twelve
+class Board:
+    """The board's two readings, off a Field (or as given)."""
+
+    def __init__(self, w=None, minerals=None, supply=None):
+        self.w, self._minerals, self._supply = w, minerals, supply
+
+    @property
+    def minerals(self):
+        return self._minerals if self.w is None else self.w.money
+
+    @property
+    def supply(self):
+        return self._supply if self.w is None else (self.w.used, self.w.limit())
+
+
+def test_no_more_dropships_are_ordered_than_the_money_and_the_supply_allow():
+    """Trial 75: four Dropships were ordered at 233 s and one at 270 s
+    with 250 minerals (a Dropship is 300), five at 716 s with the supply
+    at 126 of 122. The game took none, and the bot believed each. By the
+    board's readings the order is cut to what the game can take, and the
+    log says why; with no reading, it is as it was."""
+    lines = []
+    io = types.SimpleNamespace(log=lines.append, now=lambda: 0.0)
+    st = norway.State()
+    assert norway.dropships_payable(io, st, 5) == 5 and not lines
+    st.board = Board(minerals=250, supply=(110, 122))
+    assert norway.dropships_payable(io, st, 4) == 0
+    assert lines == ["norway: 0 of the 4 Dropships wanted can be ordered now "
+                     "(minerals 250, a Dropship costs 300)"]
+    assert norway.dropships_payable(io, st, 4) == 0 and len(lines) == 1    # (said once)
+    st.board = Board(minerals=700, supply=(110, 122))
+    assert norway.dropships_payable(io, st, 5) == 2
+    st.board = Board(minerals=4300, supply=(126, 122))
+    assert norway.dropships_payable(io, st, 5) == 0
+    assert lines[-1] == ("norway: 0 of the 5 Dropships wanted can be ordered now (supply "
+                         "126/122, a Dropship takes 2: more supply depots are wanted)")
+    st.board = Board(minerals=4300, supply=(117, 122))
+    assert norway.dropships_payable(io, st, 5) == 2
+    st.board = Board(minerals=4300, supply=(100, 154))
+    assert norway.dropships_payable(io, st, 5) == 5
+
+
+def test_an_order_the_game_did_not_take_is_not_believed_for_ever(monkeypatch):
+    """Trial 75: five Dropships the game had refused were reckoned "in
+    the making" from 270 s to the end, because that reckoning ended only
+    after 75 s of regular looks, and every drop began the wait afresh.
+    Now each one ordered has its time (DROP_LONGEST, in its turn in the
+    queue): once the last one's is past, what is not out was never taken,
+    and is ordered again, whatever the looks were."""
+    tn.eyes_on(monkeypatch)
+    w = tn.World([("dropship", 156.0 + 0.5 * i, 34.0) for i in range(7)] +
+                 [("marine", 150.0, 34.0)])
+    w.groups["5"], w.groups["1"] = list(range(7)), [7]
+    w.building_keys[norway.KEYS["Starport"]] = "Starport"
+    st = norway.State()
+    st.drop_key, st.drop_count, st.drop_stage, st.army_keys = "5", 7, "making", ["1"]
+    st.landed.add("Starport")
+    w.refuse_d = 5                              # (no money: the game takes none)
+    assert norway.order_dropships(w, st, 5, quiet=True) == 5
+    assert st.drop_queued == 5 and not w.queue
+    # looks with gaps between them (the Dropships out on a drop), as in the trial
+    # looks with gaps between them (the Dropships out on a drop, as in the
+    # trial): the quiet wait of regular looks never ends
+    for gap in (30, 90, 30):
+        w.sleep(gap)
+        assert norway.dropships_due(w, st, 7, 7) == 0 and st.drop_queued == 5
+    assert not any("have not come out" in line for line in w.lines)
+    w.sleep(40)                                 # 190 s after the order: 5 x 36 is past
+    assert norway.dropships_due(w, st, 7, 7) == 5
+    assert st.drop_queued == 0
+    assert any("5 Dropships ordered have not come out in their time (36 s each in "
+               "the queue): the game did not take them" in line for line in w.lines)
+    # and those the game did take are counted out one by one, as before
+    assert norway.order_dropships(w, st, 5, quiet=True) == 5 and len(w.queue) == 5
+    w.sleep(31.5)
+    assert norway.dropships_due(w, st, 8, 7) == 0 and st.drop_queued == 4
+    w.sleep(31)
+    assert norway.dropships_due(w, st, 9, 8) == 0 and st.drop_queued == 3
+
+
+# ------------------------------------------------ more supply when needed
+def more_play(w, st, until, stop=None):
+    """As `play`, with the job the row "supply at its limit" starts."""
+    c = types.SimpleNamespace(io=w, st=st, t0=0.0)
+
+    def turn(c):
+        if not norway._depots_due(c) and not norway._finish_depots_due(c) \
+                and norway._more_supply_due(c):
+            norway._more_supply(c)
+
+    play(w, st, until, turn, stop)
+
+
+def test_more_depots_are_built_when_the_supply_has_no_room(monkeypatch):
+    """The owner, after trial 75: "If Norway needs more supply, let it
+    build additional supply depots." The first twelve stand (the limit
+    154 here); the supply used comes to 150 with five Dropships still to
+    be ordered: two more depots, on the field's places not yet used and
+    not where men of ours stand, each finished. Then, used up to 196:
+    more, until the game's ceiling of 200 ends it."""
+    eyes(monkeypatch)
+    w, st = field()
+    w.money = 5000
+    play(w, st, 400, stop=lambda: st.depots_ordered and not norway.depots_open(st))
+    assert w.limit() == 154 and len(w.finished()) == 12
+    st.board = Board(w)
+    c = types.SimpleNamespace(io=w, st=st, t0=0.0)
+    w.used = 130                                # room for all that is wanted
+    st.drop_stage, st.drop_count = "making", 7
+    assert norway.supply_wanted(st) == 0 and norway.supply_short(c) is None
+    w.used = 150                                # 150 + 5 x 2 + 8 = 168: two more
+    assert norway.supply_wanted(st) == 2
+    assert norway.supply_short(c) == ("supply 150/154, 5 Dropships still to be ordered: "
+                                      "2 more supply depots wanted")
+    for i, (x, y) in enumerate([(198.5, 25.5), (199.0, 26.0)]):     # men on (198, 25)
+        w.units[4 + i]["x"], w.units[4 + i]["y"] = x, y
+    more_play(w, st, w.t + 200,
+              stop=lambda: not norway.supply_wanted(st) and not norway.depots_open(st))
+    assert w.limit() == 170 and len(w.finished()) == 14
+    assert (198, 25) not in w.sites             # (men stood there)
+    assert w.halts == []
+    assert sum("one more supply depot ordered by Arkhangelsk" in l for l in w.lines) == 2
+    assert norway.supply_short(c) is None
+    # to the game's ceiling, and no further
+    w.used = 196
+    for i in range(2):
+        w.units[4 + i]["x"], w.units[4 + i]["y"] = 150.0, 34.0
+    more_play(w, st, w.t + 400,
+              stop=lambda: not norway.supply_wanted(st) and not norway.depots_open(st))
+    assert w.limit() == 200 and len(w.finished()) == 18
+    placed = len(w.finished())
+    more_play(w, st, w.t + 60)
+    assert len(w.finished()) == placed and not norway.depots_open(st)
+    assert set(w.sites) <= {tile for view, tile in norway.all_spots()}
+    assert w.halts == [] and w.refused == 0     # (red was read, never clicked on)
+
+
+def test_the_row_supply_at_its_limit_starts_the_job_and_says_who_asked():
+    w = tn.World([])
+    st = norway.State()
+    jobs = norway.norway_jobs(w, st)
+    row = next(s for s in jobs.answers.situations if s["name"] == "supply at its limit")
+    assert row["proposed"] is True and row["act"] is True and row["kind"] == "standing"
+    assert "If Norway needs more supply, let it build additional supply depots." \
+        in row["known_by"]
+    assert [(a["do"], a["job"]) for a in row["answer"]] == [("start", "more supply")]
+    job = jobs.by_name["more supply"]
+    assert not job.on                           # (only the row starts it)
+    jobs.answers._act(jobs, row, {"why": "supply 126/122", "job": ""}, None)
+    assert job.on
+    assert jobs.by_name["depots finished"].on
+    assert all(len(j.name) <= 22 for j in jobs.all)
+
+
+def test_a_depot_s_price_comes_before_marines_and_none_with_no_room(monkeypatch):
+    """Trial 75: with the supply over its limit marines were ordered all
+    the same (they filled the Barracks' queue, 7,000 minerals unspent).
+    None is ordered that the supply has no room for, and when a depot is
+    wanted its price is kept back first."""
+    from bot import trial
+    from eyes import numbers
+    m = trial.load_map()
+    w, st = tn.cycle_world(monkeypatch)
+    monkeypatch.setattr(numbers, "read_minerals", lambda pic: w.money)
+    monkeypatch.setattr(norway, "game_seconds", lambda io, st_, t0: 999)
+    st.landed.add("Barracks")
+    st.at["Barracks"] = (149.0, 39.0)
+    w.buildings["Barracks"] = (149.0, 39.0)
+    st.drop_count = norway.DROPSHIPS
+    st.board = Board(minerals=7000, supply=(126, 122))
+    w.money = 7000
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 0
+    assert "m" not in w.keys
+    w.sleep(norway.TRAIN_EVERY + 1)
+    st.board = Board(minerals=7000, supply=(120, 122))      # room for two
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 2
+    w.sleep(norway.TRAIN_EVERY + 1)
+    st.board = Board(minerals=150, supply=(100, 104))       # a depot wanted: 100 kept
+    w.money = 150
+    assert norway.supply_wanted(st) == 1
+    assert norway.train_marines(w, m, st, "pic", 0.0) == 1

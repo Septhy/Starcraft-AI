@@ -360,6 +360,21 @@
       ]
     },
     {
+      "name": "supply at its limit",
+      "proposed": true,
+      "act": true,
+      "kind": "standing",
+      "sign": "supply_short",
+      "known_by": "The first twelve depots are ordered, and the board's supply (read off the top of the screen, the middle of its last three readings) has no room for what is wanted next: the Dropships still to be ordered up to twelve (2 each) and 8 beyond what is used, up to the game's ceiling of 200, counting what the depots ordered and not yet seen finished will give (8 each). The owner, after trial 75 (12 December 2026): \"If Norway needs more supply, let it build additional supply depots.\" The row carries out those words, which is why it acts; it is a proposal because its numbers are (the 8 kept free, the places west of the depots' field), and none of it has been played (docs/norway-notes.md, \"Trial 75 (12 December 2026)\").",
+      "answer": [
+        {
+          "do": "start",
+          "job": "more supply",
+          "says": "one more supply depot at a time by Arkhangelsk, by an SCV that has no depot of its own: on a place of the field not yet used, or west of it, only where the screen shows bare ground and the game's footprint is green; each is watched until it is seen finished, as the first twelve are. A depot's price is kept back before marines are ordered, and no marine is ordered that the supply has no room for"
+        }
+      ]
+    },
+    {
       "name": "nothing listed fits",
       "proposed": false,
       "act": true,

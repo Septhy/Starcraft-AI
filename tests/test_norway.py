@@ -4799,16 +4799,18 @@ def test_norway_s_table_of_answers_fits_and_every_row_acts():
     assert {s["name"] for s in rows} >= {"Finland not taken", "the Starport lost",
                                          "the Barracks lost", "the Command Center lost",
                                          "nothing listed fits"}
-    assert not [s["name"] for s in rows if s.get("proposed")]
+    # (but one, after trial 75: "supply at its limit" carries out the
+    # owner's words and acts; its numbers are proposals and it is unplayed)
+    assert [s["name"] for s in rows if s.get("proposed")] == ["supply at its limit"]
     acting = {s["name"] for s in rows if s.get("act") is not False}
     assert acting == {"Finland not taken", "Finland taken late", "Finland not taken again",
                       "the Dropships did not come back", "the Starport lost",
                       "the Barracks lost", "the Command Center lost", "the Factory lost",
                       "home attacked", "nothing listed fits",
-                      "Oslo cleared of the enemy",
+                      "Oslo cleared of the enemy", "supply at its limit",
                       "Germany's Battleships at Oslo, our allies there",
                       "Germany's Battleships at Oslo, none of our allies there"}
-    assert any("situations in the table of answers, 0 of them proposed" in l for l in w.lines)
+    assert any("situations in the table of answers, 1 of them proposed" in l for l in w.lines)
     # (each line the table says fits the chat's 60 characters, filled with
     # the longest job name it can take)
     longest = max((j.name for j in jobs.all), key=len)
