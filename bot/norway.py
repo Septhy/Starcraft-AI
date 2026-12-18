@@ -242,6 +242,13 @@ class State:
         self.depot_done = set()         # depot spots tried (indices)
         self.depot_built = set()        # depot spots a depot was ordered on
         self.depots_placed = 0
+        # every depot ordered, until it is seen finished (trial 75): spot
+        # index -> [its SCV, when ordered, times taken up, "ordered" /
+        # "finished" / "left"]
+        self.depot_sites = {}
+        self.depot_check = -1e9
+        self.more_spots = []            # (view, tile) of depots beyond the field's
+        self.halt_said = False
         self.scvs_made = None           # when the SCVs were ordered
         self.scvs_remade = 0
         self.scv_count = 0              # SCVs on SCV_KEY
@@ -1691,7 +1698,9 @@ def build_depot(io, st):
         if not st.no_menu_shown:
             st.no_menu_shown = True
             io.shot("no-build-menu")    # (kept once, to see why)
-        if not live.move_shown(card):
+        if scv_building(io, card):
+            scv_let_go(io, st)          # (never Esc: it halts its building)
+        elif not live.move_shown(card):
             clear_modes(io)             # (nothing to close while its own
         st.scv_busy[i] = now + SCV_BUSY  # buttons show: it is building)
         return "wait"
@@ -1730,12 +1739,215 @@ def build_depot(io, st):
             st.scv_orders[i] += 1
             io.log(f"norway: supply depot {st.depots_placed} of {DEPOTS} "
                    f"ordered by Arkhangelsk ({tile[0]}, {tile[1]})")
+            st.depot_sites[k] = [i, io.now(), 0, "ordered"]
+            scv_let_go(io, st)          # (before anyone's Esc: trial 75)
             return "placed"
         if not live.placing_shown(card):
             break                       # neither placed nor placing: stop
         # refused (still placing): the next spot
     clear_modes(io)
     return "failed"
+
+
+# ------------------------------------ every depot ordered is finished
+# The owner, after trial 75: "Norway has some unfinished supply depots in
+# Siberia." Twelve were ordered and eight finished (the supply's limit
+# stayed at 122 = 58 + 8 x 8). What the recording shows of the four:
+# - (197, 14): its SCV was building it (sparks at 123.3 to 124.3 s) when
+#   the bot picked that SCV for the next depot at 124.1 s; no build menu
+#   came, and the two Esc that followed (124.9 s) were given with that
+#   SCV alone selected. Its card then shows one button, bottom right,
+#   which Esc presses: the building is halted. From 125.5 s on it stood
+#   as it was, no SCV at it;
+# - (198, 22): ordered at 144.0 s, the next Esc came 2.3 s later with
+#   its SCV still selected, two tiles from the place: at 160.3 s it stood
+#   at its first stage, the SCV beside it;
+# - (205, 14): ordered at 95.0 s, never begun; its SCV was given the next
+#   depot 27 s later (an order counted as a building begun);
+# - (202, 25): being built at 160.3 s, 9 s after its order; at 164.1 s
+#   the whole SCVs' key was sent to the repair spot.
+# So: an SCV that has a depot's order is let go by a key before any Esc;
+# every depot ordered is written down until it is seen finished on the
+# screen (live.depot_seen); one seen unfinished or not begun DEPOT_LATE
+# after its order is taken up by an SCV; and the SCVs' key is given no
+# other order while a depot ordered is not seen finished.
+DEPOT_LATE = 25                # seconds after its order that a depot not seen
+                               # finished is taken up (trial 75: the slowest
+                               # that was finished took 19 s from its order,
+                               # the SCV five tiles off; a proposal)
+DEPOT_TAKEUPS = 3              # times one depot is taken up before it is left
+                               # (a proposal: its place may be one that cannot
+                               # be built on)
+DEPOT_CHECK = 5                # seconds between looks at the depots not yet
+                               # seen finished (a proposal: a look moves the
+                               # view and takes about a second)
+
+
+def scv_building(io, card):
+    """The SCV selected alone is building: its card shows one button
+    only, bottom right (Halt, which Esc presses). `card` is the quick
+    look; the whole screen is looked at only if its first button is
+    empty."""
+    return live.placing_shown(card) and \
+        live.cancel_shown(io.shot("scv-building", keep=False))
+
+
+def scv_let_go(io, st):
+    """The SCV selected alone (it has a building's order, or is
+    building) is let go by a key of ours, never by Esc: with it selected
+    and building, Esc halts the building (trial 75). Said once. True
+    once something else of ours is seen selected."""
+    if not st.halt_said:
+        st.halt_said = True
+        io.log("norway: an SCV with a depot's order is let go by a key of ours "
+               "(with it selected and building, Esc halts the building)")
+    # (the SCVs' own key first: several of them selected show Move, and
+    # Esc then presses nothing; told by the panel once it shows them)
+    pic, _ = key_seen(io, SCV_KEY, "scv-let-go", lambda p: live.frames_shown(p) >= 2)
+    if live.frames_shown(pic) >= 2 and live.move_shown(pic):
+        return True
+    return let_go(io, st)               # (one SCV left on the key: the long way)
+
+
+def depots_open(st):
+    """The depot spots ordered and not yet seen finished (nor left)."""
+    return [k for k, site in sorted(st.depot_sites.items()) if site[3] == "ordered"]
+
+
+def scv_at_depot(st, i, now):
+    """SCV i has a depot's order younger than DEPOT_LATE that is not
+    seen finished: it is given no other work."""
+    return any(site[0] == i and site[3] == "ordered" and now - site[1] < DEPOT_LATE
+               for site in st.depot_sites.values())
+
+
+def spare_scv(st, now):
+    """The SCV for a depot left: one that is free and has no depot of its
+    own still to be seen finished, the longest free first; failing that,
+    one whose own depot is DEPOT_LATE old. None if there is none."""
+    n = max(1, min(st.scv_count, len(st.scv_busy)))
+    free = sorted((st.scv_busy[k], k) for k in range(n) if st.scv_busy[k] <= now)
+    own = {site[0] for site in st.depot_sites.values() if site[3] == "ordered"}
+    for _, k in free:
+        if k not in own:
+            return k
+    for _, k in free:
+        if not scv_at_depot(st, k, now):
+            return k
+    return None
+
+
+def see_depots(io, st, view):
+    """One look at the depots' field in `view`: every depot ordered
+    there and seen finished is written down as finished. What each open
+    spot of the view shows: {spot index: "finished", "unfinished",
+    "empty" or None}."""
+    spots = depot_spots() + st.more_spots
+    pic, out = None, {}
+    for k in depots_open(st):
+        v, tile = spots[k]
+        if v != view:
+            continue
+        if pic is None:
+            pic = io.shot("depots", keep=False)
+        x, y = on_view(tile[0], tile[1], view)
+        out[k] = live.depot_seen(pic, (x, y, x + DEPOT_SIZE[0] * live.TILE_PX,
+                                       y + DEPOT_SIZE[1] * live.TILE_PX))
+        if out[k] == "finished":
+            st.depot_sites[k][3] = "finished"
+    return out
+
+
+def finish_depots(io, st):
+    """One step of seeing every depot ordered finished: the oldest one
+    not seen finished DEPOT_LATE after its order is looked at; if it is
+    not finished, an SCV with no depot of its own alone is picked, and
+    the game's own footprint is asked: green (the ground is bare, the
+    depot never begun) and it is ordered again; red (a building stands
+    there, unfinished) and the SCV is sent onto it with a right-click,
+    which takes the building up. What was done: "finished", "placed",
+    "taken up", "left", or None (nothing yet)."""
+    now = io.now()
+    st.depot_check = now + DEPOT_CHECK
+    due = [k for k in depots_open(st) if now - st.depot_sites[k][1] >= DEPOT_LATE]
+    if not due:
+        return None
+    k = min(due, key=lambda j: st.depot_sites[j][1])
+    site = st.depot_sites[k]
+    spot_view, tile = (depot_spots() + st.more_spots)[k]
+    where = f"({tile[0]}, {tile[1]})"
+    clear_modes(io)
+    view = look_at_view(io, spot_view)
+    seen = see_depots(io, st, view).get(k)
+    if seen == "finished":
+        st.depot_check = now            # (the next one at once)
+        left = len(depots_open(st))
+        io.log(f"norway: supply depot {where} seen finished"
+               + (f"; {left} more to see" if left else
+                  ": every depot ordered is seen finished"))
+        return "finished"
+    if seen is None:
+        return None                     # (its place not in the view: next time)
+    if site[2] >= DEPOT_TAKEUPS:
+        site[3] = "left"
+        io.log(f"norway: supply depot {where} still not finished after "
+               f"{DEPOT_TAKEUPS} tries: left as it is")
+        return "left"
+    i = spare_scv(st, now)
+    if i is None:
+        return None                     # (every SCV is at a depot of its own)
+    n = scv_alone(io, st, i, "depot-scv")
+    if not n:
+        if n == 0:
+            io.log(f"norway: key {SCV_KEY} showed no SCV for the depot {where}")
+            site[2] += 1
+        else:                           # (not seen alone: it may be one that
+            st.scv_busy[i] = now + SCV_BUSY     # is building, selected alone)
+            scv_let_go(io, st)
+        return None
+    view = look_at_view(io, spot_view)  # (the SCVs' key, pressed with them
+                                        # selected, moves the view to them)
+    after = int(now - site[1])
+    io.key("b")
+    io.sleep(0.15)
+    card = io.card()
+    if not live.build_menu_shown(card):
+        if scv_building(io, card):
+            scv_let_go(io, st)
+        elif not live.move_shown(card):
+            clear_modes(io)
+        st.scv_busy[i] = now + SCV_BUSY     # (it is building elsewhere)
+        return None
+    io.key("s")
+    io.sleep(0.15)
+    done = None
+    if live.placing_shown(io.card()):
+        mouse, colour = footprint_on(io, view, tile, DEPOT_SIZE, "depot")
+        if colour == "green":
+            io.click(*mouse)
+            io.sleep(0.3)
+            if live.move_shown(io.card()):
+                done = "placed"
+                io.log(f"norway: supply depot {where} not begun {after} s after "
+                       f"its order (the ground is bare): ordered again")
+        if done is None:
+            clear_modes(io)             # (our own placing, the SCV not building)
+            if colour == "red":
+                io.click(*on_view(tile[0] + DEPOT_SIZE[0] / 2,
+                                  tile[1] + DEPOT_SIZE[1] / 2, view), button="right")
+                io.sleep(0.05)
+                done = "taken up"
+                io.log(f"norway: supply depot {where} seen unfinished {after} s "
+                       f"after its order: an SCV is sent to finish it")
+    else:
+        clear_modes(io)                 # (no money for one: the menu closed)
+    site[2] += 1
+    if done is None:
+        return None
+    site[0], site[1] = i, io.now()
+    st.scv_busy[i] = io.now() + DEPOT_BUILD + FIRST_WALK
+    scv_let_go(io, st)
+    return done
 
 
 # The Barracks' repair. Written as 3 tries, 12 s apart, the SCV left
@@ -5875,8 +6087,9 @@ def repair_dropships(io, st):
     st.repair_at = now + DROP_REPAIR_EVERY
     if not st.scvs_home:
         # the depots are done: the SCVs walk to beside the repair spot
-        if scvs_held(io, st):
-            return                      # (not while one of them builds)
+        if scvs_held(io, st) or depots_open(st):
+            return                      # (not while one of them builds, nor
+                                        # before every depot is seen finished)
         if call_scvs(io, st):
             io.click(*live.mm_point(*SCV_WAIT), button="right")
             io.sleep(0.05)
@@ -6533,6 +6746,7 @@ def norway_jobs(io, st):
                     "all ordered"),
           failed=flag(lambda s: s.depots_ordered and s.depots_placed < DEPOTS,
                       "given up")),
+        J("depots finished", _finish_depots, applies=_finish_depots_due, whole=True),
         J("Heavy Industry depot", _hi_depot, applies=_hi_depot_due, whole=True,
           done=flag(lambda s: s.hi_stage == "ours", "the Heavy Industry is ours"),
           failed=flag(lambda s: s.hi_stage == "given up", "given up after its tries")),
@@ -6785,6 +6999,16 @@ def _depots(c):
         io.log(f"norway: {st.depots_placed} of {DEPOTS} supply depots "
                f"ordered by Arkhangelsk" +
                ("" if st.depots_placed >= DEPOTS else " (given up)"))
+
+
+def _finish_depots_due(c):
+    st = c.st
+    return st.depots_ordered and st.scv_count and depots_open(st) and \
+        c.io.now() >= st.depot_check
+
+
+def _finish_depots(c):
+    finish_depots(c.io, c.st)
 
 
 # ------------------------------------- the depot by the Heavy Industry
@@ -7170,7 +7394,8 @@ def _repair_due(c):
         st.scv_count and st.scvs_sent is not None and \
         io.now() - st.scvs_sent >= SCV_WALK and \
         io.now() - st.last_repair >= BARRACKS_REPAIR_EVERY and \
-        free_scv(st, io.now()) is not None
+        free_scv(st, io.now()) is not None and \
+        not scv_at_depot(st, free_scv(st, io.now()), io.now())
 
 
 def _repair(c):
