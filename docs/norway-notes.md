@@ -5306,6 +5306,11 @@ depots halted by Esc and nine finished.
 The test of the table's rows (`tests/test_norway.py`) was changed with
 what it tests: one row is a proposal now. No pin moved.
 
+The whole suite: 963 pass. The test bench over the 36 recordings held,
+against 37c8a0a: 0 changed (it runs the board and the eyes it uses; the
+depots' places are not looked at by the board, they have their tests on
+pictures).
+
 ### E. Untried live
 
 All of it. In particular:
